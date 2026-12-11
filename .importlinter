@@ -24,6 +24,7 @@
 [importlinter]
 root_packages =
     lume_common
+    lume_lake
 include_external_packages = True
 
 [importlinter:contract:common-is-leaf]
@@ -43,7 +44,7 @@ forbidden_modules =
     lume_source_receita_cnpj
     lume_source_cgu_sanctions
 
-[pending:contract:lake-boundary]
+[importlinter:contract:lake-boundary]
 name = lume_lake imports only lume_common
 type = forbidden
 source_modules =
