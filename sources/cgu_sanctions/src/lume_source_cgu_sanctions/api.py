@@ -1,0 +1,105 @@
+import json
+import re
+from collections.abc import Iterator
+from typing import Any, cast
+
+from lume_ingest.contract import HttpClient, HttpConfig
+
+from lume_source_cgu_sanctions.settings import CguSettings
+
+KEY_HEADER = "chave-api-dados"
+PAGE_PARAM = "pagina"
+FIRST_PAGE = 1
+MAX_PAGES = 20_000
+LEGAL_ENTITY_CODE = re.compile(
+    r"[0-9A-Z]{2}\.[0-9A-Z]{3}\.[0-9A-Z]{3}/[0-9A-Z]{4}-[0-9]{2}"
+)
+PERSON_KEPT_FIELDS = (
+    "id",
+    "cnpjFormatado",
+    "nome",
+    "razaoSocialReceita",
+    "nomeFantasiaReceita",
+    "tipo",
+)
+
+
+class CguFormatError(ValueError):
+    """Raised when a response lacks a field of the documented shape."""
+
+
+def build_http_config(settings: CguSettings | None = None) -> HttpConfig:
+    """Return the HTTP settings, sending the API key in its header."""
+    key = (settings or CguSettings()).api_key
+    return HttpConfig(
+        base_url="https://api.portaldatransparencia.gov.br",
+        requests_per_second=1.0,
+        max_retries=8,
+        headers={KEY_HEADER: key},
+    )
+
+
+def read_page(http: HttpClient, path: str, page: int) -> list[dict[str, Any]]:
+    """Return the records of one page; an empty body or array is no records."""
+    body = b"".join(http.get_stream(path, {PAGE_PARAM: str(page)}))
+    if not body.strip():
+        return []
+    try:
+        data: Any = json.loads(body)
+    except ValueError as error:
+        msg = f"{path} page {page} is not JSON"
+        raise CguFormatError(msg) from error
+    if not isinstance(data, list):
+        msg = f"{path} page {page} is not a JSON array"
+        raise CguFormatError(msg)
+    return [_checked(item, path, page) for item in cast("list[Any]", data)]
+
+
+def _mapping(value: Any) -> dict[str, Any] | None:
+    return cast("dict[str, Any]", value) if isinstance(value, dict) else None
+
+
+def _checked(item: Any, path: str, page: int) -> dict[str, Any]:
+    record = _mapping(item)
+    if record is None:
+        msg = f"{path} page {page} holds a non-object record"
+        raise CguFormatError(msg)
+    sanctioned = _mapping(record.get("sancionado"))
+    if not isinstance(record.get("id"), int) or sanctioned is None:
+        msg = f"{path} page {page} has a record without id or sancionado"
+        raise CguFormatError(msg)
+    if not isinstance(sanctioned.get("codigoFormatado"), str):
+        msg = f"{path} page {page} has a record without sancionado.codigoFormatado"
+        raise CguFormatError(msg)
+    return record
+
+
+def is_legal_entity(record: dict[str, Any]) -> bool:
+    """Return whether the sanctioned party is identified by a CNPJ."""
+    code = record["sancionado"]["codigoFormatado"]
+    return LEGAL_ENTITY_CODE.fullmatch(code) is not None
+
+
+def scrub(record: dict[str, Any]) -> dict[str, Any]:
+    """Return the record with only the documented company fields of ``pessoa``."""
+    person = _mapping(record.get("pessoa"))
+    if person is None:
+        return record
+    kept = {name: person[name] for name in PERSON_KEPT_FIELDS if name in person}
+    return {**record, "pessoa": kept}
+
+
+def walk(http: HttpClient, path: str) -> Iterator[dict[str, Any]]:
+    """Yield every company sanction of an endpoint once, page after page."""
+    seen: set[int] = set()
+    for page in range(FIRST_PAGE, MAX_PAGES + 1):
+        records = read_page(http, path, page)
+        if not records:
+            return
+        for record in records:
+            if record["id"] in seen or not is_legal_entity(record):
+                continue
+            seen.add(record["id"])
+            yield scrub(record)
+    msg = f"{path} has more than {MAX_PAGES} pages"
+    raise CguFormatError(msg)
