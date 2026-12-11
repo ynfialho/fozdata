@@ -1,10 +1,13 @@
 """Unit tests of lume_api.core that need no services."""
 
+import asyncio
 import json
+import logging
 from datetime import date
 from http import HTTPStatus
 
 import pytest
+from lume_api.core import auth
 from lume_api.core.auth import (
     KEY_PREFIXES,
     Authenticator,
@@ -25,7 +28,7 @@ from lume_api.core.errors import (
 )
 from lume_api.core.limits import Decision, decision, token_bucket_script
 from lume_api.core.metering import Usage, month_bounds
-from lume_api.http.app import problem_for
+from lume_api.http.app import problem_for, route_path
 
 pytestmark = pytest.mark.anyio
 
@@ -34,6 +37,10 @@ SHA256_HEX = 64
 TTL = 30.0
 RETRY = 3
 TWO_CALLS = 2
+MISS_TTL = 5.0
+LOOKUPS = 4
+FLOOD = 40
+ODD_STATUS = 599
 
 
 class CountingStore:
@@ -111,16 +118,66 @@ async def test_authenticator_caches_known_keys_for_the_ttl() -> None:
     assert store.calls == TWO_CALLS
 
 
-async def test_authenticator_does_not_cache_unknown_keys() -> None:
+async def test_unknown_keys_are_remembered_for_a_few_seconds() -> None:
     store = CountingStore(None)
-    authenticator = Authenticator(store)
+    clock = Clock()
+    authenticator = Authenticator(store, clock=clock, miss_seconds=MISS_TTL)
     header = f"Bearer {generate_key()}"
-    for _ in range(2):
+    for _ in range(3):
         with pytest.raises(ApiError):
             await authenticator.authenticate(header)
+    assert store.calls == 1
+    clock.now = MISS_TTL + 1
+    with pytest.raises(ApiError):
+        await authenticator.authenticate(header)
     assert store.calls == TWO_CALLS
+
+
+async def test_a_new_key_works_at_once_despite_cached_misses() -> None:
+    store = CountingStore(None)
+    authenticator = Authenticator(store, clock=Clock())
+    with pytest.raises(ApiError):
+        await authenticator.authenticate(f"Bearer {generate_key()}")
     store.principal = principal()
-    assert (await authenticator.authenticate(header)).account_name == "acme"
+    created = await authenticator.authenticate(f"Bearer {generate_key()}")
+    assert created.account_name == "acme"
+
+
+async def test_the_miss_cache_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(auth, "MAX_MISSES", 2)
+    store = CountingStore(None)
+    authenticator = Authenticator(store, clock=Clock())
+    first, second, third = (f"Bearer {generate_key()}" for _ in range(3))
+    for header in (first, second, third, first):
+        with pytest.raises(ApiError):
+            await authenticator.authenticate(header)
+    assert store.calls == len((first, second, third, first))
+
+
+class SlowStore:
+    def __init__(self) -> None:
+        self.running = 0
+        self.peak = 0
+
+    async def resolve(self, key_hash: str) -> Principal | None:
+        del key_hash
+        self.running += 1
+        self.peak = max(self.peak, self.running)
+        await asyncio.sleep(0.01)
+        self.running -= 1
+        return None
+
+
+async def test_store_lookups_are_capped_under_a_flood_of_bad_keys() -> None:
+    store = SlowStore()
+    authenticator = Authenticator(store, max_lookups=LOOKUPS)
+
+    async def attempt() -> None:
+        with pytest.raises(ApiError):
+            await authenticator.authenticate(f"Bearer {generate_key()}")
+
+    await asyncio.gather(*(attempt() for _ in range(FLOOD)))
+    assert store.peak == LOOKUPS
 
 
 async def test_authenticator_rejects_revoked_keys() -> None:
@@ -157,6 +214,33 @@ def test_rate_limited_and_quota_problems_carry_their_headers() -> None:
     quota = quota_exceeded(7, 5, "https://up.test", ()).problem
     assert quota.status == HTTPStatus.PAYMENT_REQUIRED
     assert quota.extensions["upgrade_url"] == "https://up.test"
+
+
+def test_non_standard_statuses_get_a_generic_title() -> None:
+    problem = from_status(ODD_STATUS, "odd")
+    assert problem.slug == "http-599"
+    assert json.loads(problem.body())["title"] == "Error"
+
+
+def test_problem_for_does_not_log(caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.DEBUG):
+        problem_for(RuntimeError("boom"))
+    assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    ("path", "root", "expected"),
+    [
+        ("/v1/me", "", "/v1/me"),
+        ("/v1/me/", "", "/v1/me"),
+        ("/api/v1/me/", "/api", "/v1/me"),
+        ("/", "", "/"),
+    ],
+)
+def test_route_path_ignores_root_path_and_trailing_slash(
+    path: str, root: str, expected: str
+) -> None:
+    assert route_path({"path": path, "root_path": root}) == expected
 
 
 def test_from_status_and_unexpected_errors_are_problems() -> None:

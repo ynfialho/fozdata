@@ -14,6 +14,17 @@ PROBLEM_CONTENT_TYPE = "application/problem+json"
 DEFAULT_PROBLEM_BASE = "/problems/"
 
 
+GENERIC_TITLE = "Error"
+
+
+def status_phrase(status: int) -> str:
+    """Return the reason phrase of a status, or a generic one if non-standard."""
+    try:
+        return HTTPStatus(status).phrase
+    except ValueError:
+        return GENERIC_TITLE
+
+
 @dataclass(frozen=True)
 class Problem:
     """An RFC 9457 problem details object, plus the headers to send with it."""
@@ -29,7 +40,7 @@ class Problem:
         """Return the JSON body, with ``type`` resolved against ``base``."""
         document: dict[str, Any] = {
             "type": f"{base}{self.slug}",
-            "title": self.title or HTTPStatus(self.status).phrase,
+            "title": self.title or status_phrase(self.status),
             "status": self.status,
             "detail": self.detail,
         }
@@ -99,5 +110,6 @@ def quota_exceeded(
 
 def from_status(status: int, detail: str) -> Problem:
     """Return a generic problem for a status raised by the framework."""
-    phrase = HTTPStatus(status).phrase
-    return Problem(status, phrase.lower().replace(" ", "-"), detail)
+    phrase = status_phrase(status)
+    slug = f"http-{status}" if phrase == GENERIC_TITLE else phrase.lower()
+    return Problem(status, slug.replace(" ", "-"), detail)

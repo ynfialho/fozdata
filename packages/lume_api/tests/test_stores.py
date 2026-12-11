@@ -1,6 +1,9 @@
 """The token bucket, the meter and the migrations against Valkey and Postgres."""
 
 import asyncio
+import contextlib
+import uuid
+from collections.abc import AsyncGenerator
 from datetime import UTC, date, datetime
 from http import HTTPStatus
 from typing import Any, cast
@@ -12,8 +15,11 @@ from api_testing.stack import TIMEZONE, UPGRADE_URL, Stack
 from lume_api.core.auth import KeyIssueError, PlanLimits, create_key
 from lume_api.core.limits import RedisLimiter
 from lume_api.core.metering import Meter, MeterConfig
-from lume_api.http.app import create_app_from_settings
-from lume_api.migrations import migrate, migrations
+from lume_api.http import app as app_module
+from lume_api.http.app import create_app_from_settings, flush_forever, open_connections
+from lume_api.migrations import LOCK_ID, Migration, migrate, migrations
+from lume_api.settings import ApiSettings
+from lume_common.settings import Settings
 from redis.asyncio import from_url
 
 pytestmark = pytest.mark.anyio
@@ -25,6 +31,7 @@ DAY_RECORDS = 40
 LATE_RECORDS = 2
 FLUSH_INTERVAL = "0.05"
 MAX_TTL_MS = 1100
+SLOW_WRITE = 0.1
 
 
 async def test_bucket_allows_the_burst_then_refills(stack: Stack) -> None:
@@ -90,7 +97,7 @@ async def test_failed_flush_returns_counts_to_redis(stack: Stack) -> None:
         cast("asyncpg.Pool", BrokenPool()),
         MeterConfig(stack.prefix, TIMEZONE, UPGRADE_URL),
     )
-    await broken.add(issued.account_id, DAY_RECORDS)
+    await stack.meter.add(issued.account_id, DAY_RECORDS)
     with pytest.raises(OSError, match="database down"):
         await broken.flush()
     moved = await stack.meter.flush()
@@ -154,3 +161,141 @@ async def test_app_from_settings_serves_and_flushes(
         client = from_url(redis_url)
         await delete_prefix(client, prefix)
         await client.aclose()
+
+
+async def test_add_seeds_the_month_total_for_unlimited_plans(stack: Stack) -> None:
+    issued = await stack.key("scale")
+    await stack.pool.execute(
+        "INSERT INTO billing.usage_daily (account_id, day, records) "
+        "VALUES ($1, $2, $3)",
+        issued.account_id,
+        stack.meter.today().replace(day=1),
+        DAY_RECORDS,
+    )
+    await stack.meter.add(issued.account_id, LATE_RECORDS)
+    assert await stack.meter.month_records(issued.account_id) == (
+        DAY_RECORDS + LATE_RECORDS
+    )
+
+
+class SlowPool:
+    def __init__(self, pool: asyncpg.Pool) -> None:
+        self.pool = pool
+
+    @contextlib.asynccontextmanager
+    async def acquire(self) -> AsyncGenerator[Any]:
+        await asyncio.sleep(SLOW_WRITE)
+        async with self.pool.acquire() as connection:
+            yield connection
+
+
+async def test_cancelling_a_flush_does_not_lose_counts(stack: Stack) -> None:
+    issued = await stack.key("free")
+    slow = Meter(
+        stack.redis,
+        cast("asyncpg.Pool", SlowPool(stack.pool)),
+        MeterConfig(stack.prefix, TIMEZONE, UPGRADE_URL),
+    )
+    await stack.meter.add(issued.account_id, DAY_RECORDS)
+    task = asyncio.create_task(slow.flush())
+    await asyncio.sleep(SLOW_WRITE / 4)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(SLOW_WRITE * 2)
+    stored = await stack.pool.fetchval(
+        "SELECT sum(records) FROM billing.usage_daily WHERE account_id = $1",
+        issued.account_id,
+    )
+    assert stored == DAY_RECORDS
+    assert await stack.meter.flush() == []
+
+
+async def test_stop_event_ends_the_flush_loop_without_cancelling(
+    stack: Stack,
+) -> None:
+    issued = await stack.key("free")
+    await stack.meter.add(issued.account_id, DAY_RECORDS)
+    stop = asyncio.Event()
+    loop = asyncio.create_task(flush_forever(stack.meter, 0.01, stop))
+    await asyncio.sleep(0.05)
+    stop.set()
+    await loop
+    stored = await stack.pool.fetchval(
+        "SELECT sum(records) FROM billing.usage_daily WHERE account_id = $1",
+        issued.account_id,
+    )
+    assert stored == DAY_RECORDS
+
+
+async def test_failed_migration_keeps_earlier_ones_and_releases_the_lock(
+    stack: Stack,
+) -> None:
+    suffix = uuid.uuid4().hex[:8]
+    good = Migration(f"9001_ok_{suffix}", f"CREATE TABLE billing.t_{suffix} (id int)")
+    bad = Migration(f"9002_bad_{suffix}", "SELECT 1 / 0")
+    async with stack.pool.acquire() as connection:
+        with pytest.raises(asyncpg.DivisionByZeroError):
+            await migrate(connection, [good, bad])
+    try:
+        rows = await stack.pool.fetch(
+            "SELECT version FROM billing.schema_migrations WHERE version LIKE $1",
+            f"%{suffix}",
+        )
+        assert [row["version"] for row in rows] == [good.version]
+        async with stack.pool.acquire() as other:
+            assert await other.fetchval("SELECT pg_try_advisory_lock($1)", LOCK_ID)
+            await other.execute("SELECT pg_advisory_unlock($1)", LOCK_ID)
+    finally:
+        await stack.pool.execute(f"DROP TABLE billing.t_{suffix}")
+        await stack.pool.execute(
+            "DELETE FROM billing.schema_migrations WHERE version = $1", good.version
+        )
+
+
+def settings_for(billing_db: str, redis_url: str, prefix: str) -> tuple[Any, Any]:
+    settings = Settings.model_validate(
+        {"database_url": billing_db, "valkey_url": redis_url}
+    )
+    return settings, ApiSettings.model_validate({"redis_prefix": prefix})
+
+
+async def test_open_connections_closes_the_pool_when_migrations_fail(
+    billing_db: str, redis_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[asyncpg.Pool] = []
+    original = asyncpg.create_pool
+
+    async def create_pool(*args: Any, **kwargs: Any) -> asyncpg.Pool:
+        pool = await original(*args, **kwargs)
+        opened.append(pool)
+        return pool
+
+    async def broken(connection: Any) -> list[str]:
+        del connection
+        msg = "migration failed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(asyncpg, "create_pool", create_pool)
+    monkeypatch.setattr(app_module, "migrate", broken)
+    with pytest.raises(RuntimeError, match="migration failed"):
+        await open_connections(*settings_for(billing_db, redis_url, unique_prefix()))
+    assert [pool.is_closing() for pool in opened] == [True]
+
+
+async def test_shutdown_closes_connections_when_the_last_flush_fails(
+    billing_db: str, redis_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LUME_DATABASE_URL", billing_db)
+    monkeypatch.setenv("LUME_VALKEY_URL", redis_url)
+    monkeypatch.setenv("LUME_API_REDIS_PREFIX", unique_prefix())
+    app = create_app_from_settings()
+
+    async def failing() -> list[Any]:
+        msg = "flush failed"
+        raise RuntimeError(msg)
+
+    with pytest.raises(RuntimeError, match="flush failed"):
+        async with app.router.lifespan_context(app):
+            monkeypatch.setattr(app.state.services.meter, "flush", failing)
+    assert app.state.connections.pool.is_closing()

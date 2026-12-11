@@ -85,6 +85,15 @@ async def _send_problem(send: Send, problem: Problem, base: str, path: str) -> N
     await send({"type": "http.response.body", "body": body})
 
 
+def route_path(scope: Scope) -> str:
+    """Return the request path without the root path and a trailing slash."""
+    path = str(scope.get("path", ""))
+    root = str(scope.get("root_path", ""))
+    if root and path.startswith(root):
+        path = path[len(root) :]
+    return path.rstrip("/") or "/"
+
+
 def _authorization(scope: Scope) -> str | None:
     for name, value in scope.get("headers", ()):
         if name == AUTHORIZATION:
@@ -106,11 +115,12 @@ class AccessMiddleware:
             return
         services = self._services()
         path = str(scope.get("path", ""))
+        route = route_path(scope)
         try:
             principal = await services.authenticator.authenticate(_authorization(scope))
             decision = await services.limiter.acquire(principal.key_id, principal.plan)
             decision.enforce()
-            if path not in services.quota_exempt:
+            if route not in services.quota_exempt:
                 await services.meter.enforce_quota(principal, decision.headers())
         except ApiError as error:
             await _send_problem(send, error.problem, services.problem_base, path)
@@ -205,7 +215,6 @@ def problem_for(error: Exception) -> Problem:
             "The request parameters are invalid.",
             extensions={"errors": errors},
         )
-    _LOG.error("unhandled error", exc_info=error)
     return from_status(INTERNAL_ERROR, "An unexpected error occurred.")
 
 
@@ -248,10 +257,16 @@ def create_app(
     return app
 
 
-async def flush_forever(meter: Meter, interval: float) -> None:
-    """Flush metered usage to Postgres every ``interval`` seconds."""
-    while True:
-        await asyncio.sleep(interval)
+async def flush_forever(meter: Meter, interval: float, stop: asyncio.Event) -> None:
+    """Flush metered usage every ``interval`` seconds until ``stop`` is set.
+
+    Stopping waits for a running flush instead of cancelling it.
+    """
+    while not stop.is_set():
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), interval)
+        if stop.is_set():
+            return
         try:
             await meter.flush()
         except Exception:
@@ -271,10 +286,24 @@ async def open_connections(settings: Settings, api: ApiSettings) -> Connections:
     pool = await asyncpg.create_pool(
         settings.database_url, min_size=api.pool_min_size, max_size=api.pool_max_size
     )
-    async with pool.acquire() as connection:
-        await migrate(connection)
-    redis = from_url(settings.valkey_url)
-    return Connections(pool, redis)
+    try:
+        async with pool.acquire() as connection:
+            await migrate(connection)
+    except BaseException:
+        await pool.close()
+        raise
+    return Connections(pool, from_url(settings.valkey_url))
+
+
+async def close_connections(connections: Connections, meter: Meter) -> None:
+    """Flush the last usage, then close Redis and the pool, even if one fails."""
+    try:
+        await meter.flush()
+    finally:
+        try:
+            await connections.redis.aclose()
+        finally:
+            await connections.pool.close()
 
 
 def build_services(
@@ -304,17 +333,18 @@ def create_app_from_settings() -> FastAPI:
         connections = await open_connections(settings, api)
         services = build_services(connections, settings, api)
         app.state.services = services
+        app.state.connections = connections
+        stop = asyncio.Event()
         flusher = asyncio.create_task(
-            flush_forever(services.meter, api.flush_interval_seconds)
+            flush_forever(services.meter, api.flush_interval_seconds, stop)
         )
         try:
             yield
         finally:
-            flusher.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
+            stop.set()
+            try:
                 await flusher
-            await services.meter.flush()
-            await connections.redis.aclose()
-            await connections.pool.close()
+            finally:
+                await close_connections(connections, services.meter)
 
     return create_app(lifespan=lifespan, problem_base=api.problem_base)

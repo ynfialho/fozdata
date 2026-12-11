@@ -7,6 +7,7 @@ key reads the account and plan limits from ``billing``, cached for at most
 the database takes effect within that time without restarting the API.
 """
 
+import asyncio
 import hashlib
 import re
 import secrets
@@ -32,6 +33,9 @@ KEY_PREFIXES: dict[Environment, str] = {"live": "lume_live_", "test": "lume_test
 SECRET_BYTES = 30
 DISPLAY_SECRET_CHARS = 6
 MAX_CACHE_SECONDS = 60.0
+MISS_SECONDS = 5.0
+MAX_MISSES = 10_000
+MAX_LOOKUPS = 4
 BEARER = "bearer"
 _KEY = re.compile(r"^lume_(live|test)_[A-Za-z0-9_-]{32,128}$")
 
@@ -176,9 +180,13 @@ class PostgresKeyStore:
 class Authenticator:
     """Turn an Authorization header into a principal, or raise a 401.
 
-    Resolved keys are cached by hash for ``cache_seconds``; unknown keys are
-    not cached, so a new key works at once. ``clock`` is a monotonic clock in
-    seconds.
+    Resolved keys are cached by hash for ``cache_seconds``. Unknown keys are
+    remembered for ``miss_seconds`` (at most ``MAX_MISSES`` of them), so
+    repeating a bad key does not reach the store; a newly created key has a
+    hash nobody presented before, so it works at once. At most
+    ``max_lookups`` store lookups run at a time, so a flood of distinct bad
+    keys queues here instead of taking the whole database pool. ``clock`` is a
+    monotonic clock in seconds.
     """
 
     def __init__(
@@ -186,14 +194,20 @@ class Authenticator:
         store: KeyStore,
         cache_seconds: float = MAX_CACHE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
+        *,
+        miss_seconds: float = MISS_SECONDS,
+        max_lookups: int = MAX_LOOKUPS,
     ) -> None:
         if not 0 <= cache_seconds <= MAX_CACHE_SECONDS:
             msg = f"cache_seconds must be between 0 and {MAX_CACHE_SECONDS}"
             raise ValueError(msg)
         self._store = store
         self._ttl = cache_seconds
+        self._miss_ttl = miss_seconds
         self._clock = clock
         self._cache: dict[str, tuple[float, Principal]] = {}
+        self._misses: dict[str, float] = {}
+        self._lookups = asyncio.Semaphore(max_lookups)
 
     async def authenticate(self, authorization: str | None) -> Principal:
         """Return the principal of a header value; raise a 401 ``ApiError``."""
@@ -210,10 +224,17 @@ class Authenticator:
         cached = self._cache.get(key_hash)
         if cached is not None and cached[0] > now:
             return cached[1]
-        principal = await self._store.resolve(key_hash)
+        if self._misses.get(key_hash, now) > now:
+            return None
+        async with self._lookups:
+            principal = await self._store.resolve(key_hash)
         if principal is None:
             self._cache.pop(key_hash, None)
+            if len(self._misses) >= MAX_MISSES:
+                self._misses.clear()
+            self._misses[key_hash] = now + self._miss_ttl
         else:
+            self._misses.pop(key_hash, None)
             self._cache[key_hash] = (now + self._ttl, principal)
         return principal
 

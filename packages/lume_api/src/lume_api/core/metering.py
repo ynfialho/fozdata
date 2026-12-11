@@ -10,6 +10,7 @@ If the month total is missing from Redis (a restart, or a new month), it is
 seeded from ``billing.usage_daily`` on the next read.
 """
 
+import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -118,21 +119,26 @@ class Meter:
         if records <= 0:
             return
         day = self.today()
+        await self._seed_month(account_id, day)
         await self._increment(account_id, day, records, month=True)
 
     async def month_records(self, account_id: int) -> int:
         """Return the records counted for an account this month."""
         day = self.today()
+        value = await self._client.get(self.month_key(account_id, day))
+        if value is None:
+            return await self._seed_month(account_id, day)
+        return int(value)
+
+    async def _seed_month(self, account_id: int, day: date) -> int:
         key = self.month_key(account_id, day)
         value = await self._client.get(key)
-        if value is None:
-            first, following = month_bounds(day)
-            stored = await self._pool.fetchval(
-                _MONTH_TOTAL, account_id, first, following
-            )
-            await self._client.set(key, int(stored), nx=True, ex=COUNTER_TTL)
-            value = await self._client.get(key)
-        return int(value or 0)
+        if value is not None:
+            return int(value)
+        first, following = month_bounds(day)
+        stored = await self._pool.fetchval(_MONTH_TOTAL, account_id, first, following)
+        await self._client.set(key, int(stored), nx=True, ex=COUNTER_TTL)
+        return int(await self._client.get(key) or 0)
 
     async def usage(self, principal: Principal) -> Usage:
         """Return an account's usage this month against its plan."""
@@ -155,8 +161,13 @@ class Meter:
 
         A member is removed from the dirty set before its counter is taken,
         so a concurrent ``add`` marks it dirty again. If writing to Postgres
-        fails, the counts go back to Redis.
+        fails, the counts go back to Redis. The work is shielded from
+        cancellation: cancelling the caller lets the flush finish, so counts
+        already taken from Redis are never dropped.
         """
+        return await asyncio.shield(self._flush())
+
+    async def _flush(self) -> list[Pending]:
         members = [
             _text(member) for member in await self._client.smembers(self.dirty_key)
         ]
@@ -180,7 +191,7 @@ class Meter:
                 await connection.executemany(
                     _UPSERT, [(p.account_id, p.day, p.records) for p in pending]
                 )
-        except Exception:
+        except BaseException:
             _LOG.exception("usage flush failed; returning counts to Redis")
             for item in pending:
                 await self._increment(item.account_id, item.day, item.records)

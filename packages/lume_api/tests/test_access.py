@@ -1,6 +1,7 @@
 """Acceptance tests of T13 over HTTP: keys, rate limits, plan changes, metering."""
 
 import asyncio
+import logging
 from http import HTTPStatus
 
 import pytest
@@ -136,10 +137,12 @@ async def test_rate_headers_are_on_errors_after_the_key_resolves(stack: Stack) -
 
 
 async def test_unexpected_errors_are_500_problems_with_rate_headers(
-    stack: Stack,
+    stack: Stack, caplog: pytest.LogCaptureFixture
 ) -> None:
     issued = await stack.key("free")
-    reply = await call(stack.app, BROKEN_ROUTE, key=issued.key)
+    with caplog.at_level(logging.DEBUG, logger="lume_api"):
+        reply = await call(stack.app, BROKEN_ROUTE, key=issued.key)
+    assert not caplog.records
     assert_problem(reply, HTTPStatus.INTERNAL_SERVER_ERROR, "internal-server-error")
     assert_rate_headers(reply)
     assert "route bug" not in reply.body.decode()
@@ -236,6 +239,8 @@ async def test_spent_quota_is_402_with_an_upgrade_link(stack: Stack) -> None:
     assert body["upgrade_url"] == UPGRADE_URL
     assert (body["records_used"], body["records_quota"]) == (6, 5)
     assert UPGRADE_URL in blocked.headers["link"]
+    slashed = await call(stack.app, "/v1/me/", key=issued.key)
+    assert slashed.status != HTTPStatus.PAYMENT_REQUIRED
     me = await call(stack.app, "/v1/me", key=issued.key)
     assert me.status == HTTPStatus.OK
     assert me.json()["usage"] == {
