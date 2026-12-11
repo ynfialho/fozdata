@@ -1,0 +1,170 @@
+"""The schema of feature map items, as written in ``features/*.yaml``.
+
+Every model forbids unknown keys, so a typo in an expectation is an error at
+load time instead of a check that silently never runs.
+
+``source_dataset`` and ``bronze_table`` share one expectation schema:
+
+- ``min_records``: the least number of records (lake) or rows (bronze).
+- ``unique``: each entry is a field name, unique on its own, or a list of
+  field names, unique together.
+- ``not_null``: fields that must be present and not null in every record.
+
+Fields are top-level keys of a record (lake) or of the ``payload`` column
+(bronze).
+"""
+
+import re
+import shlex
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+Name = Annotated[str, StringConstraints(min_length=1)]
+KeySpec = Name | tuple[Name, ...]
+INGEST = "ingest"
+LOAD = "load"
+SOURCE_DATASET = "source_dataset"
+BRONZE_TABLE = "bronze_table"
+API_ROUTE = "api_route"
+PAGE = "page"
+KINDS = (SOURCE_DATASET, BRONZE_TABLE, API_ROUTE, PAGE)
+_ID = r"^[a-z0-9_]+(\.[a-z0-9_]+)*$"
+_REQUEST = re.compile(r"^(GET|POST|PUT|PATCH|DELETE|HEAD) /\S*$")
+_SNAKE = r"^[a-z][a-z0-9_]*$"
+_COMMAND_WORDS = 2
+_INGEST_WORDS = 3
+
+
+def lume_argv(command: str, allowed: frozenset[str]) -> tuple[str, ...]:
+    """Return the arguments after ``lume`` of a command line.
+
+    Raises ValueError unless the command is ``lume <one of allowed> ...``.
+    """
+    try:
+        words = shlex.split(command)
+    except ValueError as error:
+        msg = f"cannot split {command!r}: {error}"
+        raise ValueError(msg) from error
+    choices = " or ".join(f"'lume {name}'" for name in sorted(allowed))
+    if len(words) < _COMMAND_WORDS or words[0] != "lume" or words[1] not in allowed:
+        msg = f"must be a {choices} command, got {command!r}"
+        raise ValueError(msg)
+    return tuple(words[1:])
+
+
+def unique_fields(spec: KeySpec) -> tuple[str, ...]:
+    """Return the fields of one ``unique`` entry as a tuple."""
+    return (spec,) if isinstance(spec, str) else spec
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class RecordExpect(_Strict):
+    """What the records of a dataset must satisfy."""
+
+    min_records: int = Field(default=1, ge=0)
+    unique: tuple[KeySpec, ...] = ()
+    not_null: tuple[Name, ...] = ()
+
+    @field_validator("unique")
+    @classmethod
+    def _no_empty_key(cls, value: tuple[KeySpec, ...]) -> tuple[KeySpec, ...]:
+        if any(not unique_fields(spec) for spec in value):
+            msg = "a unique key needs at least one field"
+            raise ValueError(msg)
+        return value
+
+
+class _Item(_Strict):
+    id: Annotated[str, StringConstraints(pattern=_ID)]
+
+
+class SourceDatasetItem(_Item):
+    """Ingest one dataset with ``run``, then check its last complete runs."""
+
+    kind: Literal["source_dataset"]
+    run: str
+    expect: RecordExpect = RecordExpect()
+
+    @field_validator("run")
+    @classmethod
+    def _ingest_command(cls, value: str) -> str:
+        argv = lume_argv(value, frozenset({INGEST}))
+        named = argv[1:_INGEST_WORDS]
+        if len(named) < _INGEST_WORDS - 1 or any(w.startswith("-") for w in named):
+            msg = "must name one dataset: lume ingest SOURCE DATASET --since DAY"
+            raise ValueError(msg)
+        return value
+
+    @property
+    def argv(self) -> tuple[str, ...]:
+        """Return the ``lume`` arguments of ``run``."""
+        return lume_argv(self.run, frozenset({INGEST}))
+
+
+class BronzeTableItem(_Item):
+    """Run ``lume ingest`` / ``lume load`` commands, then check a bronze table."""
+
+    kind: Literal["bronze_table"]
+    source: Annotated[str, StringConstraints(pattern=_SNAKE)]
+    dataset: Annotated[str, StringConstraints(pattern=_SNAKE)]
+    run: tuple[str, ...] = ()
+    expect: RecordExpect = RecordExpect()
+
+    @field_validator("run", mode="before")
+    @classmethod
+    def _one_or_many(cls, value: object) -> object:
+        return (value,) if isinstance(value, str) else value
+
+    @field_validator("run")
+    @classmethod
+    def _lume_commands(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for command in value:
+            lume_argv(command, frozenset({INGEST, LOAD}))
+        return value
+
+    @property
+    def commands(self) -> list[tuple[str, ...]]:
+        """Return the ``lume`` arguments of each command in ``run``."""
+        return [lume_argv(command, frozenset({INGEST, LOAD})) for command in self.run]
+
+
+class ApiRouteExpect(_Strict):
+    """What an API response must satisfy."""
+
+    status: int = 200
+    max_ms: int | None = Field(default=None, gt=0)
+    response_schema: str | None = Field(default=None, alias="schema")
+
+
+class ApiRouteItem(_Item):
+    """Call an API route. Checked from T14 on; skipped until then."""
+
+    kind: Literal["api_route"]
+    request: Annotated[str, StringConstraints(pattern=_REQUEST.pattern)]
+    expect: ApiRouteExpect = ApiRouteExpect()
+
+
+class PageExpect(_Strict):
+    """What a rendered page must satisfy."""
+
+    status: int = 200
+    contains: tuple[Name, ...] = ()
+    screenshot: bool = False
+
+
+class PageItem(_Item):
+    """Open a public page. Checked from T16 on; skipped until then."""
+
+    kind: Literal["page"]
+    url: Annotated[str, StringConstraints(pattern=r"^/")]
+    expect: PageExpect = PageExpect()
+
+
+Item = Annotated[
+    SourceDatasetItem | BronzeTableItem | ApiRouteItem | PageItem,
+    Field(discriminator="kind"),
+]

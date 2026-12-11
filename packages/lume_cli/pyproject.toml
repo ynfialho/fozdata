@@ -9,6 +9,8 @@ dependencies = [
     "lume-common",
     "lume-ingest",
     "lume-lake",
+    "pydantic>=2.9",
+    "pyyaml>=6.0",
     "vcrpy>=7.0",
 ]
 

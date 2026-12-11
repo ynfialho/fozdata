@@ -24,7 +24,7 @@ packages/lume_*/        lake, http, ingest, bronze, datasets, api, cli (planned)
 sources/<name>/         one package per data source (planned)
 transform/              dbt project: silver per source, gold canonical (planned)
 web/                    Next.js SEO pages, Portuguese (planned)
-features/               feature maps read by `lume verify` (planned)
+features/               feature maps read by `lume verify`
 tests/cassettes/        recorded HTTP responses (planned)
 scripts/check.sh        every verification gate in one command
 .claude/skills/         verify, run-playbook, write-playbook
@@ -39,7 +39,7 @@ uv sync                      # install the workspace
 scripts/check.sh             # full gate, same as CI: ruff, pyright, pytest
                              # (coverage >= 80%), pip-audit, gitleaks
 scripts/check.sh --fast      # no pytest/pip-audit; what pre-commit runs
-lume verify [--kind] [--id]  # behavior proof from features/*.yaml (planned)
+lume verify [--kind] [--id]  # behavior proof from features/*.yaml
 ```
 
 A task is done when every acceptance command in its card passes locally and in

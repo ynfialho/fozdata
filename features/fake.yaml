@@ -1,0 +1,36 @@
+# Test-only feature map for the fake source in tests/fixtures/fake_source/.
+# The fake source is registered only by the test suite, so `lume verify`
+# skips this file unless it is passed with --features features/fake.yaml.
+- id: source.fake.rows
+  kind: source_dataset
+  run: lume ingest fake rows --since 2026-11-03 --until 2026-11-04
+  expect:
+    min_records: 6
+    unique: [[id, day]]
+    not_null: [id, day]
+- id: source.fake.files
+  kind: source_dataset
+  run: lume ingest fake files --since 2026-11-03
+  expect:
+    min_records: 4
+    unique: [value]
+    not_null: [id, value]
+- id: bronze.fake.rows
+  kind: bronze_table
+  source: fake
+  dataset: rows
+  run:
+    - lume ingest fake rows --since 2026-11-03 --until 2026-11-04
+    - lume load fake rows --since 2026-11-03 --until 2026-11-04
+  expect:
+    min_records: 6
+    unique: [[id, day]]
+    not_null: [id, day]
+- id: api.fake.health
+  kind: api_route
+  request: GET /v1/health
+  expect: {status: 200, max_ms: 300}
+- id: web.fake.home
+  kind: page
+  url: /
+  expect: {status: 200, contains: ["Lumescope"], screenshot: true}

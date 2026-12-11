@@ -1,0 +1,4 @@
+# Values for {sample.<name>} placeholders in the feature maps of this folder.
+# Each entry maps a name to one value, for example:
+#   supplier_cnpj: "00000000000191"
+{}
