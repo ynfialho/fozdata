@@ -1,0 +1,224 @@
+"""The site the ``page`` executor opens: the portal over this repository's API.
+
+It starts the API with uvicorn and the built portal (``web/``) with
+``next start``, each on a free local port, and gives the portal a key of the
+pro plan, the one the real portal holds, plus the sanctions flag on. On exit
+both processes are stopped, the key is revoked and the run's Redis keys are
+deleted. ``web/`` must be built first: ``pnpm --dir web build``.
+"""
+
+import asyncio
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import uuid
+from collections.abc import Generator
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+import asyncpg
+from lume_api.core.auth import create_key
+from lume_api.migrations import migrate
+from lume_api.settings import ApiSettings
+from lume_common.settings import Settings
+from redis.asyncio import from_url
+
+ACCOUNT = "lume-verify-portal"
+PLAN = "pro"
+WEB_DIR = Path("web")
+BUILD_MARKER = Path(".next") / "BUILD_ID"
+ISR_ROUTES = ("fornecedor", "orgao")
+ISR_SUFFIXES = (".html", ".rsc", ".meta")
+HOST = "127.0.0.1"
+CONNECT_TIMEOUT_SECONDS = 2.0
+START_TIMEOUT_SECONDS = 60.0
+POLL_SECONDS = 0.25
+STOP_TIMEOUT_SECONDS = 10.0
+DELETE_PREFIX = """
+local keys = redis.call('KEYS', ARGV[1])
+for _, key in ipairs(keys) do redis.call('DEL', key) end
+return #keys
+"""
+
+
+class SiteError(RuntimeError):
+    """The site could not be started."""
+
+
+@dataclass(frozen=True)
+class Site:
+    """A running portal."""
+
+    base_url: str
+
+
+def find_web_dir(start: Path) -> Path:
+    """Return the ``web`` folder of the nearest ancestor of start that has one."""
+    for folder in (start, *start.parents):
+        candidate = folder / WEB_DIR
+        if (candidate / "package.json").is_file():
+            return candidate
+    msg = f"no {WEB_DIR}/ folder above {start}"
+    raise SiteError(msg)
+
+
+def free_port() -> int:
+    """Return a local TCP port nobody listens on."""
+    with closing(socket.socket()) as probe:
+        probe.bind((HOST, 0))
+        return int(probe.getsockname()[1])
+
+
+def listening(port: int) -> bool:
+    """Return whether something accepts connections on a local port.
+
+    uvicorn binds its socket after the application's startup, and ``next
+    start`` after loading the build, so an open port means the server is ready.
+    """
+    try:
+        with socket.create_connection((HOST, port), timeout=CONNECT_TIMEOUT_SECONDS):
+            return True
+    except OSError:
+        return False
+
+
+def wait_until_up(port: int, process: subprocess.Popen[bytes]) -> None:
+    """Poll a local port until it accepts connections; fail if the process exits."""
+    deadline = time.monotonic() + START_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            msg = f"port {port}: the server exited with code {process.returncode}"
+            raise SiteError(msg)
+        if listening(port):
+            return
+        time.sleep(POLL_SECONDS)
+    msg = f"port {port} did not open within {START_TIMEOUT_SECONDS:.0f} s"
+    raise SiteError(msg)
+
+
+def stop(process: subprocess.Popen[bytes]) -> None:
+    """Terminate a process we started, killing it if it ignores the request."""
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(STOP_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def clear_isr_cache(web: Path) -> None:
+    """Delete cached fetches and pages of earlier runs, so data is read afresh."""
+    shutil.rmtree(web / ".next" / "cache" / "fetch-cache", ignore_errors=True)
+    for route in ISR_ROUTES:
+        folder = web / ".next" / "server" / "app" / route
+        for suffix in ISR_SUFFIXES:
+            for cached in folder.glob(f"*{suffix}"):
+                cached.unlink()
+
+
+async def _issue_key(dsn: str) -> tuple[str, int]:
+    connection = await asyncpg.connect(dsn)
+    try:
+        await migrate(connection)
+        issued = await create_key(connection, ACCOUNT, PLAN, "test")
+    finally:
+        await connection.close()
+    return issued.key, issued.key_id
+
+
+async def _cleanup(dsn: str, key_id: int, valkey_url: str, prefix: str) -> None:
+    connection = await asyncpg.connect(dsn)
+    try:
+        await connection.execute(
+            "UPDATE billing.api_keys SET revoked_at = now() WHERE id = $1", key_id
+        )
+    finally:
+        await connection.close()
+    redis = from_url(valkey_url)
+    try:
+        await redis.register_script(DELETE_PREFIX)(args=[f"{prefix}*"])
+    finally:
+        await redis.aclose()
+
+
+@contextmanager
+def portal() -> Generator[Site]:
+    """Yield the built portal, served over this repository's API."""
+    web = find_web_dir(Path.cwd())
+    if not (web / BUILD_MARKER).is_file():
+        msg = f"{web} is not built; run `pnpm --dir {web} build`"
+        raise SiteError(msg)
+    pnpm = shutil.which("pnpm")
+    if pnpm is None:
+        msg = "pnpm is not installed"
+        raise SiteError(msg)
+    settings = Settings.load()
+    api_settings = ApiSettings.load()
+    prefix = f"{api_settings.redis_prefix}verify-web:{uuid.uuid4().hex[:12]}:"
+    key, key_id = asyncio.run(_issue_key(settings.database_url))
+    processes: list[subprocess.Popen[bytes]] = []
+    try:
+        api_port, web_port = free_port(), free_port()
+        api_url = f"http://{HOST}:{api_port}"
+        api_env = {
+            **os.environ,
+            "LUME_API_REDIS_PREFIX": prefix,
+            "LUME_API_SYNC_LAG_SECONDS": "0",
+        }
+        api = subprocess.Popen(  # noqa: S603
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "lume_api.http.server:create_app_from_settings",
+                "--factory",
+                "--host",
+                HOST,
+                "--port",
+                str(api_port),
+                "--log-level",
+                "warning",
+            ],
+            env=api_env,
+        )
+        processes.append(api)
+        wait_until_up(api_port, api)
+        clear_isr_cache(web)
+        site_url = f"http://{HOST}:{web_port}"
+        web_env = {
+            **os.environ,
+            "LUME_PORTAL_API_URL": api_url,
+            "LUME_PORTAL_API_KEY": key,
+            "LUME_PORTAL_SHOW_SANCTIONS": "1",
+            "LUME_PORTAL_SITE_URL": site_url,
+            "NEXT_TELEMETRY_DISABLED": "1",
+        }
+        site = subprocess.Popen(  # noqa: S603
+            [
+                pnpm,
+                "exec",
+                "next",
+                "start",
+                "--hostname",
+                HOST,
+                "--port",
+                str(web_port),
+            ],
+            cwd=web,
+            env=web_env,
+        )
+        processes.append(site)
+        wait_until_up(web_port, site)
+        yield Site(site_url)
+    finally:
+        for process in reversed(processes):
+            stop(process)
+        asyncio.run(
+            _cleanup(settings.database_url, key_id, settings.valkey_url, prefix)
+        )

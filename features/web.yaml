@@ -1,0 +1,32 @@
+# Public pages. `lume verify` serves the built portal (web/) over this
+# repository's API and opens each page in Chromium; screenshots go to
+# .verify/screens/<id>.png. Build first: pnpm --dir web build.
+- id: web.supplier_profile
+  kind: page
+  url: /fornecedor/{sample.supplier_cnpj}
+  expect:
+    status: 200
+    contains: ["vendeu", "Total vendido ao governo", "Últimos 10 resultados", "Consultar estes dados pela API"]
+    title_contains: ["vendeu R$"]
+    description_contains: ["R$"]
+    screenshot: true
+- id: web.supplier_sanctions
+  kind: page
+  url: /fornecedor/{sample.sanctioned_supplier_cnpj}
+  expect:
+    status: 200
+    contains: ["Sanções", "Impedimento"]
+    screenshot: true
+- id: web.buyer_profile
+  kind: page
+  url: /orgao/{sample.buyer_cnpj}
+  expect:
+    status: 200
+    contains: ["comprou", "Total comprado", "Fornecedores", "Últimos 10 resultados"]
+    title_contains: ["comprou R$"]
+    description_contains: ["R$"]
+    screenshot: true
+- id: web.supplier_unknown
+  kind: page
+  url: /fornecedor/00000000000000
+  expect: {status: 404}

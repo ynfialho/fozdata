@@ -15,7 +15,14 @@ from pathlib import Path
 import click
 
 from lume_cli.verify import api_route, bronze_table, page, source_dataset
-from lume_cli.verify.context import FAILED, Context, Outcome, SharedApi, failed
+from lume_cli.verify.context import (
+    FAILED,
+    Context,
+    Outcome,
+    Shared,
+    SharedApi,
+    failed,
+)
 from lume_cli.verify.loader import (
     TEST_MAPS,
     FeatureMapError,
@@ -167,7 +174,10 @@ def verify_command(context: Context) -> click.Command:
         reports: list[ItemReport] = []
         generated_at = datetime.now(UTC)
         shared = SharedApi(context.api)
-        shared_context = replace(context, api=shared)
+        shared_site = Shared(context.web)
+        shared_context = replace(
+            context, api=shared, web=shared_site, screens_dir=report_dir / "screens"
+        )
         try:
             for located in selected:
                 item = located.item
@@ -178,6 +188,7 @@ def verify_command(context: Context) -> click.Command:
                     ItemReport.of(item.id, item.kind, located.where, outcome, elapsed)
                 )
         finally:
+            shared_site.close()
             shared.close()
         write_reports(report_dir, reports, generated_at)
         click.echo(summary_table(reports))

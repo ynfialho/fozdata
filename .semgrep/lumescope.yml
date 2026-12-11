@@ -93,6 +93,8 @@ rules:
         - "*.sql"
         - "*.yml"
         - "*.yaml"
+      exclude:
+        - "**/pnpm-lock.yaml"
     pattern-regex: \b(\w*_)?(cpf|[A-Za-z0-9]*(Cpf|CPF))s?([_A-Z0-9]\w*)?\b
 
   - id: print-outside-lume-cli

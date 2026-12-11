@@ -13,6 +13,7 @@ from contextlib import (
     redirect_stdout,
 )
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
 import click
@@ -107,28 +108,51 @@ class ApiClient(Protocol):
 ApiFactory = Callable[[], AbstractContextManager[ApiClient]]
 
 
-class SharedApi:
-    """Opens the API on first use and keeps it for every item until closed."""
+class WebSite(Protocol):
+    """A running site the page executor opens in a browser."""
 
-    def __init__(self, factory: ApiFactory) -> None:
+    @property
+    def base_url(self) -> str:
+        """Return the site's origin, without a trailing slash."""
+        ...
+
+
+WebFactory = Callable[[], AbstractContextManager[WebSite]]
+
+
+class Shared[T]:
+    """Opens a resource on first use and keeps it for every item until closed."""
+
+    def __init__(self, factory: Callable[[], AbstractContextManager[T]]) -> None:
         self._factory = factory
         self._stack = ExitStack()
-        self._client: ApiClient | None = None
+        self._resource: T | None = None
+        self._opened = False
 
-    def __call__(self) -> AbstractContextManager[ApiClient]:
-        """Return a context that yields the shared client without closing it."""
-        if self._client is None:
-            self._client = self._stack.enter_context(self._factory())
-        return nullcontext(self._client)
+    def __call__(self) -> AbstractContextManager[T]:
+        """Return a context that yields the shared resource without closing it."""
+        if not self._opened:
+            self._resource = self._stack.enter_context(self._factory())
+            self._opened = True
+        return nullcontext(cast("T", self._resource))
 
     def close(self) -> None:
-        """Close the API if any item opened it."""
+        """Close the resource if any item opened it."""
         self._stack.close()
+
+
+SharedApi = Shared[ApiClient]
 
 
 def no_api() -> AbstractContextManager[ApiClient]:
     """Fail: this context was built without an API to call."""
     msg = "this lume command group has no API to verify"
+    raise click.UsageError(msg)
+
+
+def no_web() -> AbstractContextManager[WebSite]:
+    """Fail: this context was built without a site to open."""
+    msg = "this lume command group has no site to verify"
     raise click.UsageError(msg)
 
 
@@ -146,6 +170,8 @@ class Context:
     connection_factory: Callable[[], Connection[Any]]
     runner_config: RunnerConfig = field(default_factory=RunnerConfig)
     api: ApiFactory = no_api
+    web: WebFactory = no_web
+    screens_dir: Path = Path(".verify/screens")
 
     def run(self, argv: Sequence[str]) -> CommandResult:
         """Run ``lume <argv>`` in this process, capturing its output and logs.

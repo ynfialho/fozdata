@@ -21,6 +21,7 @@ from fake_source import FakeSource, RowsDataset, make_source
 from fake_source.clock import FakeClock
 from fake_source.database import connect_postgres
 from fake_source.lake import PrefixedLake
+from fake_source.site import static_site
 from lume_bronze.loader import connect
 from lume_cli.main import Providers, build_cli
 from lume_cli.verify.context import ApiReply
@@ -62,6 +63,7 @@ def verify(
         lake_factory=lake,
         config=config,
         connection_factory=database,
+        providers=Providers(web=static_site),
     )
     return CliRunner().invoke(cli, ["verify", *args, "--report-dir", str(report_dir)])
 
@@ -224,7 +226,7 @@ def test_errors_inside_an_item_fail_only_that_item(tmp_path: Path) -> None:
     )
     result = verify(["--features", str(path)], tmp_path, lake=down)
     assert result.exit_code == EXIT_FAILED
-    assert statuses(tmp_path) == {"source.fake.rows": "fail", "web.fake.home": "skip"}
+    assert statuses(tmp_path) == {"source.fake.rows": "fail", "web.fake.home": "pass"}
     item = report_of(tmp_path)["items"][0]
     assert item["reasons"] == [
         "`lume ingest fake rows --since 2026-11-03 --today 2026-12-10` exited 1"
@@ -301,20 +303,23 @@ class FakeApi:
         return self.reply
 
 
-def test_api_route_is_called_and_page_is_skipped_with_a_warning(
+def test_api_route_is_called_and_page_is_opened(
     tmp_path: Path,
 ) -> None:
     api = FakeApi(ApiReply(200, b"{}", 0.01))
     args = ["--features", str(FAKE_MAP), "--kind", "api_route"]
-    cli = build_cli(load=lambda: Registry(sources={}), providers=Providers(api=api))
+    cli = build_cli(
+        load=lambda: Registry(sources={}),
+        providers=Providers(api=api, web=static_site),
+    )
     result = CliRunner().invoke(cli, ["verify", *args, "--report-dir", str(tmp_path)])
     assert result.exit_code == 0, result.output
     assert "PASS   api.fake.health" in result.output
     assert api.calls == ["GET /v1/health"]
     result = verify(["--features", str(FAKE_MAP), "--id", "web.fake.home"], tmp_path)
     assert result.exit_code == 0, result.output
-    (item,) = report_of(tmp_path)["items"]
-    assert item["warnings"] == ["page checks arrive with T16; / not opened"]
+    assert statuses(tmp_path) == {"web.fake.home": "pass"}
+    assert (tmp_path / "screens" / "web.fake.home.png").is_file()
 
 
 def test_unknown_id_is_a_usage_error(tmp_path: Path) -> None:

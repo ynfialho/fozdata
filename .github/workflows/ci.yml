@@ -20,6 +20,18 @@ jobs:
           enable-cache: true
       - name: Install Python and dependencies
         run: uv sync --locked
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Install the portal dependencies
+        run: pnpm --dir web install --frozen-lockfile
+      - name: Install Chromium for the page checks
+        run: uv run playwright install --with-deps chromium
       - name: Start MinIO, Postgres and Valkey for the integration tests
         run: docker compose up -d --wait minio postgres valkey
       - name: Install gitleaks
@@ -57,3 +69,14 @@ jobs:
         run: scripts/check.sh
       - name: Verify the API routes over the built gold tables
         run: uv run lume verify --kind api_route
+      - name: Build the portal
+        run: pnpm --dir web build
+      - name: Verify the portal pages over the built gold tables
+        run: uv run lume verify --kind page
+      - name: Keep the page screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: page-screenshots
+          path: .verify/screens
+          if-no-files-found: ignore
