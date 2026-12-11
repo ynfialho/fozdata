@@ -31,6 +31,20 @@ def test_credentials_and_endpoint_are_optional(
     assert settings.lake_endpoint_url is None
 
 
+def test_timezone_defaults_to_sao_paulo(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LUME_TIMEZONE", raising=False)
+    assert Settings.load(env_file=None).timezone == "America/Sao_Paulo"
+
+
+@pytest.mark.parametrize("value", ["Mars/Olympus", "../etc"])
+def test_unknown_timezone_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("LUME_TIMEZONE", value)
+    with pytest.raises(ValueError, match=r"timezone|key"):
+        Settings.load(env_file=None)
+
+
 def test_blank_endpoint_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LUME_LAKE_ENDPOINT_URL", "")
     assert Settings.load(env_file=None).lake_endpoint_url is None

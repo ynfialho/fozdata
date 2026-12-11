@@ -4,7 +4,7 @@ version = "0.0.0"
 description = "Lumescope public-data platform (workspace root)"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["lume-common", "lume-http", "lume-lake"]
+dependencies = ["lume-cli", "lume-common", "lume-http", "lume-ingest", "lume-lake"]
 
 [dependency-groups]
 dev = [
@@ -25,8 +25,10 @@ dev = [
 package = false
 
 [tool.uv.sources]
+lume-cli = { workspace = true }
 lume-common = { workspace = true }
 lume-http = { workspace = true }
+lume-ingest = { workspace = true }
 lume-lake = { workspace = true }
 
 [tool.uv.workspace]
@@ -34,6 +36,7 @@ members = ["packages/*", "sources/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages", "sources", "tests"]
+pythonpath = ["tests/fixtures"]
 addopts = "--import-mode=importlib --record-mode=none --block-network --allowed-hosts=127.0.0.1,::1,localhost"
 
 [tool.coverage.run]

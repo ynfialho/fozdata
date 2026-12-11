@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from typing import Self, cast
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,6 +14,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="LUME_", extra="ignore", frozen=True)
 
     log_level: str = "INFO"
+    timezone: str = "America/Sao_Paulo"
     database_url: str = "postgresql://lumescope:lumescope-dev@localhost:5432/lumescope"
     valkey_url: str = "redis://localhost:6379/0"
     lake_endpoint_url: str | None = None
@@ -25,6 +27,16 @@ class Settings(BaseSettings):
     @classmethod
     def _blank_endpoint_is_none(cls, value: str | None) -> str | None:
         return value or None
+
+    @field_validator("timezone", mode="after")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as error:
+            msg = f"unknown timezone {value!r}"
+            raise ValueError(msg) from error
+        return value
 
     @classmethod
     def load(cls, env_file: str | None = ".env") -> Self:
