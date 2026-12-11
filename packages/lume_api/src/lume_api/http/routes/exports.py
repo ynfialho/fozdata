@@ -1,14 +1,18 @@
 """Backfill by file: ``/v1/datasets/{dataset}/snapshots`` and ``/v1/exports``.
 
 A snapshot listing gives the latest full snapshot of a dataset and every
-later delta, with URLs signed for an hour, then the ``updated_since`` to sync
+later delta, with signed URLs valid for ``expires_in`` seconds (the
+``LUME_API_SIGNED_URL_SECONDS`` setting), then the ``updated_since`` to sync
 from. ``POST /v1/exports`` queues a filtered export, counted against the
 plan's monthly exports; ``GET /v1/exports/{id}`` shows its status and, once
-complete, its files. Both refuse datasets the registry does not mark
+complete, its files. The export is queued once its row is committed; waking a
+worker through Redis is best effort, since workers also look for exports left
+waiting. Both refuse datasets the registry does not mark
 ``redistributable``. Lake calls block, so they run in a worker thread.
 """
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
 from typing import Any
@@ -38,6 +42,7 @@ from lume_api.http.openapi import PROBLEM, SCHEMAS
 from lume_api.http.routes.datasets import JSON_TYPE, access_of
 
 EXPORTS_PATH = "/v1/exports"
+_LOG = logging.getLogger(__name__)
 FilterValue = str | int | float | bool
 Handler = Callable[..., Awaitable[Response]]
 NO_RESERVED: frozenset[str] = frozenset()
@@ -60,6 +65,7 @@ STATUS_ERRORS = {
     "401": SNAPSHOT_ERRORS["401"],
     "402": SNAPSHOT_ERRORS["402"],
     "404": "No export with this id for this account.",
+    "503": "The export is complete but this server has no lake to sign its files.",
     "429": SNAPSHOT_ERRORS["429"],
 }
 
@@ -183,6 +189,13 @@ def _text(value: FilterValue) -> str:
     return str(value).lower() if isinstance(value, bool) else str(value)
 
 
+async def _wake_worker(exports: Exports, export_id: str) -> None:
+    try:
+        await exports.queue.push(export_id)
+    except Exception:
+        _LOG.exception("could not queue export %s; a worker will find it", export_id)
+
+
 def create_handler(registry: DatasetRegistry) -> Handler:
     """Return the handler that queues an export."""
 
@@ -200,7 +213,7 @@ def create_handler(registry: DatasetRegistry) -> Handler:
         job = await create_export(
             exports.pool, principal, ExportRequest(spec, body.format, filters), exports
         )
-        await exports.queue.push(job.id)
+        await _wake_worker(exports, job.id)
         document = job_document(job, lake, exports.root, exports.url_seconds)
         return _json(document, HTTPStatus.ACCEPTED, Location=f"{EXPORTS_PATH}/{job.id}")
 
@@ -232,7 +245,8 @@ def install_export_routes(app: FastAPI, registry: DatasetRegistry) -> None:
             summary=f"Snapshots of {spec.name}",
             description=(
                 f"The latest full snapshot of {spec.name} and every later delta, "
-                "as zstd Parquet files with URLs signed for an hour. Upsert them "
+                "as zstd Parquet files with signed URLs valid for expires_in "
+                "seconds. Upsert them "
                 "in order by the primary key, then sync with updated_since set to "
                 "sync_updated_since. Plans with snapshots only; datasets marked "
                 f"redistributable only. License: {spec.license} "

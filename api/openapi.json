@@ -2887,7 +2887,7 @@
     },
     "/v1/datasets/awards/snapshots": {
       "get": {
-        "description": "The latest full snapshot of awards and every later delta, as zstd Parquet files with URLs signed for an hour. Upsert them in order by the primary key, then sync with updated_since set to sync_updated_since. Plans with snapshots only; datasets marked redistributable only. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "The latest full snapshot of awards and every later delta, as zstd Parquet files with signed URLs valid for expires_in seconds. Upsert them in order by the primary key, then sync with updated_since set to sync_updated_since. Plans with snapshots only; datasets marked redistributable only. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "snapshots_awards",
         "responses": {
           "200": {
@@ -3198,7 +3198,7 @@
     },
     "/v1/datasets/company/snapshots": {
       "get": {
-        "description": "The latest full snapshot of company and every later delta, as zstd Parquet files with URLs signed for an hour. Upsert them in order by the primary key, then sync with updated_since set to sync_updated_since. Plans with snapshots only; datasets marked redistributable only. License: UNVERIFIED. The Receita Federal site footer states CC BY-ND 3.0 for all site content; no dataset-specific licence for the CNPJ open data was confirmed. PNCP and CGU terms also apply to rows they supply. Attribution: Fontes: Receita Federal do Brasil (dados abertos do CNPJ); Portal Nacional de Contratações Públicas (PNCP); Portal da Transparência (CGU).",
+        "description": "The latest full snapshot of company and every later delta, as zstd Parquet files with signed URLs valid for expires_in seconds. Upsert them in order by the primary key, then sync with updated_since set to sync_updated_since. Plans with snapshots only; datasets marked redistributable only. License: UNVERIFIED. The Receita Federal site footer states CC BY-ND 3.0 for all site content; no dataset-specific licence for the CNPJ open data was confirmed. PNCP and CGU terms also apply to rows they supply. Attribution: Fontes: Receita Federal do Brasil (dados abertos do CNPJ); Portal Nacional de Contratações Públicas (PNCP); Portal da Transparência (CGU).",
         "operationId": "snapshots_company",
         "responses": {
           "200": {
@@ -3536,7 +3536,7 @@
     },
     "/v1/datasets/contracts/snapshots": {
       "get": {
-        "description": "The latest full snapshot of contracts and every later delta, as zstd Parquet files with URLs signed for an hour. Upsert them in order by the primary key, then sync with updated_since set to sync_updated_since. Plans with snapshots only; datasets marked redistributable only. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "The latest full snapshot of contracts and every later delta, as zstd Parquet files with signed URLs valid for expires_in seconds. Upsert them in order by the primary key, then sync with updated_since set to sync_updated_since. Plans with snapshots only; datasets marked redistributable only. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "snapshots_contracts",
         "responses": {
           "200": {
@@ -3847,7 +3847,7 @@
     },
     "/v1/datasets/procurement_items/snapshots": {
       "get": {
-        "description": "The latest full snapshot of procurement_items and every later delta, as zstd Parquet files with URLs signed for an hour. Upsert them in order by the primary key, then sync with updated_since set to sync_updated_since. Plans with snapshots only; datasets marked redistributable only. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "The latest full snapshot of procurement_items and every later delta, as zstd Parquet files with signed URLs valid for expires_in seconds. Upsert them in order by the primary key, then sync with updated_since set to sync_updated_since. Plans with snapshots only; datasets marked redistributable only. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "snapshots_procurement_items",
         "responses": {
           "200": {
@@ -4185,7 +4185,7 @@
     },
     "/v1/datasets/procurements/snapshots": {
       "get": {
-        "description": "The latest full snapshot of procurements and every later delta, as zstd Parquet files with URLs signed for an hour. Upsert them in order by the primary key, then sync with updated_since set to sync_updated_since. Plans with snapshots only; datasets marked redistributable only. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "The latest full snapshot of procurements and every later delta, as zstd Parquet files with signed URLs valid for expires_in seconds. Upsert them in order by the primary key, then sync with updated_since set to sync_updated_since. Plans with snapshots only; datasets marked redistributable only. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "snapshots_procurements",
         "responses": {
           "200": {
@@ -4496,7 +4496,7 @@
     },
     "/v1/datasets/sanctions/snapshots": {
       "get": {
-        "description": "The latest full snapshot of sanctions and every later delta, as zstd Parquet files with URLs signed for an hour. Upsert them in order by the primary key, then sync with updated_since set to sync_updated_since. Plans with snapshots only; datasets marked redistributable only. License: UNVERIFIED. Portal da Transparência (CGU) terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal da Transparência do Governo Federal (CGU), CEIS e CNEP.",
+        "description": "The latest full snapshot of sanctions and every later delta, as zstd Parquet files with signed URLs valid for expires_in seconds. Upsert them in order by the primary key, then sync with updated_since set to sync_updated_since. Plans with snapshots only; datasets marked redistributable only. License: UNVERIFIED. Portal da Transparência (CGU) terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal da Transparência do Governo Federal (CGU), CEIS e CNEP.",
         "operationId": "snapshots_sanctions",
         "responses": {
           "200": {
@@ -4733,6 +4733,16 @@
               }
             },
             "description": "Rate limit exceeded; see Retry-After."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The export is complete but this server has no lake to sign its files."
           }
         },
         "summary": "Show an export",

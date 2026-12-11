@@ -24,7 +24,7 @@ live rows matching the registry filters; its ``as_of`` is its watermark.
 import json
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from http import HTTPStatus
 from string import Template
@@ -59,38 +59,62 @@ _LOCK_ACCOUNT = "SELECT id FROM billing.accounts WHERE id = $1 FOR UPDATE"
 _COUNT_MONTH = """
 SELECT count(*) FROM billing.exports
 WHERE account_id = $1 AND status <> 'failed'
+AND NOT (
+    status = 'running'
+    AND heartbeat_at < now() - make_interval(secs => $3::double precision)
+)
 AND created_at >= date_trunc('month', now() AT TIME ZONE $2) AT TIME ZONE $2
 """
 _INSERT = """
 INSERT INTO billing.exports (id, account_id, dataset, format, filters)
 VALUES ($1, $2, $3, $4, $5::jsonb)
 RETURNING id, account_id, dataset, format, filters, status, created_at, started_at,
-finished_at, as_of, row_count, files, error
+finished_at, as_of, row_count, files, error, attempts, heartbeat_at
 """
 _FIND = """
 SELECT id, account_id, dataset, format, filters, status, created_at, started_at,
-finished_at, as_of, row_count, files, error
+finished_at, as_of, row_count, files, error, attempts, heartbeat_at
 FROM billing.exports WHERE id = $1
 """
+_EXPIRE = """
+UPDATE billing.exports SET status = 'failed', finished_at = now(), error = $3
+WHERE status = 'running' AND attempts >= $2
+AND heartbeat_at < now() - make_interval(secs => $1::double precision)
+"""
 _CLAIM = """
-UPDATE billing.exports SET status = 'running', started_at = now()
+UPDATE billing.exports
+SET status = 'running', started_at = now(), heartbeat_at = now(),
+    attempts = attempts + 1
 WHERE id = (
     SELECT id FROM billing.exports
-    WHERE status = 'queued' AND ($1::text IS NULL OR id = $1)
+    WHERE ($1::text IS NULL OR id = $1) AND (
+        status = 'queued'
+        OR (
+            status = 'running' AND attempts < $3
+            AND heartbeat_at < now() - make_interval(secs => $2::double precision)
+        )
+    )
     ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
 )
 RETURNING id, account_id, dataset, format, filters, status, created_at, started_at,
-finished_at, as_of, row_count, files, error
+finished_at, as_of, row_count, files, error, attempts, heartbeat_at
 """
+_HEARTBEAT = (
+    "UPDATE billing.exports SET heartbeat_at = now() "
+    "WHERE id = $1 AND status = 'running' AND attempts = $2"
+)
 _COMPLETE = (
     "UPDATE billing.exports SET status = 'complete', finished_at = now(), "
-    "as_of = $2, row_count = $3, files = $4::jsonb "
-    "WHERE id = $1 AND status = 'running'"
+    "as_of = $3, row_count = $4, files = $5::jsonb "
+    "WHERE id = $1 AND status = 'running' AND attempts = $2"
 )
 _FAIL = (
     "UPDATE billing.exports SET status = 'failed', finished_at = now(), "
-    "error = $2 WHERE id = $1 AND status = 'running'"
+    "error = $3 WHERE id = $1 AND status = 'running' AND attempts = $2"
 )
+LEASE_SECONDS = 600.0
+MAX_ATTEMPTS = 3
+ABANDONED = "The export was abandoned by its workers; retry it."
 
 
 def stamp(moment: datetime) -> str:
@@ -121,9 +145,12 @@ def snapshot_folder(root: str, dataset: str, snapshot_at: datetime) -> str:
     return f"{snapshot_prefix(root, dataset)}{stamp(snapshot_at)}/"
 
 
-def job_folder(root: str, export_id: str) -> str:
-    """Return the folder of one export's files."""
-    return f"{root}{JOBS}/{export_id}/"
+def job_folder(root: str, export_id: str, attempt: int) -> str:
+    """Return the folder of the files of one attempt at an export.
+
+    Each attempt writes to its own folder, since the lake never replaces a key.
+    """
+    return f"{root}{JOBS}/{export_id}/{attempt}/"
 
 
 def part_name(index: int, file_format: str) -> str:
@@ -380,6 +407,8 @@ class ExportJob:
     row_count: int | None = None
     files: tuple[FileEntry, ...] = ()
     error: str | None = None
+    attempts: int = 0
+    heartbeat_at: datetime | None = None
 
     @classmethod
     def from_record(cls, record: asyncpg.Record) -> "ExportJob":
@@ -403,6 +432,8 @@ class ExportJob:
             row_count=record["row_count"],
             files=tuple(FileEntry.from_dict(entry) for entry in files),
             error=record["error"],
+            attempts=int(record["attempts"]),
+            heartbeat_at=record["heartbeat_at"],
         )
 
 
@@ -426,7 +457,8 @@ async def create_export(
     """Record a queued export, counting it against the plan's monthly exports.
 
     The account row is locked while counting, so concurrent requests cannot
-    both take the last export of the month. Failed exports do not count.
+    both take the last export of the month. Failed exports do not count, nor
+    running ones whose lease lapsed: they are retried or failed later.
     """
     quota = principal.plan.exports_per_month
     filters = json.dumps([list(pair) for pair in request.filters])
@@ -435,7 +467,10 @@ async def create_export(
         if quota is not None:
             used = int(
                 await connection.fetchval(
-                    _COUNT_MONTH, principal.account_id, access.timezone
+                    _COUNT_MONTH,
+                    principal.account_id,
+                    access.timezone,
+                    access.lease.seconds,
                 )
             )
             if used >= quota:
@@ -460,16 +495,37 @@ async def find_export(pool: asyncpg.Pool, export_id: str) -> ExportJob | None:
     return None if record is None else ExportJob.from_record(record)
 
 
-async def claim_export(
-    pool: asyncpg.Pool, export_id: str | None = None
-) -> ExportJob | None:
-    """Mark a queued export running and return it; the oldest if no id is given.
+@dataclass(frozen=True)
+class Lease:
+    """How long a running export stays a worker's without a heartbeat.
 
-    Returns None when the export is not queued (another worker took it) or no
-    export is queued.
+    An export whose heartbeat is older than ``seconds`` is claimed again, up
+    to ``max_attempts`` attempts; after that it is failed.
     """
-    record = await pool.fetchrow(_CLAIM, export_id)
+
+    seconds: float = LEASE_SECONDS
+    max_attempts: int = MAX_ATTEMPTS
+
+
+async def claim_export(
+    pool: asyncpg.Pool, export_id: str | None = None, lease: Lease | None = None
+) -> ExportJob | None:
+    """Mark an export running and return it; the oldest if no id is given.
+
+    A queued export, or a running one whose lease lapsed, can be claimed.
+    Lapsed exports out of attempts are failed first. Returns None when there
+    is nothing to claim (another worker took it, or nothing waits).
+    """
+    terms = lease or Lease()
+    await pool.execute(_EXPIRE, terms.seconds, terms.max_attempts, ABANDONED)
+    record = await pool.fetchrow(_CLAIM, export_id, terms.seconds, terms.max_attempts)
     return None if record is None else ExportJob.from_record(record)
+
+
+async def heartbeat_export(pool: asyncpg.Pool, job: "ExportJob") -> bool:
+    """Renew the lease of a running attempt; False if it is no longer ours."""
+    status = await pool.execute(_HEARTBEAT, job.id, job.attempts)
+    return status.endswith(" 1")
 
 
 @dataclass(frozen=True)
@@ -482,16 +538,21 @@ class ExportResult:
 
 
 async def complete_export(
-    pool: asyncpg.Pool, export_id: str, result: ExportResult
+    pool: asyncpg.Pool, job: "ExportJob", result: ExportResult
 ) -> None:
-    """Mark a running export complete with its files."""
+    """Mark a running attempt complete with its files.
+
+    Does nothing if the attempt lost its lease to another one.
+    """
     files = json.dumps([entry.to_dict() for entry in result.files])
-    await pool.execute(_COMPLETE, export_id, result.as_of, result.row_count, files)
+    await pool.execute(
+        _COMPLETE, job.id, job.attempts, result.as_of, result.row_count, files
+    )
 
 
-async def fail_export(pool: asyncpg.Pool, export_id: str, error: str) -> None:
-    """Mark a running export failed with the reason."""
-    await pool.execute(_FAIL, export_id, error)
+async def fail_export(pool: asyncpg.Pool, job: "ExportJob", error: str) -> None:
+    """Mark a running attempt failed with the reason, unless it lost its lease."""
+    await pool.execute(_FAIL, job.id, job.attempts, error)
 
 
 def _text(value: object) -> str:
@@ -539,6 +600,7 @@ class Exports:
     timezone: str = "UTC"
     upgrade_url: str = "/pricing"
     url_seconds: int = SIGNED_URL_SECONDS
+    lease: Lease = field(default_factory=Lease)
 
     def lake(self) -> SnapshotStore:
         """Return the lake files are served from, or raise a 503 without one."""
@@ -604,8 +666,11 @@ def job_document(
 ) -> dict[str, Any]:
     """Return an export as the API shows it; files carry signed URLs once done."""
     files: list[dict[str, Any]] = []
-    if job.status == "complete" and store is not None:
-        files = signed_files(store, job_folder(root, job.id), job.files, seconds)
+    if job.status == "complete":
+        if store is None:
+            raise unavailable()
+        folder = job_folder(root, job.id, job.attempts)
+        files = signed_files(store, folder, job.files, seconds)
     return {
         "id": job.id,
         "dataset": job.dataset,

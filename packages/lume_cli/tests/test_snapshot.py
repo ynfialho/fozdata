@@ -14,10 +14,11 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from http import HTTPStatus
 from string import Template
-from typing import Any
+from typing import Any, cast
 from urllib.parse import quote
 
 import asyncpg
+import pyarrow as pa
 import pytest
 from api_testing import call
 from api_testing.exports import file_api, lake_root, redistributable
@@ -39,6 +40,7 @@ from lume_cli.snapshot import (
     Stores,
     Target,
     arrow_type,
+    record_batch,
     snapshot_command,
     take_snapshot,
     write_range,
@@ -203,6 +205,34 @@ async def test_files_are_split_by_size_and_hold_the_sync_columns(
     types = parquet_types(exports_lake.get_bytes(folder + written.files[0].name))
     assert types["updated_at"] == "timestamp[us, tz=UTC]"
     assert types["total_value"] == "string"
+
+
+def test_arrays_and_bytes_keep_their_shape() -> None:
+    assert str(arrow_type("ARRAY", None, None, "_int4")) == "list<item: int32>"
+    assert str(arrow_type("ARRAY", None, None, "_text")) == "list<item: string>"
+    assert str(arrow_type("ARRAY", None, None, "_uuid")) == "list<item: string>"
+    assert str(arrow_type("bytea", None, None)) == "binary"
+
+
+def test_values_a_column_type_cannot_hold_are_made_to_fit() -> None:
+    schema = pa.schema(
+        [
+            pa.field("price", arrow_type("numeric", 12, 4)),
+            pa.field("tags", arrow_type("ARRAY", None, None, "_varchar")),
+            pa.field("note", pa.string()),
+        ]
+    )
+    rows: list[tuple[object, ...]] = [
+        (Decimal("NaN"), ["a", 1], 5),
+        (Decimal("1.5"), None, None),
+        (Decimal("Infinity"), [], "x"),
+    ]
+    table = record_batch(schema, cast("list[asyncpg.Record]", rows))
+    assert table.to_pylist() == [
+        {"price": None, "tags": ["a", "1"], "note": "5"},
+        {"price": Decimal("1.5000"), "tags": None, "note": None},
+        {"price": None, "tags": [], "note": "x"},
+    ]
 
 
 def test_numeric_with_a_declared_precision_is_a_decimal() -> None:

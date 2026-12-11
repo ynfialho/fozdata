@@ -18,7 +18,7 @@ from lume_common.settings import Settings
 from lume_datasets.registry import DatasetRegistry, load_registry
 from lume_lake import LakeClient
 
-from lume_api.core.exports import ExportQueue, Exports, SnapshotStore
+from lume_api.core.exports import ExportQueue, Exports, Lease, SnapshotStore
 from lume_api.core.query import DatasetAccess
 from lume_api.http.app import (
     build_services,
@@ -85,6 +85,7 @@ def create_app_from_settings() -> FastAPI:
             settings.timezone,
             api.upgrade_url,
             api.signed_url_seconds,
+            Lease(api.export_lease_seconds, api.export_max_attempts),
         )
         stop = asyncio.Event()
         flusher = asyncio.create_task(

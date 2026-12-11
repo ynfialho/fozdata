@@ -13,13 +13,15 @@ so memory holds one batch whatever the dataset size.
 """
 
 import asyncio
+import contextlib
 import gzip
 import json
 import tempfile
-from collections.abc import Callable, Generator, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Generator, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import IO, Any, Literal, Protocol, cast
 
 import asyncpg
@@ -63,7 +65,7 @@ MAX_DECIMAL_PRECISION = 38
 DbConnection = asyncpg.Connection | PoolConnectionProxy
 FileFormat = Literal["parquet", "ndjson"]
 _COLUMNS = """
-SELECT column_name, data_type, numeric_precision, numeric_scale
+SELECT column_name, data_type, numeric_precision, numeric_scale, udt_name
 FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2
 """
 _INTEGERS = {"smallint": pa.int32(), "integer": pa.int32(), "bigint": pa.int64()}
@@ -75,6 +77,19 @@ _SIMPLE = {
     "date": pa.date32(),
     "timestamp with time zone": pa.timestamp("us", tz="UTC"),
     "timestamp without time zone": pa.timestamp("us"),
+    "bytea": pa.binary(),
+}
+_ELEMENTS = {
+    "int2": "smallint",
+    "int4": "integer",
+    "int8": "bigint",
+    "float4": "real",
+    "float8": "double precision",
+    "bool": "boolean",
+    "date": "date",
+    "timestamptz": "timestamp with time zone",
+    "timestamp": "timestamp without time zone",
+    "bytea": "bytea",
 }
 
 
@@ -94,17 +109,23 @@ class FileLake(SnapshotStore, Protocol):
         ...
 
 
-def arrow_type(data_type: str, precision: int | None, scale: int | None) -> pa.DataType:
+def arrow_type(
+    data_type: str, precision: int | None, scale: int | None, udt_name: str = ""
+) -> pa.DataType:
     """Return the Parquet column type of a Postgres column type.
 
     ``numeric`` with a declared precision is a decimal; without one its scale
     varies by row, so it is written as its exact decimal text, as the API
-    writes it. Types without a match are text.
+    writes it. An array is a list of its element type (``udt_name`` is the
+    element's name with a leading underscore). Types without a match are text.
     """
     if data_type == "numeric":
         if precision is not None and precision <= MAX_DECIMAL_PRECISION:
             return pa.decimal128(precision, scale or 0)
         return pa.string()
+    if data_type == "ARRAY":
+        element = _ELEMENTS.get(udt_name.removeprefix("_"), "text")
+        return pa.list_(arrow_type(element, None, None))
     return _SIMPLE.get(data_type, pa.string())
 
 
@@ -113,7 +134,10 @@ async def arrow_schema(connection: DbConnection, spec: DatasetSpec) -> pa.Schema
     rows = await connection.fetch(_COLUMNS, spec.schema_name, spec.table_name)
     found = {
         str(row["column_name"]): arrow_type(
-            str(row["data_type"]), row["numeric_precision"], row["numeric_scale"]
+            str(row["data_type"]),
+            row["numeric_precision"],
+            row["numeric_scale"],
+            str(row["udt_name"]),
         )
         for row in rows
     }
@@ -129,14 +153,40 @@ def _as_text(value: object) -> str | None:
     return None if value is None else str(value)
 
 
+def _finite(value: object) -> object:
+    if isinstance(value, Decimal) and not value.is_finite():
+        return None
+    return value
+
+
+def _texts(value: object) -> object:
+    if value is None:
+        return None
+    return [_as_text(item) for item in cast("Sequence[object]", value)]
+
+
+def _converter(kind: pa.DataType) -> Callable[[object], object] | None:
+    if pa.types.is_string(kind):
+        return _as_text
+    if pa.types.is_decimal(kind):
+        return _finite
+    if pa.types.is_list(kind) and pa.types.is_string(kind.value_type):
+        return _texts
+    return None
+
+
 def record_batch(schema: pa.Schema, rows: Sequence[asyncpg.Record]) -> pa.Table:
-    """Return rows, in schema column order, as an Arrow table of ``schema``."""
+    """Return rows, in schema column order, as an Arrow table of ``schema``.
+
+    Values a column type cannot hold are made to fit: text columns get the
+    text of any value, and a decimal NaN or infinity becomes null.
+    """
     names = list(schema.names)
     columns = list(zip(*rows, strict=True)) if rows else [()] * len(names)
     data: dict[str, list[Any]] = {}
     for name, kind, values in zip(names, schema.types, columns, strict=True):
-        text = pa.types.is_string(kind)
-        data[name] = [_as_text(value) for value in values] if text else list(values)
+        convert = _converter(kind)
+        data[name] = list(values) if convert is None else [convert(v) for v in values]
     return pa.Table.from_pydict(data, schema=schema)
 
 
@@ -254,10 +304,15 @@ class Parts:
         return tuple(self.entries)
 
     def discard(self) -> None:
-        """Drop the file being written, after a failure."""
-        if self._current is not None:
-            self._current.stack.close()
-        self._current = None
+        """Drop the file being written, after a failure.
+
+        Files already uploaded stay: the lake never deletes. Nothing lists
+        them, since only a manifest or a completed export names files.
+        """
+        current, self._current = self._current, None
+        if current is not None:
+            with current.stack, contextlib.suppress(Exception):
+                current.writer.close()
 
     def _upload(self, part: _OpenPart) -> None:
         self._current = None
@@ -300,11 +355,22 @@ def _part_opener(
     return lambda sink: NdjsonPart(sink, spec)
 
 
-async def write_range(connection: DbConnection, read: Read, target: Target) -> Written:
+async def _no_beat() -> None:
+    return None
+
+
+async def write_range(
+    connection: DbConnection,
+    read: Read,
+    target: Target,
+    beat: Callable[[], Awaitable[None]] = _no_beat,
+) -> Written:
     """Write the rows of a range to the lake, in ``(updated_at, row_id)`` order.
 
     The watermark and the rows come from one read-only repeatable-read
     transaction, so the files are one consistent picture of the table.
+    ``beat`` runs after every batch, to show the work is alive; an error it
+    raises stops the writing.
     """
     spec = read.spec
     async with connection.transaction(isolation="repeatable_read", readonly=True):
@@ -328,6 +394,7 @@ async def write_range(connection: DbConnection, read: Read, target: Target) -> W
                 parts.write(batch)
                 rows += len(batch)
                 tombstones += sum(1 for row in batch if row[tombstone] is not None)
+                await beat()
             files = parts.finish()
         except BaseException:
             parts.discard()

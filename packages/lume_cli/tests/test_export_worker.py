@@ -6,7 +6,7 @@ import json
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from http import HTTPStatus
-from typing import Any
+from typing import Any, cast
 
 import asyncpg
 import pytest
@@ -22,19 +22,28 @@ from api_testing.parquet import read_parquet
 from api_testing.stack import Stack
 from click.testing import CliRunner
 from lume_api.core.exports import (
+    ABANDONED,
+    MAX_ATTEMPTS,
     ExportQueue,
     ExportRequest,
+    ExportResult,
     Exports,
+    Lease,
+    claim_export,
+    complete_export,
     create_export,
     find_export,
+    heartbeat_export,
     job_folder,
 )
 from lume_api.settings import ApiSettings
+from lume_cli import export_worker
 from lume_cli.export_worker import (
     GENERIC_FAILURE,
     Worker,
     WorkerConfig,
     export_worker_command,
+    process,
     work,
 )
 from lume_cli.snapshot import Stores
@@ -49,6 +58,7 @@ HOUR_SECONDS = 3600
 ROWS = 30
 ELSEWHERE = 5
 LIVE_IN_SP = ROWS - ELSEWHERE - 1
+TWO_CALLS = 2
 
 
 async def queue_export(stack: Stack, key: str, body: dict[str, Any]) -> str:
@@ -59,7 +69,8 @@ async def queue_export(stack: Stack, key: str, body: dict[str, Any]) -> str:
 
 async def seeded(stack: Stack, lake: LakeClient) -> FileApi:
     await stack.pool.execute(
-        "UPDATE billing.exports SET status = 'failed' WHERE status = 'queued'"
+        "UPDATE billing.exports SET status = 'failed' "
+        "WHERE status IN ('queued', 'running')"
     )
     api = await file_api(stack, redistributable("awards"), lake, lake_root())
     await api.gold.insert_awards(ROWS, LONG_AGO)
@@ -73,12 +84,19 @@ async def seeded(stack: Stack, lake: LakeClient) -> FileApi:
 
 
 def worker_of(
-    api: FileApi, lake: Any, registry: DatasetRegistry | None = None
+    api: FileApi,
+    lake: Any,
+    registry: DatasetRegistry | None = None,
+    queue: Any = None,
 ) -> Worker:
     exports = api.exports
-    config = WorkerConfig(exports.root, 0)
+    config = WorkerConfig(exports.root, 0, backoff_seconds=0.01)
     return Worker(
-        exports.pool, exports.queue, lake, registry or api.gold.registry, config
+        exports.pool,
+        queue or exports.queue,
+        lake,
+        registry or api.gold.registry,
+        config,
     )
 
 
@@ -102,7 +120,7 @@ async def test_a_parquet_export_runs_and_its_files_are_signed(
     assert job["expires_in"] == HOUR_SECONDS
     (entry,) = job["files"]
     assert "X-Amz-Signature=" in entry["url"]
-    folder = job_folder(api.exports.root, export_id)
+    folder = job_folder(api.exports.root, export_id, 1)
     table = read_parquet(exports_lake.get_bytes(folder + entry["name"]))
     rows = table.to_pylist()
     spec = api.gold.registry.get("awards")
@@ -129,7 +147,9 @@ async def test_an_ndjson_export_writes_gzip_lines(
     assert job.status == "complete"
     (entry,) = job.files
     assert entry.name.endswith(".ndjson.gz")
-    raw = exports_lake.get_bytes(job_folder(api.exports.root, export_id) + entry.name)
+    raw = exports_lake.get_bytes(
+        job_folder(api.exports.root, export_id, 1) + entry.name
+    )
     lines = [json.loads(line) for line in gzip.decompress(raw).splitlines()]
     assert len(lines) == ELSEWHERE
     assert {line["uf"] for line in lines} == {"RJ"}
@@ -270,3 +290,206 @@ async def _awards(pool: asyncpg.Pool) -> None:
         "INSERT INTO gold.awards (procurement_id, row_id, updated_at) "
         "VALUES ('a', 1, now() - interval '1 hour')"
     )
+
+
+async def _stall(stack: Stack, export_id: str, attempts: int) -> None:
+    await stack.pool.execute(
+        "UPDATE billing.exports SET status = 'running', attempts = $2, "
+        "heartbeat_at = now() - interval '1 hour' WHERE id = $1",
+        export_id,
+        attempts,
+    )
+
+
+async def test_an_export_whose_worker_died_is_run_again_in_a_new_folder(
+    stack: Stack, exports_lake: LakeClient
+) -> None:
+    api = await seeded(stack, exports_lake)
+    issued = await stack.key("scale")
+    export_id = await queue_export(stack, issued.key, {"dataset": "awards"})
+    await api.exports.queue.pop(0)
+    await _stall(stack, export_id, 1)
+    records = await work(worker_of(api, exports_lake), once=True)
+    assert [r["status"] for r in records] == ["complete"]
+    job = await find_export(stack.pool, export_id)
+    assert job is not None
+    assert (job.status, job.attempts) == ("complete", 2)
+    shown = await call(stack.app, f"/v1/exports/{export_id}", key=issued.key)
+    assert f"/{export_id}/2/part-00000.parquet" in shown.json()["files"][0]["url"]
+
+
+async def test_an_export_out_of_attempts_is_failed(
+    stack: Stack, exports_lake: LakeClient
+) -> None:
+    api = await seeded(stack, exports_lake)
+    issued = await stack.key("scale")
+    export_id = await queue_export(stack, issued.key, {"dataset": "awards"})
+    await _stall(stack, export_id, MAX_ATTEMPTS)
+    assert await work(worker_of(api, exports_lake), once=True) == []
+    job = await find_export(stack.pool, export_id)
+    assert job is not None
+    assert (job.status, job.error) == ("failed", ABANDONED)
+
+
+async def test_a_superseded_attempt_cannot_renew_or_finish(
+    stack: Stack, exports_lake: LakeClient
+) -> None:
+    api = await seeded(stack, exports_lake)
+    issued = await stack.key("scale")
+    export_id = await queue_export(stack, issued.key, {"dataset": "awards"})
+    first = await claim_export(stack.pool, export_id)
+    assert first is not None
+    await _stall(stack, export_id, first.attempts)
+    second = await claim_export(stack.pool, export_id)
+    assert second is not None
+    assert second.attempts == first.attempts + 1
+    assert await heartbeat_export(stack.pool, first) is False
+    assert await heartbeat_export(stack.pool, second) is True
+    stale = ExportResult(LONG_AGO, 1, ())
+    await complete_export(stack.pool, first, stale)
+    job = await find_export(stack.pool, export_id)
+    assert job is not None
+    assert job.status == "running"
+    del api
+
+
+async def test_a_lost_lease_stops_the_export_midway(
+    stack: Stack, exports_lake: LakeClient
+) -> None:
+    api = await seeded(stack, exports_lake)
+    issued = await stack.key("scale")
+    export_id = await queue_export(stack, issued.key, {"dataset": "awards"})
+    job = await claim_export(stack.pool, export_id)
+    assert job is not None
+    await stack.pool.execute(
+        "UPDATE billing.exports SET attempts = attempts + 1 WHERE id = $1", export_id
+    )
+    worker = worker_of(api, exports_lake)
+    worker = Worker(
+        worker.pool,
+        worker.queue,
+        worker.lake,
+        worker.registry,
+        WorkerConfig(api.exports.root, 0, lease=Lease(seconds=0.0001)),
+    )
+    record = await process(worker, job)
+    assert record == {"export": export_id, "status": "superseded"}
+
+
+async def test_a_stalled_export_does_not_count_against_the_month(
+    stack: Stack, exports_lake: LakeClient
+) -> None:
+    api = await seeded(stack, exports_lake)
+    plan = await file_plan(stack, exports=1, snapshots=False)
+    issued = await stack.key(plan)
+    export_id = await queue_export(stack, issued.key, {"dataset": "awards"})
+    refused = await post_json(
+        stack.app, "/v1/exports", issued.key, {"dataset": "awards"}
+    )
+    assert refused.status == HTTPStatus.PAYMENT_REQUIRED
+    await _stall(stack, export_id, 1)
+    await queue_export(stack, issued.key, {"dataset": "awards"})
+    del api
+
+
+async def test_an_unrecorded_end_leaves_the_export_to_a_later_attempt(
+    stack: Stack, exports_lake: LakeClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = await seeded(stack, exports_lake)
+    issued = await stack.key("scale")
+    export_id = await queue_export(stack, issued.key, {"dataset": "awards"})
+
+    async def broken(*args: object) -> None:
+        del args
+        msg = "postgres went away"
+        raise OSError(msg)
+
+    monkeypatch.setattr(export_worker, "complete_export", broken)
+    records = await work(worker_of(api, exports_lake), once=True)
+    assert [r["status"] for r in records] == ["unrecorded"]
+    monkeypatch.undo()
+    await _stall(stack, export_id, 1)
+    await work(worker_of(api, exports_lake), once=True)
+    job = await find_export(stack.pool, export_id)
+    assert job is not None
+    assert (job.status, job.attempts) == ("complete", 2)
+
+
+class StopWorkerError(BaseException):
+    pass
+
+
+class FlakyQueue:
+    def __init__(self, inner: ExportQueue) -> None:
+        self.inner = inner
+        self.calls = 0
+
+    async def push(self, export_id: str) -> None:
+        await self.inner.push(export_id)
+
+    async def pop(self, timeout: float) -> str | None:
+        self.calls += 1
+        if self.calls == 1:
+            msg = "redis is down"
+            raise ConnectionError(msg)
+        if self.calls > TWO_CALLS:
+            raise StopWorkerError
+        return await self.inner.pop(0)
+
+
+async def test_the_worker_survives_errors_outside_an_export(
+    stack: Stack, exports_lake: LakeClient
+) -> None:
+    api = await seeded(stack, exports_lake)
+    issued = await stack.key("scale")
+    export_id = await queue_export(stack, issued.key, {"dataset": "awards"})
+    queue = FlakyQueue(api.exports.queue)
+    worker = worker_of(api, exports_lake, queue=queue)
+    with pytest.raises(StopWorkerError):
+        await work(worker, once=False)
+    job = await find_export(stack.pool, export_id)
+    assert job is not None
+    assert job.status == "complete"
+    with pytest.raises(ConnectionError):
+        await work(
+            worker_of(api, exports_lake, queue=FlakyQueue(queue.inner)), once=True
+        )
+
+
+class DeadQueue:
+    key = "nowhere"
+
+    async def push(self, export_id: str) -> None:
+        del export_id
+        msg = "redis is down"
+        raise ConnectionError(msg)
+
+    async def pop(self, timeout: float) -> str | None:
+        del timeout
+        return None
+
+
+async def test_an_export_is_accepted_when_redis_is_down(
+    stack: Stack, exports_lake: LakeClient
+) -> None:
+    api = await seeded(stack, exports_lake)
+    api.exports.queue = cast("ExportQueue", DeadQueue())
+    issued = await stack.key("scale")
+    export_id = await queue_export(stack, issued.key, {"dataset": "awards"})
+    await work(worker_of(api, exports_lake), once=True)
+    job = await find_export(stack.pool, export_id)
+    assert job is not None
+    assert job.status == "complete"
+
+
+async def test_a_complete_export_without_a_lake_is_503(
+    stack: Stack, exports_lake: LakeClient
+) -> None:
+    api = await seeded(stack, exports_lake)
+    issued = await stack.key("scale")
+    export_id = await queue_export(stack, issued.key, {"dataset": "awards"})
+    await work(worker_of(api, exports_lake), once=True)
+    api.exports.store = None
+    reply = await call(stack.app, f"/v1/exports/{export_id}", key=issued.key)
+    assert reply.status == HTTPStatus.SERVICE_UNAVAILABLE
+    assert reply.json()["type"].endswith("exports-unavailable")

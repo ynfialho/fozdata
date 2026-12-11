@@ -146,8 +146,10 @@ def test_a_bench_run_seeds_times_an_export_and_writes_the_report(
     assert report["export"]["format"] == "parquet"
     assert report["sync"]["p95_ms"] == GOOD_SYNC["p95_ms"]
     assert report["environment"]["cpus"] >= 1
+    asyncio.run(_stray_export(bench_db))
     again = invoke(bench_db, redis_url, exports_lake, output, runners)
     assert again.exit_code == 0, again.output
+    assert asyncio.run(_stray_status(bench_db)) == "queued"
     assert asyncio.run(_count(bench_db)) == ROWS
     assert asyncio.run(_live_keys(bench_db)) == 0
 
@@ -188,6 +190,34 @@ async def _count(url: str) -> int:
     connection = await asyncpg.connect(url)
     try:
         return int(await connection.fetchval("SELECT count(*) FROM gold.awards"))
+    finally:
+        await connection.close()
+
+
+STRAY = "exp_stray"
+
+
+async def _stray_export(url: str) -> None:
+    connection = await asyncpg.connect(url)
+    try:
+        await connection.execute(
+            "INSERT INTO billing.exports (id, account_id, dataset, format, created_at) "
+            "SELECT $1, min(id), 'awards', 'parquet', now() - interval '1 day' "
+            "FROM billing.accounts",
+            STRAY,
+        )
+    finally:
+        await connection.close()
+
+
+async def _stray_status(url: str) -> str:
+    connection = await asyncpg.connect(url)
+    try:
+        return str(
+            await connection.fetchval(
+                "SELECT status FROM billing.exports WHERE id = $1", STRAY
+            )
+        )
     finally:
         await connection.close()
 

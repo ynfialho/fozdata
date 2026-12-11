@@ -43,6 +43,7 @@ from lume_api.core.exports import (
     ExportQueue,
     ExportRequest,
     Exports,
+    claim_export,
     create_export,
     find_export,
 )
@@ -50,7 +51,7 @@ from lume_api.migrations import migrate
 from lume_api.settings import ApiSettings
 from lume_datasets.registry import DatasetRegistry, DatasetSpec
 
-from lume_cli.export_worker import RedisFactory, Worker, WorkerConfig, work
+from lume_cli.export_worker import RedisFactory, Worker, WorkerConfig, process
 from lume_cli.snapshot import FileLake, Stores
 
 DATASET = "awards"
@@ -262,16 +263,16 @@ def uvicorn_server(workers: int, environment: Mapping[str, str]) -> Generator[st
         "--log-level",
         "warning",
     ]
-    process = subprocess.Popen(command, env={**os.environ, **environment})  # noqa: S603
+    server = subprocess.Popen(command, env={**os.environ, **environment})  # noqa: S603
     try:
         yield f"http://{LOCAL_HOST}:{port}"
     finally:
-        process.terminate()
+        server.terminate()
         try:
-            process.wait(timeout=SHUTDOWN_SECONDS)
+            server.wait(timeout=SHUTDOWN_SECONDS)
         except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
+            server.kill()
+            server.wait()
 
 
 @dataclass(frozen=True)
@@ -361,7 +362,10 @@ class ExportRun:
 
 
 async def time_export(run: ExportRun, spec: DatasetSpec, key: str) -> dict[str, Any]:
-    """Queue a Parquet export of the whole dataset, run it and time it."""
+    """Record a Parquet export of the whole dataset, run it and time it.
+
+    Only this export is claimed and run, whatever else waits in the database.
+    """
     pool = await asyncpg.create_pool(run.dsn, min_size=1, max_size=2)
     redis = run.redis()
     try:
@@ -376,9 +380,12 @@ async def time_export(run: ExportRun, spec: DatasetSpec, key: str) -> dict[str, 
             ExportRequest(registry.get(spec.name), "parquet"),
             exports,
         )
-        await queue.push(job.id)
         config = WorkerConfig(run.api.exports_root, run.api.sync_lag_seconds)
-        await work(Worker(pool, queue, run.lake, registry, config), once=True)
+        claimed = await claim_export(pool, job.id, config.lease)
+        if claimed is None:
+            msg = f"the timed export {job.id} could not be claimed"
+            raise BenchError(msg)
+        await process(Worker(pool, queue, run.lake, registry, config), claimed)
         seconds = time.perf_counter() - started
         done = await find_export(pool, job.id)
     finally:
