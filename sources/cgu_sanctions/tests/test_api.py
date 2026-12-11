@@ -1,6 +1,7 @@
 """Helpers: key header, page reading, legal-entity filter, person scrubbing."""
 
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -33,7 +34,9 @@ def test_key_is_sent_in_its_header(respx_mock: respx.MockRouter) -> None:
     assert route.calls.last.request.url.params["pagina"] == "1"
 
 
-def test_key_defaults_to_empty() -> None:
+def test_key_defaults_to_empty(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("LUME_CGU_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)
     assert CguSettings.model_validate({}).api_key.get_secret_value() == ""
 
 
