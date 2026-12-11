@@ -99,3 +99,26 @@ def test_parse_rejects_shard_with_many_files(
 def test_fetch_is_not_implemented(dataset: Dataset) -> None:
     with pytest.raises(NotImplementedError):
         dataset("companies").fetch(None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("JOANA DA SILVA 12345678901", "JOANA DA SILVA"),
+        ("JOANA DA SILVA 123.456.789-01 ", "JOANA DA SILVA"),
+        ("12345678901", None),
+        ("ACME 2000 LTDA", "ACME 2000 LTDA"),
+        ("41.273.592 HELIO DE JESUS", "41.273.592 HELIO DE JESUS"),
+    ],
+)
+def test_parse_strips_a_trailing_personal_id(
+    name: str,
+    expected: str | None,
+    dataset: Dataset,
+    make_archive: Archive,
+    make_shard: Shard,
+) -> None:
+    row = f'"00000000";"{name}";"2135";"50";"1000,00";"01";""\n'
+    archive = archive_of(make_archive, make_shard, row.encode("latin-1"))
+    records = list(dataset("companies").parse(io.BytesIO(archive)))
+    assert {r["razao_social"] for r in records} == {expected}

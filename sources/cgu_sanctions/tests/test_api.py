@@ -5,10 +5,10 @@ from typing import Any
 
 import pytest
 import respx
-from lume_http import HttpClient
+from lume_http import HttpClient, HttpStatusError
 from lume_source_cgu_sanctions.api import (
     KEY_HEADER,
-    MAX_PAGES,
+    CguConfigError,
     CguFormatError,
     build_http_config,
     is_legal_entity,
@@ -84,7 +84,33 @@ def test_legal_entity_detection(make_record: Maker) -> None:
     assert is_legal_entity(make_record(1))
     assert is_legal_entity(make_record(1, "AB.123.456/0001-90"))
     assert not is_legal_entity(make_record(1, PERSON_CODE))
+    assert is_legal_entity(make_record(1, "  11222333000181 "))
+    assert is_legal_entity(make_record(1, "AB123456000190"))
     assert not is_legal_entity(make_record(1, "123.456.789-01"))
+    assert not is_legal_entity(make_record(1, "12345678901"))
+
+
+@pytest.mark.parametrize("code", ["", "N/A", "12.345", "1234567890123"])
+def test_unrecognised_code_fails_loudly(make_record: Maker, code: str) -> None:
+    with pytest.raises(CguFormatError, match="unrecognised"):
+        is_legal_entity(make_record(1, code))
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_rejected_key_is_a_configuration_error(
+    status: int, respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(URL).respond(status)
+    with pytest.raises(CguConfigError, match="LUME_CGU_API_KEY"):
+        read_page(http, "/api-de-dados/ceis", 1)
+
+
+def test_other_http_errors_pass_through(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(URL).respond(404)
+    with pytest.raises(HttpStatusError):
+        read_page(http, "/api-de-dados/ceis", 1)
 
 
 def test_scrub_keeps_only_company_fields() -> None:
@@ -117,9 +143,13 @@ def test_walk_drops_repeats_and_natural_persons(
 
 
 def test_walk_stops_at_the_page_limit(
-    respx_mock: respx.MockRouter, http: HttpClient, make_record: Maker
+    respx_mock: respx.MockRouter,
+    http: HttpClient,
+    make_record: Maker,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    counter = iter(range(1, MAX_PAGES + 2))
+    monkeypatch.setattr("lume_source_cgu_sanctions.api.MAX_PAGES", 3)
+    counter = iter(range(1, 10))
 
     def reply(_: Any) -> Any:
         return respx.MockResponse(200, json=[make_record(next(counter))])

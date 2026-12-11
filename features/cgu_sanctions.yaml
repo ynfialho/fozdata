@@ -39,7 +39,6 @@
       - sancionado
       - dataInicioSancao
       - tipoSancao
-      - valorMulta
 - id: bronze.cgu_sanctions.cnep
   kind: bronze_table
   source: cgu_sanctions
@@ -55,4 +54,3 @@
       - sancionado
       - dataInicioSancao
       - tipoSancao
-      - valorMulta

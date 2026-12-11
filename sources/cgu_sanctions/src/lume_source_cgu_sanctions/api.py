@@ -3,6 +3,7 @@ import re
 from collections.abc import Iterator
 from typing import Any, cast
 
+from lume_http import HttpStatusError
 from lume_ingest.contract import HttpClient, HttpConfig
 
 from lume_source_cgu_sanctions.settings import CguSettings
@@ -12,8 +13,10 @@ PAGE_PARAM = "pagina"
 FIRST_PAGE = 1
 MAX_PAGES = 20_000
 LEGAL_ENTITY_CODE = re.compile(
-    r"[0-9A-Z]{2}\.[0-9A-Z]{3}\.[0-9A-Z]{3}/[0-9A-Z]{4}-[0-9]{2}"
+    r"[0-9A-Z]{2}\.[0-9A-Z]{3}\.[0-9A-Z]{3}/[0-9A-Z]{4}-[0-9]{2}|[0-9A-Z]{12}[0-9]{2}"
 )
+NATURAL_PERSON_CODE = re.compile(r"[0-9*]{3}\.[0-9*]{3}\.[0-9*]{3}-[0-9*]{2}|[0-9]{11}")
+UNAUTHORIZED = (401, 403)
 PERSON_KEPT_FIELDS = (
     "id",
     "cnpjFormatado",
@@ -22,6 +25,10 @@ PERSON_KEPT_FIELDS = (
     "nomeFantasiaReceita",
     "tipo",
 )
+
+
+class CguConfigError(RuntimeError):
+    """Raised when the API rejects the key, or no key was configured."""
 
 
 class CguFormatError(ValueError):
@@ -41,7 +48,13 @@ def build_http_config(settings: CguSettings | None = None) -> HttpConfig:
 
 def read_page(http: HttpClient, path: str, page: int) -> list[dict[str, Any]]:
     """Return the records of one page; an empty body or array is no records."""
-    body = b"".join(http.get_stream(path, {PAGE_PARAM: str(page)}))
+    try:
+        body = b"".join(http.get_stream(path, {PAGE_PARAM: str(page)}))
+    except HttpStatusError as error:
+        if error.status in UNAUTHORIZED:
+            msg = "LUME_CGU_API_KEY is missing, empty or rejected by the API"
+            raise CguConfigError(msg) from error
+        raise
     if not body.strip():
         return []
     try:
@@ -75,9 +88,14 @@ def _checked(item: Any, path: str, page: int) -> dict[str, Any]:
 
 
 def is_legal_entity(record: dict[str, Any]) -> bool:
-    """Return whether the sanctioned party is identified by a CNPJ."""
-    code = record["sancionado"]["codigoFormatado"]
-    return LEGAL_ENTITY_CODE.fullmatch(code) is not None
+    """Return whether the sanctioned party is a company; fail on unknown codes."""
+    code = record["sancionado"]["codigoFormatado"].strip()
+    if LEGAL_ENTITY_CODE.fullmatch(code):
+        return True
+    if NATURAL_PERSON_CODE.fullmatch(code):
+        return False
+    msg = f"record {record['id']} has an unrecognised sancionado code"
+    raise CguFormatError(msg)
 
 
 def scrub(record: dict[str, Any]) -> dict[str, Any]:

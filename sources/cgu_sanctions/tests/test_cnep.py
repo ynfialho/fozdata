@@ -31,7 +31,6 @@ def test_fetch_walks_every_page(
         )
     assert len(records) == RECORDS
     assert len({r["id"] for r in records}) == RECORDS
-    assert all(r["valorMulta"] for r in records)
 
 
 def test_file_methods_are_not_implemented(dataset: Dataset) -> None:

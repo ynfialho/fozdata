@@ -8,6 +8,7 @@ from lume_ingest.contract import HttpClient, HttpConfig, Partition, RawFormat
 from lume_source_receita_cnpj.api import download_archive, month_keys, parse_archive
 
 SOURCE = "receita_cnpj"
+NAME_FIELDS = ("nome_fantasia",)
 PREFIX = "Estabelecimentos"
 COLUMNS = (
     "cnpj_basico",
@@ -64,4 +65,4 @@ class Establishments:
         return download_archive(partition, http, PREFIX)
 
     def parse(self, raw: IO[bytes]) -> Iterator[dict[str, Any]]:
-        return parse_archive(raw, PREFIX, COLUMNS)
+        return parse_archive(raw, PREFIX, COLUMNS, NAME_FIELDS)

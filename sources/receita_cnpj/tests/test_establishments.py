@@ -40,3 +40,18 @@ def test_partitions_are_months(dataset: Dataset) -> None:
         date(2026, 11, 1), date(2026, 11, 1)
     )
     assert [(p.dataset, p.key) for p in partitions] == [("establishments", "2026-11")]
+
+
+def test_parse_strips_a_trailing_personal_id_from_trade_name(
+    dataset: Dataset,
+    make_archive: Callable[[dict[str, bytes]], bytes],
+    make_shard: Callable[..., bytes],
+) -> None:
+    cells = [""] * COLUMN_COUNT
+    cells[4] = "BAR DO ZE 12345678901"
+    row = ";".join(f'"{c}"' for c in cells) + "\n"
+    shard = make_shard(("x.ESTABELE", row.encode("latin-1")))
+    names = [f"Estabelecimentos{i}.zip" for i in range(10)]
+    archive = make_archive(dict.fromkeys(names, shard))
+    records = list(dataset("establishments").parse(io.BytesIO(archive)))
+    assert {r["nome_fantasia"] for r in records} == {"BAR DO ZE"}
