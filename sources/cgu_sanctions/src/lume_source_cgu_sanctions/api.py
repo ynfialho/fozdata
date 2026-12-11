@@ -1,4 +1,5 @@
 import json
+import logging
 import re
 from collections.abc import Iterator
 from datetime import date, timedelta
@@ -17,6 +18,7 @@ LEGAL_ENTITY_CODE = re.compile(
     r"[0-9A-Z]{2}\.[0-9A-Z]{3}\.[0-9A-Z]{3}/[0-9A-Z]{4}-[0-9]{2}|[0-9A-Z]{12}[0-9]{2}"
 )
 NATURAL_PERSON_CODE = re.compile(r"[0-9*]{3}\.[0-9*]{3}\.[0-9*]{3}-[0-9*]{2}|[0-9]{11}")
+logger = logging.getLogger(__name__)
 UNAUTHORIZED = (401, 403)
 PERSON_KEPT_FIELDS = (
     "id",
@@ -105,15 +107,16 @@ def _checked(item: Any, path: str, page: int) -> dict[str, Any]:
     return record
 
 
-def is_legal_entity(record: dict[str, Any]) -> bool:
-    """Return whether the sanctioned party is a company; fail on unknown codes."""
+def is_natural_person(record: dict[str, Any]) -> bool:
+    """Return whether the sanctioned party carries a person code."""
     code = record["sancionado"]["codigoFormatado"].strip()
-    if LEGAL_ENTITY_CODE.fullmatch(code):
-        return True
-    if NATURAL_PERSON_CODE.fullmatch(code):
-        return False
-    msg = f"record {record['id']} has an unrecognised sancionado code"
-    raise CguFormatError(msg)
+    return NATURAL_PERSON_CODE.fullmatch(code) is not None
+
+
+def is_legal_entity(record: dict[str, Any]) -> bool:
+    """Return whether the sanctioned party is a company; unknown codes are not."""
+    code = record["sancionado"]["codigoFormatado"].strip()
+    return LEGAL_ENTITY_CODE.fullmatch(code) is not None
 
 
 def scrub(record: dict[str, Any]) -> dict[str, Any]:
@@ -125,15 +128,28 @@ def scrub(record: dict[str, Any]) -> dict[str, Any]:
     return {**record, "pessoa": kept}
 
 
+def _warn_unrecognised(path: str, count: int) -> None:
+    if count:
+        logger.warning(
+            "%s dropped %d records with an unrecognised sancionado code", path, count
+        )
+
+
 def walk(http: HttpClient, path: str) -> Iterator[dict[str, Any]]:
     """Yield every company sanction of an endpoint once, page after page."""
     seen: set[int] = set()
+    unrecognised = 0
     for page in range(FIRST_PAGE, MAX_PAGES + 1):
         records = read_page(http, path, page)
         if not records:
+            _warn_unrecognised(path, unrecognised)
             return
         for record in records:
-            if record["id"] in seen or not is_legal_entity(record):
+            if record["id"] in seen:
+                continue
+            if not is_legal_entity(record):
+                if not is_natural_person(record):
+                    unrecognised += 1
                 continue
             seen.add(record["id"])
             yield scrub(record)

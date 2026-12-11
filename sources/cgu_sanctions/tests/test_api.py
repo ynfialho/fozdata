@@ -13,6 +13,7 @@ from lume_source_cgu_sanctions.api import (
     CguFormatError,
     build_http_config,
     is_legal_entity,
+    is_natural_person,
     read_page,
     scrub,
     walk,
@@ -93,10 +94,15 @@ def test_legal_entity_detection(make_record: Maker) -> None:
     assert not is_legal_entity(make_record(1, "12345678901"))
 
 
-@pytest.mark.parametrize("code", ["", "N/A", "12.345", "1234567890123"])
-def test_unrecognised_code_fails_loudly(make_record: Maker, code: str) -> None:
-    with pytest.raises(CguFormatError, match="unrecognised"):
-        is_legal_entity(make_record(1, code))
+@pytest.mark.parametrize(
+    "code", ["", "N/A", "12.345", "1234567", "123456789", "AB1234567"]
+)
+def test_unrecognised_code_is_neither_company_nor_person(
+    make_record: Maker, code: str
+) -> None:
+    record = make_record(1, code)
+    assert not is_legal_entity(record)
+    assert not is_natural_person(record)
 
 
 @pytest.mark.parametrize("status", [401, 403])
@@ -160,3 +166,50 @@ def test_walk_stops_at_the_page_limit(
     respx_mock.get(URL).mock(side_effect=reply)
     with pytest.raises(CguFormatError, match="more than"):
         list(walk(http, "/api-de-dados/ceis"))
+
+
+def test_walk_drops_unrecognised_codes_and_warns_with_the_count(
+    respx_mock: respx.MockRouter,
+    http: HttpClient,
+    make_record: Maker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pages = {
+        "1": [make_record(1), make_record(2, "1234567"), make_record(3, "123456789")],
+        "2": [
+            make_record(4, ""),
+            make_record(5, "AB1234"),
+            make_record(6, PERSON_CODE),
+        ],
+        "3": [make_record(7)],
+        "4": [],
+    }
+
+    def reply(request: Any) -> Any:
+        return respx.MockResponse(200, json=pages[request.url.params["pagina"]])
+
+    respx_mock.get(URL).mock(side_effect=reply)
+    with caplog.at_level("WARNING"):
+        assert [r["id"] for r in walk(http, "/api-de-dados/ceis")] == [1, 7]
+    warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+    assert warnings == [
+        "/api-de-dados/ceis dropped 4 records with an unrecognised sancionado code"
+    ]
+    assert "1234567" not in caplog.text
+
+
+def test_walk_stays_quiet_without_unrecognised_codes(
+    respx_mock: respx.MockRouter,
+    http: HttpClient,
+    make_record: Maker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pages = {"1": [make_record(1), make_record(2, PERSON_CODE)], "2": []}
+
+    def reply(request: Any) -> Any:
+        return respx.MockResponse(200, json=pages[request.url.params["pagina"]])
+
+    respx_mock.get(URL).mock(side_effect=reply)
+    with caplog.at_level("WARNING"):
+        assert len(list(walk(http, "/api-de-dados/ceis"))) == 1
+    assert not caplog.records
