@@ -11,6 +11,7 @@ from lume_source_pncp.api import (
     BASE_URL,
     MAX_WALKS,
     MODALITIES_PATH,
+    PAGE_SIZE,
     ListingChangedError,
     UnexpectedPayloadError,
     api_day,
@@ -36,6 +37,18 @@ def page(
     return {"data": records, "totalRegistros": size, "paginasRestantes": remaining}
 
 
+def rows(tag: str, count: int = PAGE_SIZE) -> list[dict[str, Any]]:
+    return [{"k": f"{tag}{index}"} for index in range(count)]
+
+
+def walk(http: HttpClient) -> list[dict[str, Any]]:
+    return list(walk_pages(http, UPDATES_PATH, {}, "k"))
+
+
+def replies(*pages: dict[str, Any]) -> list[respx.MockResponse]:
+    return [respx.MockResponse(200, json=body) for body in pages]
+
+
 def fetch(http: HttpClient) -> list[dict[str, Any]]:
     return list(Procurements().fetch(PARTITION, http, NoUpstream()))
 
@@ -51,10 +64,14 @@ def test_modality_ids_are_sorted(
     assert modality_ids(http) == [1, 3]
 
 
-def test_modality_list_must_be_a_list(
-    respx_mock: respx.MockRouter, http: HttpClient
+@pytest.mark.parametrize(
+    "payload",
+    [{"id": 1}, [1], [{"nome": "x"}], [{"id": "1"}], [{"id": True}], [{"id": None}]],
+)
+def test_malformed_modality_list_is_an_error(
+    payload: Any, respx_mock: respx.MockRouter, http: HttpClient
 ) -> None:
-    respx_mock.get(MODALITIES).respond(200, json={"id": 1})
+    respx_mock.get(MODALITIES).respond(200, json=payload)
     with pytest.raises(UnexpectedPayloadError):
         modality_ids(http)
 
@@ -62,26 +79,22 @@ def test_modality_list_must_be_a_list(
 def test_walk_follows_remaining_pages(
     respx_mock: respx.MockRouter, http: HttpClient
 ) -> None:
-    sent: list[Any] = []
-
-    def respond(request: Any) -> respx.MockResponse:
-        sent.append(request)
-        number = len(sent)
-        return respx.MockResponse(200, json=page([{"n": number}], 2 - number, 2))
-
-    respx_mock.get(UPDATES).mock(side_effect=respond)
-    records = list(walk_pages(http, UPDATES_PATH, {"x": "1"}))
-    assert records == [{"n": 1}, {"n": 2}]
-    assert [request.url.params["pagina"] for request in sent] == ["1", "2"]
-    assert {request.url.params["tamanhoPagina"] for request in sent} == {"50"}
-    assert {request.url.params["x"] for request in sent} == {"1"}
+    first, second = rows("a"), rows("b", 3)
+    total = len(first) + len(second)
+    route = respx_mock.get(UPDATES)
+    route.side_effect = replies(page(first, 1, total), page(second, 0, total))
+    records = list(walk_pages(http, UPDATES_PATH, {"x": "1"}, "k"))
+    assert records == first + second
+    assert route.call_count == len(["page 1", "page 2"])
+    params = route.calls.last.request.url.params
+    assert (params["pagina"], params["tamanhoPagina"], params["x"]) == ("2", "50", "1")
 
 
 def test_empty_listing_is_no_records(
     respx_mock: respx.MockRouter, http: HttpClient
 ) -> None:
     respx_mock.get(UPDATES).respond(204)
-    assert list(walk_pages(http, UPDATES_PATH, {})) == []
+    assert walk(http) == []
 
 
 @pytest.mark.parametrize(
@@ -98,7 +111,83 @@ def test_malformed_page_is_an_error(
 ) -> None:
     respx_mock.get(UPDATES).respond(200, json=payload)
     with pytest.raises(UnexpectedPayloadError):
-        list(walk_pages(http, UPDATES_PATH, {}))
+        walk(http)
+
+
+def test_walk_restarts_when_the_total_shrinks(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    first, second = rows("a"), rows("b", 2)
+    respx_mock.get(UPDATES).side_effect = replies(
+        page(first, 1, PAGE_SIZE + 3),
+        page(second[1:], 0, PAGE_SIZE + 2),
+        page(first, 1, PAGE_SIZE + 2),
+        page(second, 0, PAGE_SIZE + 2),
+    )
+    assert walk(http) == first + first + second
+
+
+def test_walk_restarts_when_a_later_page_is_empty(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    first, second = rows("a"), rows("b", 1)
+    respx_mock.get(UPDATES).side_effect = [
+        respx.MockResponse(200, json=page(first, 1, PAGE_SIZE + 1)),
+        respx.MockResponse(204),
+        *replies(page(first, 1, PAGE_SIZE + 1), page(second, 0, PAGE_SIZE + 1)),
+    ]
+    assert walk(http) == first + first + second
+
+
+def test_walk_restarts_on_a_short_middle_page(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    short, full, last = rows("a", 3), rows("a"), rows("b", 1)
+    total = PAGE_SIZE + 1
+    respx_mock.get(UPDATES).side_effect = replies(
+        page(short, 1, total), page(full, 1, total), page(last, 0, total)
+    )
+    assert walk(http) == full + last
+
+
+def test_walk_restarts_when_a_key_repeats(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    first = rows("a")
+    shifted = [first[-1], *rows("b", 1)]
+    total = PAGE_SIZE + 2
+    respx_mock.get(UPDATES).side_effect = replies(
+        page(first, 1, total),
+        page(shifted, 0, total),
+        page(first, 1, total),
+        page(rows("b", 2), 0, total),
+    )
+    assert walk(http) == first + first + rows("b", 2)
+
+
+def test_walk_restarts_when_records_differ_from_the_total(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(UPDATES).side_effect = replies(
+        page(rows("a", 2), 0, 3), page(rows("a", 3), 0, 3)
+    )
+    assert walk(http) == rows("a", 2) + rows("a", 3)
+
+
+def test_walk_gives_up_when_the_listing_keeps_changing(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    bodies = [
+        body
+        for attempt in range(MAX_WALKS)
+        for body in (
+            page(rows("a"), 1, 100 + attempt * 2),
+            page([], 0, 101 + attempt * 2),
+        )
+    ]
+    respx_mock.get(UPDATES).side_effect = replies(*bodies)
+    with pytest.raises(ListingChangedError):
+        walk(http)
 
 
 def test_fetch_yields_each_procurement_once(
@@ -108,12 +197,27 @@ def test_fetch_yields_each_procurement_once(
     first = {"numeroControlePNCP": "a", "modalidadeId": 1}
     second = {"numeroControlePNCP": "b", "modalidadeId": 2}
     respx_mock.get(UPDATES, params={"codigoModalidadeContratacao": "1"}).respond(
-        200, json=page([first, first], 0)
+        200, json=page([first], 0)
     )
     respx_mock.get(UPDATES, params={"codigoModalidadeContratacao": "2"}).respond(
         200, json=page([second, first], 0)
     )
     assert fetch(http) == [first, second]
+
+
+def test_fetch_keeps_a_record_skipped_by_drift(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(MODALITIES).respond(200, json=[{"id": 1}])
+    first = [{"numeroControlePNCP": f"a{index}"} for index in range(PAGE_SIZE)]
+    skipped, kept = {"numeroControlePNCP": "b"}, {"numeroControlePNCP": "c"}
+    respx_mock.get(UPDATES).side_effect = replies(
+        page(first, 1, PAGE_SIZE + 3),
+        page([kept], 0, PAGE_SIZE + 2),
+        page(first, 1, PAGE_SIZE + 2),
+        page([skipped, kept], 0, PAGE_SIZE + 2),
+    )
+    assert fetch(http) == [*first, skipped, kept]
 
 
 def test_fetch_sends_the_partition_day(
@@ -143,44 +247,3 @@ def test_file_methods_are_not_used(http: HttpClient) -> None:
         dataset.download(PARTITION, http)
     with pytest.raises(NotImplementedError):
         dataset.parse(None)  # type: ignore[arg-type]
-
-
-def test_walk_restarts_when_the_listing_shrinks(
-    respx_mock: respx.MockRouter, http: HttpClient
-) -> None:
-    a, b, c = {"n": "a"}, {"n": "b"}, {"n": "c"}
-    respx_mock.get(UPDATES).side_effect = [
-        respx.MockResponse(200, json=page([a], 1, 3)),
-        respx.MockResponse(200, json=page([c], 0, 2)),
-        respx.MockResponse(200, json=page([a], 1, 2)),
-        respx.MockResponse(200, json=page([b], 0, 2)),
-    ]
-    assert list(walk_pages(http, UPDATES_PATH, {})) == [a, a, b]
-
-
-def test_walk_gives_up_when_the_listing_keeps_changing(
-    respx_mock: respx.MockRouter, http: HttpClient
-) -> None:
-    responses: list[respx.MockResponse] = []
-    for walk in range(MAX_WALKS):
-        responses += [
-            respx.MockResponse(200, json=page([{"n": walk}], 1, 10 + walk * 2)),
-            respx.MockResponse(200, json=page([], 0, 11 + walk * 2)),
-        ]
-    respx_mock.get(UPDATES).side_effect = responses
-    with pytest.raises(ListingChangedError):
-        list(walk_pages(http, UPDATES_PATH, {}))
-
-
-def test_fetch_keeps_a_record_skipped_by_drift(
-    respx_mock: respx.MockRouter, http: HttpClient
-) -> None:
-    respx_mock.get(MODALITIES).respond(200, json=[{"id": 1}])
-    a, b, c = ({"numeroControlePNCP": key} for key in "abc")
-    respx_mock.get(UPDATES).side_effect = [
-        respx.MockResponse(200, json=page([a], 1, 3)),
-        respx.MockResponse(200, json=page([c], 0, 2)),
-        respx.MockResponse(200, json=page([a], 1, 2)),
-        respx.MockResponse(200, json=page([b], 0, 2)),
-    ]
-    assert fetch(http) == [a, b]

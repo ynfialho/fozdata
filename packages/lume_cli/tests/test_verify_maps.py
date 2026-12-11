@@ -71,6 +71,7 @@ def test_default_discovery_skips_samples_and_test_maps(tmp_path: Path) -> None:
     assert [path.name for path in discover(tmp_path)] == ["real.yaml"]
     shipped = {path.name for path in discover(REPO / "features")}
     assert not shipped & {"fake.yaml", "samples.yaml"}
+    assert "pncp.yaml" in shipped
 
 
 def test_expand_reads_files_as_given_and_folders_by_default(tmp_path: Path) -> None:

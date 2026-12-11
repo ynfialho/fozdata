@@ -117,11 +117,14 @@ Each step names the file it creates or changes and the command that confirms it.
      stores the payload as is, and only silver (dbt) knows the shape. Drop
      repeats of the natural key inside a partition.
    - Offset pages over a filter that records can leave (such as an update
-     date) shift mid-walk and skip a record. When the upstream reports a
-     total, restart the walk if it changes between pages, a bounded number
-     of times, then raise.
-   - When partitions follow an update date, never ingest the current day:
-     later updates of that day would stay in it unread.
+     date) shift mid-walk and skip or repeat a record. Restart the walk, a
+     bounded number of times and then raise, when the reported total
+     changes, a later page is empty or short, a key repeats within the walk,
+     or the records read differ from the total.
+   - When partitions follow an update date, `partitions` must stop at
+     yesterday in the upstream's timezone (inject the clock for tests):
+     later updates of an open day would stay in it unread, and on closed
+     days records can only leave the filter, which the checks above catch.
    - `download` (file) yields the original bytes; `parse` reads them back
      into records.
    - `lookback_days` must stay `0`. The runner redoes the N days before
