@@ -1,6 +1,7 @@
 import importlib
 import os
 import re
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -135,8 +136,11 @@ def test_vcr_config_filters_auth_headers_and_params(
     assert text.count(REDACTED) >= len(headers) + len(params)
 
 
-def test_record_mode_is_none(vcr_config: dict[str, Any]) -> None:
-    assert vcr_config["record_mode"] == "none"
+def test_pytest_defaults_to_no_recording_and_no_network() -> None:
+    config = tomllib.loads((REPO / "pyproject.toml").read_text())
+    addopts = config["tool"]["pytest"]["ini_options"]["addopts"].split()
+    assert "--record-mode=none" in addopts
+    assert "--block-network" in addopts
 
 
 @pytest.mark.vcr

@@ -6,6 +6,8 @@ from lume_http.errors import (
     HttpDecodeError,
     HttpError,
     HttpGiveUpError,
+    HttpRedirectError,
+    HttpRequestError,
     HttpStatusError,
     InvalidConfigError,
 )
@@ -16,6 +18,8 @@ __all__ = [
     "HttpDecodeError",
     "HttpError",
     "HttpGiveUpError",
+    "HttpRedirectError",
+    "HttpRequestError",
     "HttpStatusError",
     "InvalidConfigError",
 ]

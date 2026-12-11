@@ -11,6 +11,8 @@ from lume_http import (
     HttpConfig,
     HttpDecodeError,
     HttpGiveUpError,
+    HttpRedirectError,
+    HttpRequestError,
     HttpStatusError,
 )
 from pydantic import SecretStr
@@ -345,12 +347,13 @@ def test_get_stream_yields_the_body(
     assert b"".join(chunks) == b"abc" * 1000
 
 
-def test_get_stream_is_lazy(respx_mock: respx.MockRouter, make_client: Any) -> None:
+def test_get_stream_sends_the_request_eagerly(
+    respx_mock: respx.MockRouter, make_client: Any
+) -> None:
     route = respx_mock.get(ITEMS).respond(200, content=b"abc")
     stream = make_client(config()).get_stream("v1/items")
-    assert route.call_count == 0
-    assert next(stream) == b"abc"
     assert route.call_count == 1
+    assert next(stream) == b"abc"
 
 
 def test_get_stream_retries_before_the_body(
@@ -367,13 +370,13 @@ def test_get_stream_retries_before_the_body(
 def test_get_stream_404_raises(respx_mock: respx.MockRouter, make_client: Any) -> None:
     respx_mock.get(ITEMS).respond(404)
     with pytest.raises(HttpStatusError):
-        list(make_client(config()).get_stream("v1/items"))
+        make_client(config()).get_stream("v1/items")
 
 
 def test_get_stream_gives_up(respx_mock: respx.MockRouter, make_client: Any) -> None:
     respx_mock.get(ITEMS).respond(500)
     with pytest.raises(HttpGiveUpError):
-        list(make_client(config(max_retries=1)).get_stream("v1/items"))
+        make_client(config(max_retries=1)).get_stream("v1/items")
 
 
 def test_get_stream_merges_params(
@@ -470,3 +473,189 @@ def test_get_json_reads_the_body_before_returning(
 ) -> None:
     respx_mock.get(ITEMS).respond(200, json={"a": 1})
     assert make_client(config()).get_json("v1/items") == {"a": 1}
+
+
+def test_retry_after_is_clamped_to_sixty_seconds(
+    respx_mock: respx.MockRouter, make_client: Any, fake_time: Any
+) -> None:
+    respx_mock.get(ITEMS).mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": "86400"}),
+            httpx.Response(
+                429, headers={"Retry-After": "Fri, 01 Jan 2027 00:00:00 GMT"}
+            ),
+            httpx.Response(429, headers={"Retry-After": "60"}),
+            httpx.Response(429, headers={"Retry-After": "59"}),
+            httpx.Response(200, json=[]),
+        ]
+    )
+    make_client(config()).get_json("v1/items")
+    assert fake_time.sleeps == [60.0, 60.0, 60.0, 59.0]
+
+
+def test_huge_max_retries_do_not_overflow_the_backoff(
+    respx_mock: respx.MockRouter, make_client: Any, fake_time: Any
+) -> None:
+    respx_mock.get(ITEMS).respond(503)
+    with pytest.raises(HttpGiveUpError):
+        make_client(config(max_retries=1100)).get_json("v1/items")
+    assert max(fake_time.sleeps) == pytest.approx(60.0)
+    assert len(fake_time.sleeps) == pytest.approx(1100)
+
+
+def test_httpx_loggers_never_print_secret_query_values(
+    respx_mock: respx.MockRouter,
+    make_client: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    respx_mock.get(ITEMS).respond(200, json=[])
+    client = make_client(config(query_params={"api_key": SecretStr(CANARY)}))
+    with caplog.at_level(logging.DEBUG):
+        client.get_json("v1/items", {"token": CANARY})
+    assert CANARY not in caplog.text
+    assert logging.getLogger("httpx").level == logging.WARNING
+    assert logging.getLogger("httpcore").level == logging.WARNING
+
+
+OTHER = "https://other.example.test"
+
+
+def test_same_origin_redirect_keeps_config_headers(
+    respx_mock: respx.MockRouter, make_client: Any
+) -> None:
+    respx_mock.get(ITEMS).respond(302, headers={"Location": "/v2/items?page=2"})
+    final = respx_mock.get(f"{BASE}/v2/items").respond(200, json=["ok"])
+    client = make_client(config(headers={"X-Api-Key": SecretStr(CANARY)}))
+    assert client.get_json("v1/items") == ["ok"]
+    assert final.calls.last.request.headers["x-api-key"] == CANARY
+    assert dict(final.calls.last.request.url.params) == {"page": "2"}
+
+
+def test_cross_origin_redirect_drops_secrets(
+    respx_mock: respx.MockRouter, make_client: Any
+) -> None:
+    respx_mock.get(ITEMS).respond(302, headers={"Location": f"{OTHER}/file?x=1"})
+    final = respx_mock.get(f"{OTHER}/file").respond(200, json=["ok"])
+    client = make_client(
+        config(
+            headers={"X-Api-Key": SecretStr(CANARY), "Authorization": "Bearer abc"},
+            query_params={"api_key": SecretStr(CANARY)},
+            user_agent="Custom/1",
+        )
+    )
+    assert client.get_json("v1/items") == ["ok"]
+    request = final.calls.last.request
+    assert "x-api-key" not in request.headers
+    assert "authorization" not in request.headers
+    assert request.headers["user-agent"] == "Custom/1"
+    assert dict(request.url.params) == {"x": "1"}
+    assert CANARY not in str(request.url)
+
+
+@pytest.mark.parametrize("target", [f"{BASE}:8443/x", "http://api.example.test/x"])
+def test_different_port_or_scheme_is_cross_origin(
+    target: str, respx_mock: respx.MockRouter, make_client: Any
+) -> None:
+    respx_mock.get(ITEMS).respond(302, headers={"Location": target})
+    final = respx_mock.get(target).respond(200, json=[])
+    make_client(config(headers={"X-Api-Key": SecretStr(CANARY)})).get_json("v1/items")
+    assert "x-api-key" not in final.calls.last.request.headers
+
+
+def test_redirect_loop_raises_without_retrying(
+    respx_mock: respx.MockRouter, make_client: Any, fake_time: Any
+) -> None:
+    route = respx_mock.get(ITEMS).respond(302, headers={"Location": ITEMS})
+    with pytest.raises(HttpRedirectError) as caught:
+        make_client(config()).get_json("v1/items", {"q": CANARY})
+    assert caught.value.url == ITEMS
+    assert caught.value.limit == pytest.approx(5)
+    assert route.call_count == pytest.approx(6)
+    assert fake_time.sleeps == []
+    assert CANARY not in str(caught.value)
+
+
+def test_redirect_without_location_is_a_plain_status_error(
+    respx_mock: respx.MockRouter, make_client: Any
+) -> None:
+    respx_mock.get(ITEMS).respond(302)
+    with pytest.raises(HttpStatusError):
+        make_client(config()).get_json("v1/items")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.UnsupportedProtocol("scheme"),
+        httpx.ProxyError("proxy"),
+        httpx.LocalProtocolError("local"),
+        httpx.DecodingError("gzip"),
+        httpx.TooManyRedirects("loop"),
+    ],
+)
+def test_permanent_transport_errors_are_wrapped_and_not_retried(
+    error: httpx.RequestError,
+    respx_mock: respx.MockRouter,
+    make_client: Any,
+    fake_time: Any,
+) -> None:
+    route = respx_mock.get(ITEMS).mock(side_effect=error)
+    with pytest.raises(HttpRequestError) as caught:
+        make_client(config()).get_json("v1/items", {"api_key": CANARY})
+    assert route.call_count == 1
+    assert fake_time.sleeps == []
+    assert caught.value.__cause__ is error
+    assert caught.value.url == ITEMS
+    assert caught.value.reason == type(error).__name__
+    assert str(caught.value) == f"GET {ITEMS} failed: {type(error).__name__}"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ConnectTimeout("t"),
+        httpx.ReadTimeout("t"),
+        httpx.WriteTimeout("t"),
+        httpx.PoolTimeout("t"),
+        httpx.ConnectError("c"),
+        httpx.ReadError("r"),
+        httpx.WriteError("w"),
+        httpx.RemoteProtocolError("p"),
+        httpx.CloseError("c"),
+    ],
+)
+def test_transient_transport_errors_are_retried(
+    error: httpx.RequestError, respx_mock: respx.MockRouter, make_client: Any
+) -> None:
+    route = respx_mock.get(ITEMS).mock(
+        side_effect=[error, httpx.Response(200, json=[1])]
+    )
+    assert make_client(config()).get_json("v1/items") == [1]
+    assert route.call_count == pytest.approx(2)
+
+
+def test_invalid_url_is_wrapped_without_the_query(make_client: Any) -> None:
+    client = make_client(config(base_url="http://host:99x"))
+    with pytest.raises(HttpRequestError) as caught:
+        client.get_json("v1/items?a=1?api_key=" + CANARY + "#frag")
+    assert CANARY not in str(caught.value)
+    assert caught.value.url == "http://host:99x/v1/items"
+    assert caught.value.reason == "InvalidURL"
+    assert isinstance(caught.value.__cause__, httpx.InvalidURL)
+
+
+def test_body_read_errors_in_get_stream_are_wrapped(
+    respx_mock: respx.MockRouter, make_client: Any
+) -> None:
+    def body() -> Iterator[bytes]:
+        yield b"first"
+        raise httpx.ReadError("cut")
+
+    respx_mock.get(ITEMS).respond(200, content=body())
+    stream = make_client(config()).get_stream("v1/items", {"q": CANARY})
+    assert next(stream) == b"first"
+    with pytest.raises(HttpRequestError) as caught:
+        next(stream)
+    assert caught.value.url == ITEMS
+    assert caught.value.reason == "ReadError"
+    assert isinstance(caught.value.__cause__, httpx.ReadError)

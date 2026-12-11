@@ -1,5 +1,6 @@
 """Per-source HTTP settings."""
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
@@ -37,10 +38,12 @@ class HttpConfig:
     def __post_init__(self) -> None:
         if not self.base_url:
             raise InvalidConfigError("base_url", "must not be empty")
-        if self.requests_per_second <= 0:
-            raise InvalidConfigError("requests_per_second", "must be positive")
-        if self.timeout_s <= 0:
-            raise InvalidConfigError("timeout_s", "must be positive")
+        if not math.isfinite(self.requests_per_second) or self.requests_per_second <= 0:
+            raise InvalidConfigError(
+                "requests_per_second", "must be positive and finite"
+            )
+        if not math.isfinite(self.timeout_s) or self.timeout_s <= 0:
+            raise InvalidConfigError("timeout_s", "must be positive and finite")
         if self.max_retries < 0:
             raise InvalidConfigError("max_retries", "must not be negative")
 

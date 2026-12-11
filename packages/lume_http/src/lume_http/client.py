@@ -1,5 +1,6 @@
 """Rate-limited, retrying GET client built on httpx."""
 
+import logging
 import random
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -13,19 +14,39 @@ import httpx
 from lume_common.logging import get_logger
 
 from lume_http.config import HttpConfig, reveal
-from lume_http.errors import HttpDecodeError, HttpGiveUpError, HttpStatusError
+from lume_http.errors import (
+    HttpDecodeError,
+    HttpGiveUpError,
+    HttpRedirectError,
+    HttpRequestError,
+    HttpStatusError,
+)
 
 METHOD = "GET"
 SLASH = "/"
 USER_AGENT_HEADER = "User-Agent"
 RETRY_AFTER_HEADER = "Retry-After"
+QUERY_MARK = "?"
+FRAGMENT_MARK = "#"
+LOCATION_HEADER = "Location"
 MAX_BACKOFF_S = 60.0
+MAX_BACKOFF_EXPONENT = 30
+MAX_REDIRECTS = 5
+REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
+TRANSIENT_ERRORS = (
+    httpx.TimeoutException,
+    httpx.NetworkError,
+    httpx.RemoteProtocolError,
+)
+NOISY_LOGGERS = ("httpx", "httpcore")
 TOO_MANY_REQUESTS = 429
 SERVER_ERROR_FLOOR = 500
 SUCCESS_FLOOR = 200
 SUCCESS_CEILING = 300
 
 logger = get_logger(__name__)
+for noisy in NOISY_LOGGERS:
+    logging.getLogger(noisy).setLevel(logging.WARNING)
 
 Send = Callable[[httpx.Request], httpx.Response]
 
@@ -40,7 +61,7 @@ class Failure:
 
 def backoff_delay(retry: int, jitter: float) -> float:
     """Return the wait before 0-based retry ``retry``: min(60, 2**retry) + jitter."""
-    return min(MAX_BACKOFF_S, float(2**retry)) + jitter
+    return min(MAX_BACKOFF_S, 2.0 ** min(retry, MAX_BACKOFF_EXPONENT)) + jitter
 
 
 def parse_retry_after(value: str | None, now: datetime) -> float | None:
@@ -62,6 +83,11 @@ def parse_retry_after(value: str | None, now: datetime) -> float | None:
 def is_retryable_status(status: int) -> bool:
     """Return True for 429 and every 5xx."""
     return status == TOO_MANY_REQUESTS or status >= SERVER_ERROR_FLOOR
+
+
+def origin(url: httpx.URL) -> tuple[str, str, int | None]:
+    """Return the (scheme, host, port) triple that defines a same-origin check."""
+    return (url.scheme, url.host, url.port)
 
 
 class RateLimiter:
@@ -107,14 +133,7 @@ class HttpClient:
         self._limiter = RateLimiter(
             config.requests_per_second, clock=clock, sleep=sleep
         )
-        self._http = httpx.Client(
-            timeout=config.timeout_s,
-            follow_redirects=True,
-            headers={
-                USER_AGENT_HEADER: config.user_agent,
-                **{name: reveal(value) for name, value in config.headers.items()},
-            },
-        )
+        self._http = httpx.Client(timeout=config.timeout_s)
 
     def __enter__(self) -> Self:
         return self
@@ -144,17 +163,26 @@ class HttpClient:
     def get_stream(
         self, path: str, params: Mapping[str, str] | None = None
     ) -> Iterator[bytes]:
-        """GET ``path`` and yield the body in chunks.
+        """GET ``path`` and return an iterator over the body chunks.
 
-        Retries cover only the request up to the response headers; a failure
-        while reading the body is raised as is, because chunks already yielded
-        cannot be taken back.
+        The request is sent, and retried, before this returns, so failures
+        surface at the call. Retries cover only the request up to the response
+        headers; a failure while reading the body is raised as an HttpError,
+        because chunks already yielded cannot be taken back. Iterate the result
+        to the end, or close it, to release the connection.
         """
         response = self._send(
             path, params, lambda request: self._http.send(request, stream=True)
         )
+        return self._iter_body(response)
+
+    def _iter_body(self, response: httpx.Response) -> Iterator[bytes]:
         try:
             yield from response.iter_bytes()
+        except httpx.RequestError as error:
+            raise HttpRequestError(
+                url=self._display_url(response.url), reason=type(error).__name__
+            ) from error
         finally:
             response.close()
 
@@ -166,16 +194,32 @@ class HttpClient:
         merged.update(params or {})
         return merged
 
+    def _headers(self) -> dict[str, str]:
+        return {
+            USER_AGENT_HEADER: self._config.user_agent,
+            **{name: reveal(value) for name, value in self._config.headers.items()},
+        }
+
     @staticmethod
     def _display_url(url: httpx.URL) -> str:
         return str(url.copy_with(query=None, fragment=None))
 
+    @staticmethod
+    def _redact(url: str) -> str:
+        return url.partition(QUERY_MARK)[0].partition(FRAGMENT_MARK)[0]
+
     def _send(
         self, path: str, params: Mapping[str, str] | None, send: Send
     ) -> httpx.Response:
-        request = self._http.build_request(
-            METHOD, self._url(path), params=self._query(params)
-        )
+        target = self._url(path)
+        try:
+            request = self._http.build_request(
+                METHOD, target, params=self._query(params), headers=self._headers()
+            )
+        except httpx.InvalidURL as error:
+            raise HttpRequestError(
+                url=self._redact(target), reason=type(error).__name__
+            ) from error
         display = self._display_url(request.url)
         for retry in range(self._config.max_retries):
             outcome = self._attempt(request, display, send)
@@ -196,10 +240,12 @@ class HttpClient:
     ) -> httpx.Response | Failure:
         self._limiter.wait()
         try:
-            response = send(request)
-        except httpx.TransportError as error:
+            response = self._follow_redirects(request, display, send)
+        except TRANSIENT_ERRORS as error:
             logger.warning("%s %s failed: %s", METHOD, display, type(error).__name__)
             return Failure(status=None, retry_after=None)
+        except (httpx.RequestError, httpx.InvalidURL) as error:
+            raise HttpRequestError(url=display, reason=type(error).__name__) from error
         status = response.status_code
         if SUCCESS_FLOOR <= status < SUCCESS_CEILING:
             return response
@@ -214,7 +260,27 @@ class HttpClient:
             ),
         )
 
+    def _follow_redirects(
+        self, request: httpx.Request, display: str, send: Send
+    ) -> httpx.Response:
+        for _ in range(MAX_REDIRECTS + 1):
+            response = send(request)
+            location = response.headers.get(LOCATION_HEADER)
+            if response.status_code not in REDIRECT_STATUSES or location is None:
+                return response
+            response.close()
+            request = self._redirect_request(request, location)
+        raise HttpRedirectError(url=display, limit=MAX_REDIRECTS)
+
+    def _redirect_request(self, request: httpx.Request, location: str) -> httpx.Request:
+        target = request.url.join(location)
+        if origin(target) == origin(request.url):
+            return self._http.build_request(METHOD, target, headers=request.headers)
+        return self._http.build_request(
+            METHOD, target, headers={USER_AGENT_HEADER: self._config.user_agent}
+        )
+
     def _retry_delay(self, retry: int, retry_after: float | None) -> float:
         if retry_after is not None:
-            return retry_after
+            return min(MAX_BACKOFF_S, retry_after)
         return backoff_delay(retry, self._jitter())

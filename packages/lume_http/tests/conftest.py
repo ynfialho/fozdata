@@ -78,7 +78,6 @@ def vcr_config() -> dict[str, Any]:
         "filter_query_parameters": [
             (name, REDACTED) for name in FILTERED_QUERY_PARAMETERS
         ],
-        "record_mode": "none",
     }
 
 

@@ -10,7 +10,7 @@ class HttpError(Exception):
 
 
 class HttpStatusError(HttpError):
-    """The server answered with a status that is not retried (4xx except 429)."""
+    """The server answered with a non-2xx status that is not retried."""
 
     def __init__(self, *, url: str, status: int) -> None:
         super().__init__(f"GET {url} returned HTTP {status}", url=url)
@@ -22,6 +22,22 @@ class HttpDecodeError(HttpError):
 
     def __init__(self, *, url: str) -> None:
         super().__init__(f"GET {url} returned a body that is not valid JSON", url=url)
+
+
+class HttpRequestError(HttpError):
+    """The request failed in a way that retrying cannot fix."""
+
+    def __init__(self, *, url: str, reason: str) -> None:
+        super().__init__(f"GET {url} failed: {reason}", url=url)
+        self.reason = reason
+
+
+class HttpRedirectError(HttpError):
+    """The server redirected more times than allowed."""
+
+    def __init__(self, *, url: str, limit: int) -> None:
+        super().__init__(f"GET {url} exceeded {limit} redirects", url=url)
+        self.limit = limit
 
 
 class HttpGiveUpError(HttpError):

@@ -128,3 +128,7 @@ def test_interval_restarts_after_a_long_pause(fake_time: Any) -> None:
     gate.wait()
     gate.wait()
     assert fake_time.sleeps == [1.0]
+
+
+def test_backoff_exponent_is_capped_for_huge_retry_counts() -> None:
+    assert backoff_delay(100_000, 0.5) == pytest.approx(60.5)

@@ -1,4 +1,5 @@
 import dataclasses
+import math
 
 import pytest
 from lume_common import __version__
@@ -26,10 +27,24 @@ def test_config_is_frozen() -> None:
     ("overrides", "message"),
     [
         ({"base_url": ""}, "base_url must not be empty"),
-        ({"requests_per_second": 0}, "requests_per_second must be positive"),
-        ({"requests_per_second": -1}, "requests_per_second must be positive"),
-        ({"timeout_s": 0}, "timeout_s must be positive"),
-        ({"timeout_s": -1}, "timeout_s must be positive"),
+        ({"requests_per_second": 0}, "requests_per_second must be positive and finite"),
+        (
+            {"requests_per_second": -1},
+            "requests_per_second must be positive and finite",
+        ),
+        ({"timeout_s": 0}, "timeout_s must be positive and finite"),
+        ({"timeout_s": -1}, "timeout_s must be positive and finite"),
+        (
+            {"requests_per_second": math.nan},
+            "requests_per_second must be positive and finite",
+        ),
+        (
+            {"requests_per_second": math.inf},
+            "requests_per_second must be positive and finite",
+        ),
+        ({"timeout_s": math.nan}, "timeout_s must be positive and finite"),
+        ({"timeout_s": math.inf}, "timeout_s must be positive and finite"),
+        ({"timeout_s": -math.inf}, "timeout_s must be positive and finite"),
         ({"max_retries": -1}, "max_retries must not be negative"),
     ],
 )

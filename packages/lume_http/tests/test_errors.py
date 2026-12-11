@@ -1,5 +1,12 @@
 import pytest
-from lume_http import HttpDecodeError, HttpError, HttpGiveUpError, HttpStatusError
+from lume_http import (
+    HttpDecodeError,
+    HttpError,
+    HttpGiveUpError,
+    HttpRedirectError,
+    HttpRequestError,
+    HttpStatusError,
+)
 
 URL = "https://api.example.test/v1/items"
 
@@ -32,3 +39,19 @@ def test_decode_error_carries_url() -> None:
     assert isinstance(error, HttpError)
     assert error.url == URL
     assert str(error) == f"GET {URL} returned a body that is not valid JSON"
+
+
+def test_request_error_carries_reason() -> None:
+    error = HttpRequestError(url=URL, reason="ProxyError")
+    assert isinstance(error, HttpError)
+    assert error.url == URL
+    assert error.reason == "ProxyError"
+    assert str(error) == f"GET {URL} failed: ProxyError"
+
+
+def test_redirect_error_carries_limit() -> None:
+    error = HttpRedirectError(url=URL, limit=5)
+    assert isinstance(error, HttpError)
+    assert error.url == URL
+    assert error.limit == pytest.approx(5)
+    assert str(error) == f"GET {URL} exceeded 5 redirects"
