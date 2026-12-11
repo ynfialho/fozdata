@@ -95,7 +95,17 @@ def test_legal_entity_detection(make_record: Maker) -> None:
 
 
 @pytest.mark.parametrize(
-    "code", ["", "N/A", "12.345", "1234567", "123456789", "AB1234567"]
+    "code",
+    [
+        "",
+        "N/A",
+        "12.345",
+        "1234567",
+        "123456789",
+        "AB1234567",
+        "1234567890123",
+        "123456789012",
+    ],
 )
 def test_unrecognised_code_is_neither_company_nor_person(
     make_record: Maker, code: str
@@ -168,32 +178,59 @@ def test_walk_stops_at_the_page_limit(
         list(walk(http, "/api-de-dados/ceis"))
 
 
+def test_padded_company_codes_are_companies(make_record: Maker) -> None:
+    assert is_legal_entity(make_record(1, "0000001000136"))
+    assert is_legal_entity(make_record(1, "000001000136"))
+    assert is_legal_entity(make_record(1, "ab.123.456/0001-90"))
+    assert is_legal_entity(make_record(1, "ab123456000190"))
+    assert not is_legal_entity(make_record(1, "0000001000137"))
+
+
+def serve(respx_mock: respx.MockRouter, pages: dict[str, list[dict[str, Any]]]) -> None:
+    def reply(request: Any) -> Any:
+        return respx.MockResponse(200, json=pages[request.url.params["pagina"]])
+
+    respx_mock.get(URL).mock(side_effect=reply)
+
+
+def crowd(make_record: Maker, start: int, count: int) -> list[dict[str, Any]]:
+    return [make_record(n) for n in range(start, start + count)]
+
+
 def test_walk_drops_unrecognised_codes_and_warns_with_the_count(
     respx_mock: respx.MockRouter,
     http: HttpClient,
     make_record: Maker,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    pages = {
-        "1": [make_record(1), make_record(2, "1234567"), make_record(3, "123456789")],
-        "2": [
-            make_record(4, ""),
-            make_record(5, "AB1234"),
-            make_record(6, PERSON_CODE),
-        ],
-        "3": [make_record(7)],
-        "4": [],
-    }
-
-    def reply(request: Any) -> Any:
-        return respx.MockResponse(200, json=pages[request.url.params["pagina"]])
-
-    respx_mock.get(URL).mock(side_effect=reply)
+    serve(
+        respx_mock,
+        {
+            "1": [
+                make_record(1),
+                make_record(2, "1234567"),
+                make_record(3, "123456789"),
+                *crowd(make_record, 100, 900),
+            ],
+            "2": [
+                make_record(4, ""),
+                make_record(5, "AB1234"),
+                make_record(6, PERSON_CODE),
+                make_record(2, "1234567"),
+                make_record(7, "1234567890123"),
+                make_record(8, "0000001000136"),
+            ],
+            "3": [],
+        },
+    )
     with caplog.at_level("WARNING"):
-        assert [r["id"] for r in walk(http, "/api-de-dados/ceis")] == [1, 7]
+        ids = [r["id"] for r in walk(http, "/api-de-dados/ceis")]
+    assert ids[:1] == [1]
+    assert ids.count(8) == 1
+    assert ids.count(7) == 0
     warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
     assert warnings == [
-        "/api-de-dados/ceis dropped 4 records with an unrecognised sancionado code"
+        "/api-de-dados/ceis dropped 5 records with an unrecognised sancionado code"
     ]
     assert "1234567" not in caplog.text
 
@@ -204,12 +241,73 @@ def test_walk_stays_quiet_without_unrecognised_codes(
     make_record: Maker,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    pages = {"1": [make_record(1), make_record(2, PERSON_CODE)], "2": []}
-
-    def reply(request: Any) -> Any:
-        return respx.MockResponse(200, json=pages[request.url.params["pagina"]])
-
-    respx_mock.get(URL).mock(side_effect=reply)
+    serve(respx_mock, {"1": [make_record(1), make_record(2, PERSON_CODE)], "2": []})
     with caplog.at_level("WARNING"):
         assert len(list(walk(http, "/api-de-dados/ceis"))) == 1
     assert not caplog.records
+
+
+def test_walk_tolerates_up_to_the_limit(
+    respx_mock: respx.MockRouter, http: HttpClient, make_record: Maker
+) -> None:
+    serve(
+        respx_mock,
+        {"1": [*crowd(make_record, 1, 99), make_record(500, "1234567")], "2": []},
+    )
+    ids = [r["id"] for r in walk(http, "/api-de-dados/ceis")]
+    assert ids == list(range(1, 100))
+
+
+def test_walk_fails_above_the_limit_after_warning(
+    respx_mock: respx.MockRouter,
+    http: HttpClient,
+    make_record: Maker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    serve(
+        respx_mock,
+        {
+            "1": [
+                *crowd(make_record, 1, 98),
+                make_record(500, "1234567"),
+                make_record(501, "7654321"),
+            ],
+            "2": [],
+        },
+    )
+    with (
+        caplog.at_level("WARNING"),
+        pytest.raises(CguFormatError, match="unrecognised"),
+    ):
+        list(walk(http, "/api-de-dados/ceis"))
+    assert "dropped 2 records" in caplog.text
+
+
+def test_walk_warns_when_it_fails_midway(
+    respx_mock: respx.MockRouter,
+    http: HttpClient,
+    make_record: Maker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def reply(request: Any) -> Any:
+        if request.url.params["pagina"] == "1":
+            return respx.MockResponse(200, json=[make_record(1), make_record(2, "123")])
+        return respx.MockResponse(200, text="not json")
+
+    respx_mock.get(URL).mock(side_effect=reply)
+    with caplog.at_level("WARNING"), pytest.raises(CguFormatError, match="not JSON"):
+        list(walk(http, "/api-de-dados/ceis"))
+    assert "dropped 1 records" in caplog.text
+
+
+def test_walk_warns_when_closed_early(
+    respx_mock: respx.MockRouter,
+    http: HttpClient,
+    make_record: Maker,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    serve(respx_mock, {"1": [make_record(2, "123"), make_record(1)], "2": []})
+    with caplog.at_level("WARNING"):
+        first = next(walk(http, "/api-de-dados/ceis"))
+    assert first["id"] == 1
+    assert "dropped 1 records" in caplog.text

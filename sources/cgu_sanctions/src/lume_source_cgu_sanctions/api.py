@@ -19,6 +19,10 @@ LEGAL_ENTITY_CODE = re.compile(
 )
 NATURAL_PERSON_CODE = re.compile(r"[0-9*]{3}\.[0-9*]{3}\.[0-9*]{3}-[0-9*]{2}|[0-9]{11}")
 logger = logging.getLogger(__name__)
+CHECK_WEIGHTS = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+UNRECOGNISED_LIMIT = 0.01
+MODULUS = 11
+PADDED_LENGTHS = (12, 13)
 UNAUTHORIZED = (401, 403)
 PERSON_KEPT_FIELDS = (
     "id",
@@ -107,16 +111,35 @@ def _checked(item: Any, path: str, page: int) -> dict[str, Any]:
     return record
 
 
+def _code(record: dict[str, Any]) -> str:
+    return record["sancionado"]["codigoFormatado"].strip().upper()
+
+
+def _check_digit(digits: list[int], weights: list[int]) -> int:
+    rest = sum(d * w for d, w in zip(digits, weights, strict=True)) % MODULUS
+    return 0 if rest < MODULUS - 9 else MODULUS - rest
+
+
+def _is_padded_legal_entity(code: str) -> bool:
+    if not code.isdigit() or len(code) not in PADDED_LENGTHS:
+        return False
+    digits = [int(c) for c in code.zfill(14)]
+    first = _check_digit(digits[:12], CHECK_WEIGHTS[1:])
+    second = _check_digit([*digits[:12], first], CHECK_WEIGHTS)
+    return digits[12] == first and digits[13] == second
+
+
 def is_natural_person(record: dict[str, Any]) -> bool:
     """Return whether the sanctioned party carries a person code."""
-    code = record["sancionado"]["codigoFormatado"].strip()
-    return NATURAL_PERSON_CODE.fullmatch(code) is not None
+    return NATURAL_PERSON_CODE.fullmatch(_code(record)) is not None
 
 
 def is_legal_entity(record: dict[str, Any]) -> bool:
     """Return whether the sanctioned party is a company; unknown codes are not."""
-    code = record["sancionado"]["codigoFormatado"].strip()
-    return LEGAL_ENTITY_CODE.fullmatch(code) is not None
+    code = _code(record)
+    return LEGAL_ENTITY_CODE.fullmatch(code) is not None or _is_padded_legal_entity(
+        code
+    )
 
 
 def scrub(record: dict[str, Any]) -> dict[str, Any]:
@@ -128,30 +151,40 @@ def scrub(record: dict[str, Any]) -> dict[str, Any]:
     return {**record, "pessoa": kept}
 
 
-def _warn_unrecognised(path: str, count: int) -> None:
-    if count:
-        logger.warning(
-            "%s dropped %d records with an unrecognised sancionado code", path, count
-        )
-
-
 def walk(http: HttpClient, path: str) -> Iterator[dict[str, Any]]:
-    """Yield every company sanction of an endpoint once, page after page."""
+    """Yield every company sanction of an endpoint once, page after page.
+
+    Records with a code that is neither company nor person are dropped and
+    counted; a completed walk fails when they exceed UNRECOGNISED_LIMIT.
+    """
     seen: set[int] = set()
-    unrecognised = 0
-    for page in range(FIRST_PAGE, MAX_PAGES + 1):
-        records = read_page(http, path, page)
-        if not records:
-            _warn_unrecognised(path, unrecognised)
-            return
-        for record in records:
-            if record["id"] in seen:
-                continue
-            if not is_legal_entity(record):
-                if not is_natural_person(record):
-                    unrecognised += 1
-                continue
-            seen.add(record["id"])
-            yield scrub(record)
-    msg = f"{path} has more than {MAX_PAGES} pages"
-    raise CguFormatError(msg)
+    unrecognised: set[int] = set()
+    try:
+        for page in range(FIRST_PAGE, MAX_PAGES + 1):
+            records = read_page(http, path, page)
+            if not records:
+                break
+            for record in records:
+                if record["id"] in seen:
+                    continue
+                seen.add(record["id"])
+                if is_legal_entity(record):
+                    yield scrub(record)
+                elif not is_natural_person(record):
+                    unrecognised.add(record["id"])
+        else:
+            msg = f"{path} has more than {MAX_PAGES} pages"
+            raise CguFormatError(msg)
+    finally:
+        if unrecognised:
+            logger.warning(
+                "%s dropped %d records with an unrecognised sancionado code",
+                path,
+                len(unrecognised),
+            )
+    if len(unrecognised) > UNRECOGNISED_LIMIT * len(seen):
+        msg = (
+            f"{path} has {len(unrecognised)} of {len(seen)} records "
+            "with unrecognised codes"
+        )
+        raise CguFormatError(msg)
