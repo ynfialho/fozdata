@@ -12,10 +12,11 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import click
+from lume_bronze.loader import BronzeLoader, LoadResult, connect
 from lume_common.logging import configure_logging
 from lume_common.settings import Settings
 from lume_common.types import Partition
-from lume_ingest.contract import Source
+from lume_ingest.contract import Dataset, Source
 from lume_ingest.manifest import Lake
 from lume_ingest.registry import (
     Registry,
@@ -25,9 +26,11 @@ from lume_ingest.registry import (
 )
 from lume_ingest.runner import PartitionResult, Runner, RunnerConfig
 from lume_lake import LakeClient
+from psycopg import Connection, OperationalError
 
 RegistryLoader = Callable[[], Registry]
 LakeFactory = Callable[[], Lake]
+ConnectionFactory = Callable[[], Connection[Any]]
 CASSETTE_DIR = Path("tests") / "cassettes"
 CASSETTE_SUFFIX = ".yaml"
 DATE_FORMAT = "%Y-%m-%d"
@@ -38,6 +41,16 @@ EXIT_UNHEALTHY = 1
 def lake_from_settings() -> Lake:
     """Return the lake configured by LUME_LAKE_* settings."""
     return LakeClient.from_settings(Settings.load())
+
+
+def connection_from_settings() -> Connection[Any]:
+    """Return a connection to the database configured by LUME_DATABASE_URL."""
+    return connect(Settings.load().database_url)
+
+
+def print_load_result(result: LoadResult) -> None:
+    """Print a load result as one JSON line on stdout."""
+    print(json.dumps(result.log_record()), flush=True)
 
 
 def print_result(result: PartitionResult) -> None:
@@ -150,6 +163,7 @@ def build_cli(
     load: RegistryLoader = load_registry,
     lake_factory: LakeFactory = lake_from_settings,
     config: RunnerConfig | None = None,
+    connection_factory: ConnectionFactory = connection_from_settings,
 ) -> click.Group:
     """Build the ``lume`` command group over the registered sources.
 
@@ -209,7 +223,74 @@ def build_cli(
         if any(result.status in UNHEALTHY for result in results):
             raise SystemExit(EXIT_UNHEALTHY)
 
+    cli.add_command(_load_command(registry, names, lake_factory, connection_factory))
+
     return cli
+
+
+def _load_command(
+    registry: Registry,
+    names: list[str],
+    lake_factory: LakeFactory,
+    connection_factory: ConnectionFactory,
+) -> click.Command:
+    @click.command(name="load", epilog=_sources_epilog(registry))
+    @click.argument("source", type=click.Choice(names))
+    @click.argument("dataset")
+    @click.option("--since", type=click.DateTime([DATE_FORMAT]), required=True)
+    @click.option(
+        "--until",
+        type=click.DateTime([DATE_FORMAT]),
+        help="Last day, inclusive. Defaults to --since.",
+    )
+    def load_command(
+        source: str, dataset: str, since: datetime, until: datetime | None
+    ) -> None:
+        """Load the last complete lake run of DATASET partitions into bronze."""
+        chosen = _chosen(registry, source)
+        try:
+            (selected,) = ordered_datasets(chosen, [dataset])
+        except RegistryError as error:
+            raise click.UsageError(str(error)) from error
+        first = since.date()
+        last = first if until is None else until.date()
+        if last < first:
+            msg = "--until must not be before --since"
+            raise click.UsageError(msg)
+        try:
+            connection = connection_factory()
+        except OperationalError as error:
+            reason = str(error).strip().splitlines()[0] if str(error).strip() else ""
+            msg = f"cannot connect to Postgres: {reason}"
+            raise click.ClickException(msg) from error
+        results = _load_partitions(lake_factory(), connection, selected, first, last)
+        if any(result.status == "failed" for result in results):
+            raise SystemExit(EXIT_UNHEALTHY)
+
+    return load_command
+
+
+def _load_partitions(
+    lake: Lake,
+    connection: Connection[Any],
+    dataset: Dataset,
+    first: date,
+    last: date,
+) -> list[LoadResult]:
+    results: list[LoadResult] = []
+    with connection:
+        loader = BronzeLoader(lake, connection)
+        for partition in sorted(dataset.partitions(first, last), key=_partition_key):
+            result = loader.load_partition(
+                partition, dataset.schema_version, dataset.parse
+            )
+            print_load_result(result)
+            results.append(result)
+    return results
+
+
+def _partition_key(partition: Partition) -> str:
+    return partition.key
 
 
 def main() -> None:

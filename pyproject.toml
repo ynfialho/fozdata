@@ -4,7 +4,7 @@ version = "0.0.0"
 description = "Lumescope public-data platform (workspace root)"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["lume-cli", "lume-common", "lume-http", "lume-ingest", "lume-lake"]
+dependencies = ["lume-bronze", "lume-cli", "lume-common", "lume-http", "lume-ingest", "lume-lake"]
 
 [dependency-groups]
 dev = [
@@ -25,6 +25,7 @@ dev = [
 package = false
 
 [tool.uv.sources]
+lume-bronze = { workspace = true }
 lume-cli = { workspace = true }
 lume-common = { workspace = true }
 lume-http = { workspace = true }
@@ -38,6 +39,7 @@ members = ["packages/*", "sources/*"]
 testpaths = ["packages", "sources", "tests"]
 pythonpath = ["tests/fixtures"]
 addopts = "--import-mode=importlib --record-mode=none --block-network --allowed-hosts=127.0.0.1,::1,localhost"
+markers = ["performance: loads large volumes and checks wall-clock limits"]
 
 [tool.coverage.run]
 source = ["packages", "sources"]
