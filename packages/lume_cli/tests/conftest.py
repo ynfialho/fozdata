@@ -1,5 +1,6 @@
 """Fixtures for CLI tests: a prefixed MinIO lake and a controllable clock."""
 
+import os
 from collections.abc import Iterator
 from typing import Any
 
@@ -12,6 +13,8 @@ from fake_source.database import (
 )
 from fake_source.lake import PrefixedLake, connect_minio, minio_settings
 from lume_lake import LakeClient
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import sync_playwright
 from psycopg import Connection
 
 
@@ -43,3 +46,17 @@ def source(db: Connection[Any]) -> Iterator[str]:
     name = unique_source()
     yield name
     drop_source_tables(db, name)
+
+
+@pytest.fixture(scope="session")
+def chromium() -> None:
+    with sync_playwright() as playwright:
+        try:
+            playwright.chromium.launch().close()
+        except PlaywrightError as error:
+            reason = (
+                "Chromium is not installed; run `uv run playwright install chromium`"
+            )
+            if os.environ.get("CI") == "true":
+                pytest.fail(reason + f": {error}")
+            pytest.skip(reason)

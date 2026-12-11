@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title: titleOf("supplier", profile),
     description: descriptionOf("supplier", profile),
-    alternates: { canonical: `${profile.siteUrl}/fornecedor/${cnpj}` },
+    alternates: { canonical: `${profile.siteUrl}/fornecedor/${profile.cnpj}` },
   };
 }
 

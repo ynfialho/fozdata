@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import click
 
@@ -80,6 +81,17 @@ def guarded(item: Item, context: Context) -> Outcome:
     except Exception as error:
         logger.exception("%s raised", item.id)
         return failed(f"{type(error).__name__}: {error}")
+
+
+def close_all(*resources: Shared[Any]) -> Exception | None:
+    """Close every resource even if one fails; return the first error."""
+    first: Exception | None = None
+    for resource in resources:
+        try:
+            resource.close()
+        except Exception as error:
+            first = first or error
+    return first
 
 
 def default_features(start: Path) -> Path:
@@ -178,6 +190,7 @@ def verify_command(context: Context) -> click.Command:
         shared_context = replace(
             context, api=shared, web=shared_site, screens_dir=report_dir / "screens"
         )
+        close_error: Exception | None = None
         try:
             for located in selected:
                 item = located.item
@@ -188,13 +201,15 @@ def verify_command(context: Context) -> click.Command:
                     ItemReport.of(item.id, item.kind, located.where, outcome, elapsed)
                 )
         finally:
-            shared_site.close()
-            shared.close()
+            close_error = close_all(shared_site, shared)
         write_reports(report_dir, reports, generated_at)
         click.echo(summary_table(reports))
         click.echo(
             f"\n{summary_line(reports)}. Report: {display(report_dir)}/report.md"
         )
+        if close_error is not None:
+            msg = f"closing the API or site failed: {close_error}"
+            raise click.ClickException(msg) from close_error
         if any(report.status == FAILED for report in reports):
             raise SystemExit(EXIT_FAILED)
 

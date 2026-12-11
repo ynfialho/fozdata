@@ -84,9 +84,15 @@ export function ProfileView({ role, profile }: { role: Role; profile: Profile })
         )}
 
         <nav aria-label="Próximos passos">
-          <a href={`/alertas?cnpj=${profile.cnpj}`}>Receber alertas deste CNPJ</a>
-          {" · "}
-          <a href="/api">Consultar estes dados pela API</a>
+          {profile.alertsUrl !== null && (
+            <>
+              <a href={`${profile.alertsUrl}${profile.alertsUrl.includes("?") ? "&" : "?"}cnpj=${profile.cnpj}`}>
+                Receber alertas deste CNPJ
+              </a>
+              {" · "}
+            </>
+          )}
+          <a href={profile.apiDocsUrl}>Consultar estes dados pela API</a>
         </nav>
 
         <footer>

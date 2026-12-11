@@ -16,7 +16,7 @@ import sys
 import time
 import uuid
 from collections.abc import Generator
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,7 +31,6 @@ ACCOUNT = "lume-verify-portal"
 PLAN = "pro"
 WEB_DIR = Path("web")
 BUILD_MARKER = Path(".next") / "BUILD_ID"
-ISR_ROUTES = ("fornecedor", "orgao")
 ISR_SUFFIXES = (".html", ".rsc", ".meta")
 HOST = "127.0.0.1"
 CONNECT_TIMEOUT_SECONDS = 2.0
@@ -66,11 +65,16 @@ def find_web_dir(start: Path) -> Path:
     raise SiteError(msg)
 
 
-def free_port() -> int:
-    """Return a local TCP port nobody listens on."""
-    with closing(socket.socket()) as probe:
-        probe.bind((HOST, 0))
-        return int(probe.getsockname()[1])
+def free_ports(count: int) -> list[int]:
+    """Return distinct local TCP ports nobody listens on.
+
+    The probe sockets stay open until every port is chosen, so no two match.
+    """
+    with ExitStack() as stack:
+        probes = [stack.enter_context(closing(socket.socket())) for _ in range(count)]
+        for probe in probes:
+            probe.bind((HOST, 0))
+        return [int(probe.getsockname()[1]) for probe in probes]
 
 
 def listening(port: int) -> bool:
@@ -115,11 +119,9 @@ def stop(process: subprocess.Popen[bytes]) -> None:
 def clear_isr_cache(web: Path) -> None:
     """Delete cached fetches and pages of earlier runs, so data is read afresh."""
     shutil.rmtree(web / ".next" / "cache" / "fetch-cache", ignore_errors=True)
-    for route in ISR_ROUTES:
-        folder = web / ".next" / "server" / "app" / route
-        for suffix in ISR_SUFFIXES:
-            for cached in folder.glob(f"*{suffix}"):
-                cached.unlink()
+    for suffix in ISR_SUFFIXES:
+        for cached in (web / ".next" / "server" / "app").glob(f"*/*{suffix}"):
+            cached.unlink()
 
 
 async def _issue_key(dsn: str) -> tuple[str, int]:
@@ -164,7 +166,7 @@ def portal() -> Generator[Site]:
     key, key_id = asyncio.run(_issue_key(settings.database_url))
     processes: list[subprocess.Popen[bytes]] = []
     try:
-        api_port, web_port = free_port(), free_port()
+        api_port, web_port = free_ports(2)
         api_url = f"http://{HOST}:{api_port}"
         api_env = {
             **os.environ,

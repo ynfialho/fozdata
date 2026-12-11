@@ -16,7 +16,7 @@ from lume_cli.verify.web_site import (
     SiteError,
     clear_isr_cache,
     find_web_dir,
-    free_port,
+    free_ports,
     portal,
     stop,
     wait_until_up,
@@ -48,7 +48,7 @@ def run(tmp_path: Path, url: str, **expect: Any) -> Outcome:
 
 
 def test_a_page_with_every_expectation_passes_and_is_screenshotted(
-    tmp_path: Path,
+    tmp_path: Path, chromium: None
 ) -> None:
     outcome = run(
         tmp_path,
@@ -63,12 +63,12 @@ def test_a_page_with_every_expectation_passes_and_is_screenshotted(
     assert (tmp_path / "screens" / "web.t.png").stat().st_size > 0
 
 
-def test_no_screenshot_is_written_unless_asked(tmp_path: Path) -> None:
+def test_no_screenshot_is_written_unless_asked(tmp_path: Path, chromium: None) -> None:
     assert run(tmp_path, "/").status == PASSED
     assert not (tmp_path / "screens").exists()
 
 
-def test_every_unmet_expectation_is_named(tmp_path: Path) -> None:
+def test_every_unmet_expectation_is_named(tmp_path: Path, chromium: None) -> None:
     outcome = run(
         tmp_path,
         "/bare",
@@ -84,7 +84,9 @@ def test_every_unmet_expectation_is_named(tmp_path: Path) -> None:
     )
 
 
-def test_a_missing_page_matches_its_expected_status(tmp_path: Path) -> None:
+def test_a_missing_page_matches_its_expected_status(
+    tmp_path: Path, chromium: None
+) -> None:
     assert run(tmp_path, "/nope", status=404).status == PASSED
     outcome = run(tmp_path, "/nope")
     assert outcome.reasons == ("status 404, expected 200",)
@@ -126,8 +128,10 @@ def test_the_web_folder_is_found_in_an_ancestor(tmp_path: Path) -> None:
         find_web_dir(tmp_path)
 
 
-def test_free_ports_are_usable() -> None:
-    assert free_port() > 0
+def test_free_ports_are_distinct() -> None:
+    ports = free_ports(5)
+    assert len(set(ports)) == len(ports)
+    assert all(port > 0 for port in ports)
 
 
 def test_waiting_ends_when_the_server_answers() -> None:
@@ -184,7 +188,11 @@ def test_the_isr_cache_is_cleared_but_the_built_pages_stay(tmp_path: Path) -> No
     (route / "123.html").write_text("x")
     (route / "123.rsc").write_text("x")
     (route / "[cnpj]" / "page.js").write_text("x")
+    other = web / ".next" / "server" / "app" / "orgao"
+    other.mkdir(parents=True)
+    (other / "456.meta").write_text("x")
     clear_isr_cache(web)
+    assert list(other.iterdir()) == []
     assert not fetches.exists()
     assert sorted(path.name for path in route.iterdir()) == ["[cnpj]"]
     assert (route / "[cnpj]" / "page.js").is_file()
