@@ -15,7 +15,10 @@ from lume_source_pncp.api import (
     ListingChangedError,
     UnexpectedPayloadError,
     api_day,
+    mask_natural_person,
     modality_ids,
+    parse_control_number,
+    read_array,
     walk_pages,
 )
 from lume_source_pncp.procurements import UPDATES_PATH, Procurements
@@ -247,3 +250,52 @@ def test_file_methods_are_not_used(http: HttpClient) -> None:
         dataset.download(PARTITION, http)
     with pytest.raises(NotImplementedError):
         dataset.parse(None)  # type: ignore[arg-type]
+
+
+def test_array_reads_empty_bodies_and_lists(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(f"{BASE_URL}/empty").respond(204)
+    respx_mock.get(f"{BASE_URL}/some").respond(200, json=[{"a": 1}])
+    assert read_array(http, "empty") == []
+    assert read_array(http, "some") == [{"a": 1}]
+
+
+@pytest.mark.parametrize("payload", [{"a": 1}, [1], ["x"]])
+def test_array_rejects_other_shapes(
+    payload: Any, respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(f"{BASE_URL}/odd").respond(200, json=payload)
+    with pytest.raises(UnexpectedPayloadError):
+        read_array(http, "odd")
+
+
+def test_control_number_addresses_a_procurement() -> None:
+    ref = parse_control_number("78509072000156-1-000095/2026")
+    assert (ref.cnpj, ref.year, ref.sequence) == ("78509072000156", 2026, 95)
+    assert ref.path == "pncp/v1/orgaos/78509072000156/compras/2026/95"
+
+
+@pytest.mark.parametrize("value", [None, 7, "", "78509072000156-1-95", "x-1-2/2026"])
+def test_malformed_control_number_is_an_error(value: object) -> None:
+    with pytest.raises(UnexpectedPayloadError):
+        parse_control_number(value)
+
+
+def test_natural_persons_lose_identifier_and_name() -> None:
+    person = {"tipo": "PF", "id": "12345678901", "name": "A B", "kept": 1}
+    masked = mask_natural_person(person, "tipo", "id", "name")
+    assert masked == {"tipo": "PF", "id": None, "name": None, "kept": 1}
+    assert person["id"] == "12345678901"
+
+
+def test_untyped_eleven_digit_identifier_is_masked() -> None:
+    record = {"tipo": None, "id": "12345678901", "name": "A B"}
+    assert mask_natural_person(record, "tipo", "id", "name")["id"] is None
+
+
+def test_companies_are_kept() -> None:
+    record = {"tipo": "PJ", "id": "12345678000199", "name": "ACME"}
+    assert mask_natural_person(record, "tipo", "id", "name") is record
+    foreign = {"tipo": "PE", "id": "X123", "name": "ACME"}
+    assert mask_natural_person(foreign, "tipo", "id", "name") is foreign
