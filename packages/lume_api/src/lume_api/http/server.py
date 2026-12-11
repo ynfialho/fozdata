@@ -1,4 +1,4 @@
-"""The running API: access control, ``/v1/me`` and the dataset routes.
+"""The running API: access control, ``/v1/me``, dataset and export routes.
 
 Run it with ``uvicorn lume_api.http.server:create_app_from_settings --factory``.
 ``python -m lume_api.http.server api/openapi.json`` exports the OpenAPI document
@@ -16,7 +16,9 @@ from pathlib import Path
 from fastapi import FastAPI
 from lume_common.settings import Settings
 from lume_datasets.registry import DatasetRegistry, load_registry
+from lume_lake import LakeClient
 
+from lume_api.core.exports import ExportQueue, Exports, SnapshotStore
 from lume_api.core.query import DatasetAccess
 from lume_api.http.app import (
     build_services,
@@ -28,6 +30,7 @@ from lume_api.http.app import (
 from lume_api.http.openapi import install_openapi
 from lume_api.http.routes.companies import install_company_routes
 from lume_api.http.routes.datasets import install_dataset_routes
+from lume_api.http.routes.exports import install_export_routes
 from lume_api.settings import ApiSettings
 
 
@@ -35,6 +38,7 @@ def install_routes(app: FastAPI, registry: DatasetRegistry) -> None:
     """Add every dataset and company route of ``registry``, and its OpenAPI."""
     install_dataset_routes(app, registry)
     install_company_routes(app, registry)
+    install_export_routes(app, registry)
     install_openapi(app, registry)
 
 
@@ -43,6 +47,14 @@ def create_documented_app(registry: DatasetRegistry | None = None) -> FastAPI:
     app = create_app()
     install_routes(app, registry or load_registry())
     return app
+
+
+def lake_or_none(settings: Settings) -> SnapshotStore | None:
+    """Return the lake files are served from, or None without lake credentials."""
+    try:
+        return LakeClient.from_settings(settings)
+    except ValueError:
+        return None
 
 
 def create_app_from_settings() -> FastAPI:
@@ -64,6 +76,15 @@ def create_app_from_settings() -> FastAPI:
             api.max_streams,
             api.acquire_timeout_seconds,
             api.stream_retry_after_seconds,
+        )
+        app.state.exports = Exports(
+            connections.pool,
+            ExportQueue(connections.redis, api.redis_prefix),
+            lake_or_none(settings),
+            api.exports_root,
+            settings.timezone,
+            api.upgrade_url,
+            api.signed_url_seconds,
         )
         stop = asyncio.Event()
         flusher = asyncio.create_task(

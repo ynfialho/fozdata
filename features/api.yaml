@@ -39,3 +39,9 @@
   kind: api_route
   request: GET /v1/datasets/awards?internal_note=x
   expect: {status: 422}
+# No dataset is redistributable until its licence is confirmed, so snapshot
+# listings are refused even on a plan with snapshots.
+- id: api.datasets.awards.snapshots
+  kind: api_route
+  request: GET /v1/datasets/awards/snapshots
+  expect: {status: 403}

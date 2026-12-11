@@ -8,6 +8,7 @@ dependencies = [
     "fastapi>=0.115",
     "lume-common",
     "lume-datasets",
+    "lume-lake",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "redis>=5.2",
@@ -24,3 +25,4 @@ packages = ["src/lume_api"]
 [tool.uv.sources]
 lume-common = { workspace = true }
 lume-datasets = { workspace = true }
+lume-lake = { workspace = true }

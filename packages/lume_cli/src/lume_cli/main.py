@@ -28,8 +28,11 @@ from lume_ingest.runner import PartitionResult, Runner, RunnerConfig
 from lume_lake import LakeClient
 from psycopg import Connection, OperationalError
 
+from lume_cli.bench import bench_command
+from lume_cli.export_worker import export_worker_command, redis_from_settings
 from lume_cli.ingest_options import CASSETTE_DIR, IngestOptions, cassette_path
 from lume_cli.keys import DsnFactory, dsn_from_settings, keys_command
+from lume_cli.snapshot import Stores, snapshot_command
 from lume_cli.transform import transform_command
 from lume_cli.verify.command import verify_command
 from lume_cli.verify.context import ApiFactory, Context, WebFactory
@@ -47,6 +50,11 @@ EXIT_UNHEALTHY = 1
 def lake_from_settings() -> Lake:
     """Return the lake configured by LUME_LAKE_* settings."""
     return LakeClient.from_settings(Settings.load())
+
+
+def timezone_from_settings() -> str:
+    """Return the timezone configured by LUME_TIMEZONE."""
+    return Settings.load().timezone
 
 
 def connection_from_settings() -> Connection[Any]:
@@ -243,6 +251,10 @@ def build_cli(
     cli.add_command(verify_command(context))
     cli.add_command(transform_command())
     cli.add_command(keys_command(provided.dsn))
+    stores = Stores(provided.dsn)
+    cli.add_command(snapshot_command(stores))
+    cli.add_command(export_worker_command(stores))
+    cli.add_command(bench_command(stores, redis_from_settings, timezone_from_settings))
 
     return cli
 
