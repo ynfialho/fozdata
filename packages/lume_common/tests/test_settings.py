@@ -47,3 +47,15 @@ def test_configure_logging_sets_level() -> None:
     finally:
         root.handlers = saved_handlers
         root.setLevel(saved_level)
+
+
+def test_configure_logging_keeps_http_libraries_quiet() -> None:
+    root = logging.getLogger()
+    saved_handlers, saved_level = root.handlers, root.level
+    try:
+        configure_logging("debug")
+        assert logging.getLogger("httpx").level == logging.WARNING
+        assert logging.getLogger("httpcore").level == logging.WARNING
+    finally:
+        root.handlers = saved_handlers
+        root.setLevel(saved_level)
