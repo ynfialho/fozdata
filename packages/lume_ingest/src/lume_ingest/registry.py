@@ -6,6 +6,7 @@ Nothing in the core names a source: each source package declares
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, entry_points
 
 from lume_ingest.contract import Dataset, Source
@@ -18,24 +19,56 @@ class RegistryError(Exception):
     """Raised when a registered source breaks the contract."""
 
 
+@dataclass(frozen=True)
+class Registry:
+    """Sources that loaded and validated, and why the others did not."""
+
+    sources: dict[str, Source] = field(default_factory=dict[str, Source])
+    broken: dict[str, str] = field(default_factory=dict[str, str])
+
+
+def load_registry(points: Iterable[EntryPoint] | None = None) -> Registry:
+    """Load every registered source, collecting failures instead of raising.
+
+    ``points`` defaults to the installed ``lumescope.sources`` entry points. A
+    source that cannot be imported or breaks the contract lands in ``broken``
+    under its entry point name, with the reason, so one broken package does
+    not hide the others.
+    """
+    found = entry_points(group=ENTRY_POINT_GROUP) if points is None else points
+    registry = Registry()
+    for point in sorted(found, key=lambda item: item.name):
+        try:
+            source = _load(point, registry.sources)
+        except Exception as error:
+            registry.broken[point.name] = f"{type(error).__name__}: {error}"
+        else:
+            registry.sources[source.name] = source
+    return registry
+
+
 def load_sources(points: Iterable[EntryPoint] | None = None) -> dict[str, Source]:
     """Load and validate every registered source, keyed by name.
 
-    ``points`` defaults to the installed ``lumescope.sources`` entry points.
+    Raises RegistryError naming the first broken source.
     """
-    found = entry_points(group=ENTRY_POINT_GROUP) if points is None else points
-    sources: dict[str, Source] = {}
-    for point in sorted(found, key=lambda item: item.name):
-        source: Source = point.load()
-        if source.name != point.name:
-            msg = f"entry point {point.name!r} loads source {source.name!r}"
-            raise RegistryError(msg)
-        if source.name in sources:
-            msg = f"source {source.name!r} is registered twice"
-            raise RegistryError(msg)
-        validate_source(source)
-        sources[source.name] = source
-    return sources
+    registry = load_registry(points)
+    for name, reason in registry.broken.items():
+        msg = f"source {name!r} is broken: {reason}"
+        raise RegistryError(msg)
+    return registry.sources
+
+
+def _load(point: EntryPoint, loaded: Mapping[str, Source]) -> Source:
+    source: Source = point.load()
+    if source.name != point.name:
+        msg = f"entry point {point.name!r} loads source {source.name!r}"
+        raise RegistryError(msg)
+    if source.name in loaded:
+        msg = f"source {source.name!r} is registered twice"
+        raise RegistryError(msg)
+    validate_source(source)
+    return source
 
 
 def validate_source(source: Source) -> None:

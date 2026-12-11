@@ -1,13 +1,20 @@
 """Idempotent runner: writes any registered source's partitions to the lake.
 
 For each partition, in dependency order between datasets and key order within
-one: a ``complete`` manifest is skipped unless forced (``--force`` or inside
-the dataset's lookback window); a dataset with ``depends_on`` waits until the
-upstream partition with the same key is ``complete``; otherwise a new run
-claims the partition with a ``running`` manifest version, writes its files
-under ``{partition}/{run_id}/`` and appends a ``complete`` version only after
-every file is stored. An error appends ``failed`` and the next run redoes the
-partition. Nothing is ever deleted or overwritten.
+one: a ``complete`` manifest is skipped unless forced (``--force``, inside the
+dataset's lookback window, or an upstream partition with the same key was
+redone in this run); a dataset with ``depends_on`` waits until the upstream
+partition with the same key has a complete run; otherwise a new run claims
+the partition with a ``running`` manifest version, writes its files under
+``{partition}/{run_id}/`` and appends a ``complete`` version only after every
+file is stored. An error appends ``failed`` and the next run redoes the
+partition. Any error of one partition, lake errors included, is reported as
+that partition's ``failed`` result and the run moves on. Nothing is ever
+deleted or overwritten.
+
+File datasets (``raw_format="file"``) are joined in memory and stored with one
+put, because LakeClient has no multipart upload yet. Streaming large files
+(such as monthly ZIP archives) to the lake is deferred to T11.
 """
 
 import gzip
@@ -18,8 +25,9 @@ import time
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from lume_common.logging import get_logger
 from lume_common.types import Partition
@@ -29,7 +37,6 @@ from lume_ingest.contract import Dataset, Source
 from lume_ingest.manifest import (
     Lake,
     Manifest,
-    ManifestConflictError,
     ManifestStore,
     Target,
     begin,
@@ -48,6 +55,7 @@ ULID_TIME_BITS = 48
 ULID_CHAR_BITS = 5
 MS_PER_SECOND = 1000
 DURATION_DIGITS = 3
+DEFAULT_TIMEZONE = "America/Sao_Paulo"
 
 logger = get_logger(__name__)
 
@@ -116,7 +124,8 @@ class RunnerConfig:
 
     ``around_partition`` wraps each partition's fetch or download, e.g. to
     replay HTTP from a cassette. ``on_result`` receives every partition result
-    as soon as it is known.
+    as soon as it is known. ``timezone`` decides what "today" is for lookback
+    windows.
     """
 
     now: Callable[[], datetime] = utc_now
@@ -130,6 +139,7 @@ class RunnerConfig:
         _no_context
     )
     on_result: Callable[[PartitionResult], None] = log_result
+    timezone: tzinfo = field(default_factory=lambda: ZoneInfo(DEFAULT_TIMEZONE))
 
     def __post_init__(self) -> None:
         """Reject a part size that could not hold a record."""
@@ -157,20 +167,24 @@ class LakeUpstreamReader:
         self._allowed = allowed
 
     def records(self, dataset: str, partition_key: str) -> Iterator[dict[str, Any]]:
-        """Yield the records of the latest complete run of an upstream partition."""
+        """Yield the records of the last complete run of an upstream partition.
+
+        A rerun in progress or a failed rerun does not hide that run.
+        """
         upstream = self._allowed.get(dataset)
         if upstream is None:
             msg = f"{dataset!r} is not in depends_on"
             raise UpstreamNotReadyError(msg)
         partition = Partition(self._source, dataset, partition_key)
         manifest = self._store.latest(partition, upstream.schema_version)
-        if manifest is None or not manifest.is_complete:
+        if manifest is None or manifest.last_complete is None:
             msg = f"upstream {self._source}.{dataset} {partition_key} is not complete"
             raise UpstreamNotReadyError(msg)
         return self._read(manifest, upstream)
 
     def _read(self, manifest: Manifest, upstream: Dataset) -> Iterator[dict[str, Any]]:
-        for key in manifest.files:
+        files = () if manifest.last_complete is None else manifest.last_complete.files
+        for key in files:
             data = self._lake.get_bytes(key)
             if manifest.raw_format == "file":
                 yield from upstream.parse(io.BytesIO(data))
@@ -213,6 +227,14 @@ class _Job:
     upstream: LakeUpstreamReader
 
 
+@dataclass(frozen=True)
+class _Outcome:
+    status: ResultStatus
+    run_id: str | None = None
+    records: int | None = None
+    error: str | None = None
+
+
 class Runner:
     """Runs datasets of a source over a date range, idempotently."""
 
@@ -243,13 +265,25 @@ class Runner:
             raise ValueError(msg)
         results: list[PartitionResult] = []
         for dataset in ordered_datasets(source, datasets):
-            results.extend(self._run_dataset(source, dataset, since, until, force))
+            redone = {
+                (r.partition.dataset, r.partition.key)
+                for r in results
+                if r.status == "complete"
+            }
+            results.extend(
+                self._run_dataset(source, dataset, (since, until), force, redone)
+            )
         return results
 
     def _run_dataset(
-        self, source: Source, dataset: Dataset, since: date, until: date, force: bool
+        self,
+        source: Source,
+        dataset: Dataset,
+        span: tuple[date, date],
+        force: bool,
+        redone: set[tuple[str, str]],
     ) -> list[PartitionResult]:
-        requested = self._partitions(source, dataset, since, until)
+        requested = self._partitions(source, dataset, *span)
         recent = self._lookback(source, dataset)
         planned = sorted({*requested, *recent}, key=lambda item: item.key)
         allowed = {
@@ -263,9 +297,12 @@ class Runner:
         with self._config.http_factory(config) as http:
             job = _Job(source, dataset, http, reader)
             for partition in planned:
-                result = self._run_partition(
-                    job, partition, force or partition in recent
+                cascaded = any(
+                    (upstream, partition.key) in redone
+                    for upstream in dataset.depends_on
                 )
+                forced = force or partition in recent or cascaded
+                result = self._run_partition(job, partition, forced)
                 self._config.on_result(result)
                 results.append(result)
         return results
@@ -283,7 +320,7 @@ class Runner:
     def _lookback(self, source: Source, dataset: Dataset) -> set[Partition]:
         if dataset.lookback_days <= 0:
             return set()
-        today = self._config.now().astimezone(UTC).date()
+        today = self._config.now().astimezone(self._config.timezone).date()
         first = today - timedelta(days=dataset.lookback_days)
         return self._partitions(source, dataset, first, today - timedelta(days=1))
 
@@ -291,54 +328,54 @@ class Runner:
         self, job: _Job, partition: Partition, forced: bool
     ) -> PartitionResult:
         started = self._config.monotonic()
+        try:
+            outcome = self._attempt(job, partition, forced)
+        except Exception as error:
+            logger.exception("%s failed", partition)
+            outcome = _Outcome("failed", error=_describe(error))
+        elapsed = round(self._config.monotonic() - started, DURATION_DIGITS)
+        return PartitionResult(
+            partition,
+            outcome.status,
+            outcome.run_id,
+            outcome.records,
+            elapsed,
+            outcome.error,
+        )
+
+    def _attempt(self, job: _Job, partition: Partition, forced: bool) -> _Outcome:
         target = Target(partition, job.dataset.schema_version, job.dataset.raw_format)
-
-        def result(
-            status: ResultStatus,
-            run_id: str | None,
-            records: int | None,
-            error: str | None = None,
-        ) -> PartitionResult:
-            elapsed = round(self._config.monotonic() - started, DURATION_DIGITS)
-            return PartitionResult(partition, status, run_id, records, elapsed, error)
-
         previous = self._store.latest(partition, target.schema_version)
         if previous is not None and previous.is_complete and not forced:
-            return result("skipped", previous.latest_run_id, previous.record_count)
+            return _Outcome("skipped", previous.latest_run_id, previous.record_count)
         waiting = self._waiting_upstreams(job, partition.key)
         if waiting:
-            return result("blocked", None, None, f"upstream not complete: {waiting}")
+            return _Outcome("blocked", error=f"upstream not complete: {waiting}")
         now = self._config.now()
         claim = begin(
             previous, target, new_run_id(now, self._config.random_bits()), now
         )
-        try:
-            self._store.append(claim)
-        except ManifestConflictError as error:
-            return result("failed", claim.latest_run_id, None, _describe(error))
+        self._store.append(claim)
         try:
             written = self._write(job, target, claim.latest_run_id)
+            self._store.append(
+                complete(claim, self._config.now(), written.record_count, written.files)
+            )
         except Exception as error:
             logger.exception("%s %s failed", partition, claim.latest_run_id)
-            closing = fail(claim, self._config.now(), _describe(error))
-            return result(
-                "failed", claim.latest_run_id, None, self._close(closing, error)
+            message = self._close(fail(claim, self._config.now(), _describe(error)))
+            return _Outcome(
+                "failed", claim.latest_run_id, error=_join(_describe(error), message)
             )
-        closing = complete(
-            claim, self._config.now(), written.record_count, written.files
-        )
-        try:
-            self._store.append(closing)
-        except ManifestConflictError as error:
-            return result("failed", claim.latest_run_id, None, _describe(error))
-        return result("complete", claim.latest_run_id, written.record_count)
+        return _Outcome("complete", claim.latest_run_id, written.record_count)
 
-    def _close(self, closing: Manifest, cause: Exception) -> str:
+    def _close(self, closing: Manifest) -> str | None:
         try:
             self._store.append(closing)
-        except ManifestConflictError as error:
-            return f"{_describe(cause)}; {_describe(error)}"
-        return _describe(cause)
+        except Exception as error:
+            logger.exception("%s could not be marked failed", closing.partition)
+            return _describe(error)
+        return None
 
     def _waiting_upstreams(self, job: _Job, key: str) -> list[str]:
         waiting: list[str] = []
@@ -347,7 +384,7 @@ class Runner:
                 continue
             partition = Partition(job.source.name, upstream.name, key)
             manifest = self._store.latest(partition, upstream.schema_version)
-            if manifest is None or not manifest.is_complete:
+            if manifest is None or not manifest.is_ready:
                 waiting.append(upstream.name)
         return waiting
 
@@ -384,3 +421,7 @@ class Runner:
 
 def _describe(error: BaseException) -> str:
     return f"{type(error).__name__}: {error}"
+
+
+def _join(first: str, second: str | None) -> str:
+    return first if second is None else f"{first}; {second}"

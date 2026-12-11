@@ -2,13 +2,14 @@
 
 import importlib
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import click
 from lume_common.logging import configure_logging
@@ -16,13 +17,18 @@ from lume_common.settings import Settings
 from lume_common.types import Partition
 from lume_ingest.contract import Source
 from lume_ingest.manifest import Lake
-from lume_ingest.registry import RegistryError, load_sources, ordered_datasets
+from lume_ingest.registry import (
+    Registry,
+    RegistryError,
+    load_registry,
+    ordered_datasets,
+)
 from lume_ingest.runner import PartitionResult, Runner, RunnerConfig
 from lume_lake import LakeClient
 
-SourceLoader = Callable[[], Mapping[str, Source]]
+RegistryLoader = Callable[[], Registry]
 LakeFactory = Callable[[], Lake]
-CASSETTE_DIR = Path("tests/cassettes")
+CASSETTE_DIR = Path("tests") / "cassettes"
 CASSETTE_SUFFIX = ".yaml"
 DATE_FORMAT = "%Y-%m-%d"
 UNHEALTHY = frozenset({"failed", "blocked"})
@@ -49,6 +55,20 @@ def source_hosts(source: Source) -> frozenset[str]:
     return frozenset(
         host for config in configs if (host := urlsplit(config.base_url).hostname)
     )
+
+
+def default_cassette_dir(start: Path) -> Path:
+    """Return ``tests/cassettes`` of the nearest ancestor of start that has one.
+
+    Raises click.UsageError when no ancestor has it, so ``--cassette`` works
+    from any folder of the workspace and asks for ``--cassette-dir`` elsewhere.
+    """
+    for folder in (start, *start.parents):
+        candidate = folder / CASSETTE_DIR
+        if candidate.is_dir():
+            return candidate
+    msg = f"no {CASSETTE_DIR} above {start}; pass --cassette-dir"
+    raise click.UsageError(msg)
 
 
 def cassette_player(
@@ -85,7 +105,8 @@ class IngestOptions:
     since: datetime
     until: datetime | None
     force: bool
-    cassette: Path | None
+    cassette: bool
+    cassette_dir: Path | None
 
     @property
     def first(self) -> date:
@@ -97,32 +118,54 @@ class IngestOptions:
         """Return the last day to ingest, inclusive."""
         return self.first if self.until is None else self.until.date()
 
+    def cassette_root(self) -> Path | None:
+        """Return the cassette folder to replay, or None without --cassette."""
+        if not self.cassette:
+            return None
+        return self.cassette_dir or default_cassette_dir(Path.cwd())
 
-def _sources_epilog(sources: Mapping[str, Source]) -> str:
-    if not sources:
-        return "No sources are registered."
+
+def _sources_epilog(registry: Registry) -> str:
     lines = [
         f"  {name}: {', '.join(dataset.name for dataset in source.datasets)}"
-        for name, source in sorted(sources.items())
+        for name, source in sorted(registry.sources.items())
     ]
+    lines += [
+        f"  {name}: BROKEN ({reason})"
+        for name, reason in sorted(registry.broken.items())
+    ]
+    if not lines:
+        return "No sources are registered."
     return "\b\nRegistered sources and their datasets:\n" + "\n".join(lines)
 
 
+def _chosen(registry: Registry, source: str) -> Source:
+    if source in registry.broken:
+        msg = f"source {source!r} is broken: {registry.broken[source]}"
+        raise click.ClickException(msg)
+    return registry.sources[source]
+
+
 def build_cli(
-    load: SourceLoader = load_sources,
+    load: RegistryLoader = load_registry,
     lake_factory: LakeFactory = lake_from_settings,
     config: RunnerConfig | None = None,
 ) -> click.Group:
-    """Build the ``lume`` command group over the registered sources."""
-    sources = load()
+    """Build the ``lume`` command group over the registered sources.
+
+    Sources that fail to load are listed as broken in ``lume ingest --help``
+    and refused with a clear message, instead of breaking the whole command.
+    """
+    registry = load()
+    names = sorted({*registry.sources, *registry.broken})
     base = config or RunnerConfig()
 
     @click.group()
     def cli() -> None:
         """Lumescope command line."""
 
-    @cli.command(epilog=_sources_epilog(sources))
-    @click.argument("source", type=click.Choice(sorted(sources)))
+    @cli.command(epilog=_sources_epilog(registry))
+    @click.argument("source", type=click.Choice(names))
     @click.argument("dataset", required=False)
     @click.option("--since", type=click.DateTime([DATE_FORMAT]), required=True)
     @click.option(
@@ -133,19 +176,18 @@ def build_cli(
     @click.option("--force", is_flag=True, help="Redo partitions already complete.")
     @click.option(
         "--cassette",
+        is_flag=True,
+        help="Replay HTTP from <dir>/<source>/<dataset>/<partition>.yaml cassettes.",
+    )
+    @click.option(
+        "--cassette-dir",
         type=click.Path(file_okay=False, path_type=Path),
-        is_flag=False,
-        flag_value=CASSETTE_DIR,
-        default=None,
-        help=(
-            "Replay HTTP from <DIR>/<source>/<dataset>/<partition>.yaml "
-            f"cassettes; DIR defaults to {CASSETTE_DIR}."
-        ),
+        help=f"Cassette folder. Defaults to the nearest {CASSETTE_DIR} above here.",
     )
     def ingest(source: str, dataset: str | None, **params: Any) -> None:
         """Write SOURCE partitions to the lake; all datasets unless DATASET."""
         options = IngestOptions(**params)
-        chosen = sources[source]
+        chosen = _chosen(registry, source)
         selected = None if dataset is None else [dataset]
         try:
             ordered_datasets(chosen, selected)
@@ -155,12 +197,10 @@ def build_cli(
             msg = "--until must not be before --since"
             raise click.UsageError(msg)
         run_config = replace(base, on_result=print_result)
-        if options.cassette is not None:
+        root = options.cassette_root()
+        if root is not None:
             run_config = replace(
-                run_config,
-                around_partition=cassette_player(
-                    options.cassette, source_hosts(chosen)
-                ),
+                run_config, around_partition=cassette_player(root, source_hosts(chosen))
             )
         runner = Runner(lake_factory(), run_config)
         results = runner.run(
@@ -174,5 +214,7 @@ def build_cli(
 
 def main() -> None:
     """Entry point of the ``lume`` console script."""
-    configure_logging(Settings.load().log_level)
-    build_cli()()
+    settings = Settings.load()
+    configure_logging(settings.log_level)
+    config = RunnerConfig(timezone=ZoneInfo(settings.timezone))
+    build_cli(config=config)()

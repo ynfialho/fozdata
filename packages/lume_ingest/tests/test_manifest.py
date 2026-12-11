@@ -95,3 +95,20 @@ def test_a_version_stored_under_the_wrong_key_is_rejected(
     )
     with pytest.raises(ValueError, match="does not match"):
         ManifestStore(lake).latest(PARTITION, 1)
+
+
+def test_last_complete_is_carried_until_a_new_run_completes() -> None:
+    done = complete(begin(None, TARGET, "RUNA", START), END, RECORDS, ["a"])
+    assert done.is_ready
+    rerun = begin(done, TARGET, "RUNB", END)
+    failed = fail(rerun, END, "boom")
+    for version in (rerun, failed):
+        assert version.last_complete is not None
+        assert (version.last_complete.run_id, version.last_complete.files) == (
+            "RUNA",
+            ("a",),
+        )
+    swapped = complete(begin(failed, TARGET, "RUNC", END), END, 1, ["c"])
+    assert swapped.last_complete is not None
+    assert swapped.last_complete.run_id == "RUNC"
+    assert not begin(None, TARGET, "RUNA", START).is_ready

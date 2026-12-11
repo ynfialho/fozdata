@@ -3,6 +3,7 @@
 import io
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime
 from typing import Any
@@ -17,7 +18,7 @@ from fake_source import (
     make_source,
 )
 from fake_source.clock import FakeClock
-from fake_source.lake import PrefixedLake
+from fake_source.lake import FaultyLake, PrefixedLake
 from lume_common.types import Partition
 from lume_http import HttpClient, HttpConfig
 from lume_ingest.manifest import Manifest, ManifestStore, Target, begin
@@ -394,3 +395,171 @@ def test_new_run_id_is_a_sortable_ulid(clock: FakeClock) -> None:
 def test_new_run_id_rejects_times_before_the_epoch() -> None:
     with pytest.raises(ValueError, match="ULID"):
         new_run_id(datetime(1969, 12, 31, tzinfo=UTC), 0)
+
+
+def two_rows_datasets() -> FakeSource:
+    return FakeSource("fake", (RowsDataset("rows"), RowsDataset("more")))
+
+
+def list_rows_manifest(operation: str, key: str) -> bool:
+    return operation == "list" and "/rows/" in key
+
+
+def get_rows_manifest(operation: str, key: str) -> bool:
+    return operation == "get" and "/rows/" in key
+
+
+def claim_rows(operation: str, key: str) -> bool:
+    return operation == "put" and "/rows/" in key and key.endswith("01.json")
+
+
+def put_rows(operation: str, key: str) -> bool:
+    return operation == "put" and "/rows/" in key
+
+
+def close_rows(operation: str, key: str) -> bool:
+    return operation == "put" and key.endswith("0000000002.json")
+
+
+@pytest.mark.parametrize(
+    "broken", [list_rows_manifest, get_rows_manifest, claim_rows, put_rows]
+)
+def test_lake_errors_fail_only_their_partition(
+    lake: PrefixedLake,
+    clock: FakeClock,
+    broken: Callable[[str, str], bool],
+) -> None:
+    if broken is get_rows_manifest:
+        runner(lake, clock).run(two_rows_datasets(), ["rows"], DAY, DAY)
+    seen: list[PartitionResult] = []
+    faulty = FaultyLake(lake, broken)
+    results = runner(faulty, clock, on_result=seen.append).run(
+        two_rows_datasets(), None, DAY, DAY, force=True
+    )
+    assert [(r.partition.dataset, r.status) for r in results] == [
+        ("rows", "failed"),
+        ("more", "complete"),
+    ]
+    assert seen == results
+    assert results[0].error is not None
+    assert "LakeDownError" in results[0].error
+
+
+def test_failure_to_mark_failed_is_reported(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    faulty = FaultyLake(lake, close_rows)
+    result = runner(faulty, clock).run(rows_source(fail_after=1), None, DAY, DAY)[0]
+    assert result.status == "failed"
+    assert result.run_id is not None
+    assert result.error is not None
+    assert "SimulatedFailureError" in result.error
+    assert "LakeDownError" in result.error
+    assert latest(lake, Partition("fake", "rows", DAY.isoformat())).status == "running"
+
+
+def test_corrupt_manifest_fails_only_its_partition(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    partition = Partition("fake", "rows", DAY.isoformat())
+    lake.put_bytes(paths.manifest_key(partition, 1, 1), b"{not json")
+    results = runner(lake, clock).run(two_rows_datasets(), None, DAY, DAY)
+    assert [r.status for r in results] == ["failed", "complete"]
+    assert results[0].error is not None
+    assert "ValidationError" in results[0].error
+
+
+def test_failed_rerun_keeps_dependents_on_the_last_complete_run(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    rows = RowsDataset("rows")
+    source = FakeSource("fake", (rows, DerivedDataset("doubled", upstream_name="rows")))
+    first = runner(lake, clock).run(source, ["rows"], DAY, DAY)[0]
+    rows.fail_after = 1
+    failed = runner(lake, clock).run(source, ["rows"], DAY, DAY, force=True)[0]
+    assert failed.status == "failed"
+    upstream = latest(lake, Partition("fake", "rows", DAY.isoformat()))
+    assert upstream.status == "failed"
+    assert upstream.last_complete is not None
+    assert upstream.last_complete.run_id == first.run_id
+    dependent = runner(lake, clock).run(source, ["doubled"], DAY, DAY)[0]
+    assert dependent.status == "complete"
+    doubled = latest(lake, Partition("fake", "doubled", DAY.isoformat()))
+    assert [r["id"] for r in records_of(lake, doubled)] == [0, 2, 4]
+
+
+def test_running_rerun_does_not_hide_the_last_complete_run(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    rows = RowsDataset("rows")
+    first = runner(lake, clock).run(FakeSource("fake", (rows,)), None, DAY, DAY)[0]
+    partition = Partition("fake", "rows", DAY.isoformat())
+    store = ManifestStore(lake)
+    store.append(
+        begin(
+            latest(lake, partition),
+            Target(partition, 1, "ndjson"),
+            "RERUN",
+            clock.now(),
+        )
+    )
+    reader = LakeUpstreamReader(lake, "fake", {"rows": rows})
+    assert len(list(reader.records("rows", DAY.isoformat()))) == ROWS
+    last_complete = latest(lake, partition).last_complete
+    assert last_complete is not None
+    assert last_complete.run_id == first.run_id
+
+
+def test_successful_rerun_swaps_the_complete_run(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    rows = RowsDataset("rows")
+    source = FakeSource("fake", (rows,))
+    runner(lake, clock).run(source, None, DAY, DAY)
+    rows.rows = ROWS + 1
+    second = runner(lake, clock).run(source, None, DAY, DAY, force=True)[0]
+    manifest = latest(lake, Partition("fake", "rows", DAY.isoformat()))
+    assert manifest.last_complete is not None
+    assert manifest.last_complete.run_id == second.run_id
+    reader = LakeUpstreamReader(lake, "fake", {"rows": rows})
+    assert len(list(reader.records("rows", DAY.isoformat()))) == ROWS + 1
+
+
+def test_lookback_rerun_of_upstream_cascades_to_dependents(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    day = date(2026, 12, 9)
+    source = FakeSource(
+        "fake",
+        (
+            RowsDataset("rows", lookback_days=1),
+            DerivedDataset("doubled", upstream_name="rows"),
+        ),
+    )
+    first = runner(lake, clock).run(source, None, day, day)
+    again = runner(lake, clock).run(source, None, day, day)
+    assert [(r.partition.dataset, r.status) for r in again] == [
+        ("rows", "complete"),
+        ("doubled", "complete"),
+    ]
+    assert again[1].run_id != first[1].run_id
+    unrelated = runner(lake, clock).run(source, ["doubled"], day, day)[0]
+    assert unrelated.status == "skipped"
+
+
+def test_lookback_today_uses_the_configured_timezone(lake: PrefixedLake) -> None:
+    late_evening_brt = datetime(2026, 12, 11, 1, 0, tzinfo=UTC)
+    clock = FakeClock(late_evening_brt)
+    source = FakeSource("fake", (RowsDataset("rows", lookback_days=2),))
+    results = runner(lake, clock).run(
+        source, None, date(2026, 12, 1), date(2026, 12, 1)
+    )
+    assert [r.partition.key for r in results] == [
+        "2026-12-01",
+        "2026-12-08",
+        "2026-12-09",
+    ]
+    utc = runner(lake, FakeClock(late_evening_brt), timezone=UTC).run(
+        source, None, date(2026, 12, 1), date(2026, 12, 1)
+    )
+    assert [r.partition.key for r in utc] == ["2026-12-01", "2026-12-09", "2026-12-10"]

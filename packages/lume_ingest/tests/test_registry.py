@@ -7,6 +7,7 @@ from fake_source import DerivedDataset, FakeSource, RowsDataset
 from lume_ingest.registry import (
     ENTRY_POINT_GROUP,
     RegistryError,
+    load_registry,
     load_sources,
     ordered_datasets,
     validate_source,
@@ -95,3 +96,12 @@ def test_unknown_upstream_is_rejected_when_ordering() -> None:
     source = FakeSource("fake", (DerivedDataset("a", upstream_name="b"),))
     with pytest.raises(RegistryError, match="no dataset 'b'"):
         ordered_datasets(source)
+
+
+def test_registry_collects_broken_sources_without_hiding_others() -> None:
+    registry = load_registry([point("fake"), point("ghost", "no_such_module:source")])
+    assert list(registry.sources) == ["fake"]
+    assert list(registry.broken) == ["ghost"]
+    assert registry.broken["ghost"].startswith("ModuleNotFoundError")
+    with pytest.raises(RegistryError, match="'ghost' is broken"):
+        load_sources([point("fake"), point("ghost", "no_such_module:source")])

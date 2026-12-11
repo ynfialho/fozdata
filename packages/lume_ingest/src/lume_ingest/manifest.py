@@ -14,11 +14,16 @@ silently forking the history. Every document carries its ``sequence`` and
 
 A run writes two versions: ``running`` when it claims the partition, then
 ``complete`` or ``failed``. The top-level fields describe that latest attempt;
-``runs`` keeps every earlier attempt, oldest first. Only ``complete`` means the
-files of ``latest_run_id`` are all in the lake. Any other status, including a
-``running`` left by a crashed process, is redone by the next run, and readers
-such as the bronze loader and upstream dependents treat the partition as not
-ready until a later run completes.
+``runs`` keeps every earlier attempt, oldest first. Any status other than
+``complete``, including a ``running`` left by a crashed process, is redone by
+the next run.
+
+Readers never use the latest attempt directly. ``last_complete`` names the
+most recent run whose files are all in the lake and is carried forward
+unchanged by ``running`` and ``failed`` versions, so reprocessing only swaps
+it when the new run completes. A partition with a ``last_complete`` run is
+ready for readers (upstream dependents, the bronze loader) even while a rerun
+is in progress or after a rerun failed.
 
 This module imports only lume_common and lume_lake, so the bronze loader can
 use it without pulling in the HTTP side of ingestion.
@@ -85,6 +90,17 @@ class RunRecord(BaseModel):
     finished_at: datetime | None
 
 
+class CompleteRun(BaseModel):
+    """The last run of a partition whose files are all in the lake."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    run_id: str
+    record_count: int | None
+    files: tuple[str, ...]
+    finished_at: datetime
+
+
 class Manifest(BaseModel):
     """One version of a partition manifest."""
 
@@ -104,6 +120,7 @@ class Manifest(BaseModel):
     files: tuple[str, ...]
     error: str | None
     runs: tuple[RunRecord, ...]
+    last_complete: CompleteRun | None
 
     @property
     def partition(self) -> Partition:
@@ -128,8 +145,13 @@ class Manifest(BaseModel):
 
     @property
     def is_complete(self) -> bool:
-        """Return whether every file of latest_run_id is in the lake."""
+        """Return whether the latest attempt completed."""
         return self.status == COMPLETE
+
+    @property
+    def is_ready(self) -> bool:
+        """Return whether some run of this partition completed, for readers."""
+        return self.last_complete is not None
 
 
 def begin(
@@ -152,6 +174,7 @@ def begin(
         files=(),
         error=None,
         runs=history,
+        last_complete=None if previous is None else previous.last_complete,
     )
 
 
@@ -169,6 +192,12 @@ def complete(
             "finished_at": finished_at,
             "record_count": record_count,
             "files": tuple(files),
+            "last_complete": CompleteRun(
+                run_id=claim.latest_run_id,
+                record_count=record_count,
+                files=tuple(files),
+                finished_at=finished_at,
+            ),
         }
     )
 

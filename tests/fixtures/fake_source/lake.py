@@ -2,7 +2,7 @@
 
 import os
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from urllib.parse import urlparse
 
 import pytest
@@ -53,3 +53,32 @@ class PrefixedLake:
     def list(self, prefix: str) -> Sequence[str]:
         found = self.inner.list(self.prefix + prefix)
         return [key.removeprefix(self.prefix) for key in found]
+
+
+class LakeDownError(Exception):
+    """Raised by FaultyLake to simulate a lake outage."""
+
+
+class FaultyLake(PrefixedLake):
+    """A prefixed lake that raises on the operations ``broken`` selects."""
+
+    def __init__(self, lake: PrefixedLake, broken: Callable[[str, str], bool]) -> None:
+        super().__init__(lake.inner, lake.prefix)
+        self.broken = broken
+
+    def check(self, operation: str, key: str) -> None:
+        if self.broken(operation, key):
+            msg = f"{operation} {key}"
+            raise LakeDownError(msg)
+
+    def put_bytes(self, key: str, data: bytes) -> None:
+        self.check("put", key)
+        super().put_bytes(key, data)
+
+    def get_bytes(self, key: str) -> bytes:
+        self.check("get", key)
+        return super().get_bytes(key)
+
+    def list(self, prefix: str) -> Sequence[str]:
+        self.check("list", prefix)
+        return super().list(prefix)

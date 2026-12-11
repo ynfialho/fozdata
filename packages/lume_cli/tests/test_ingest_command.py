@@ -9,14 +9,14 @@ import pytest
 from click.testing import CliRunner, Result
 from fake_source import FakeSource, HttpDataset, RowsDataset
 from fake_source.clock import FakeClock
-from fake_source.lake import PrefixedLake
+from fake_source.lake import FaultyLake, PrefixedLake
 from lume_cli import main
 from lume_cli.main import build_cli
 from lume_common.types import Partition
 from lume_http import HttpConfig
 from lume_ingest.contract import Source
 from lume_ingest.manifest import ManifestStore
-from lume_ingest.registry import ENTRY_POINT_GROUP, load_sources
+from lume_ingest.registry import ENTRY_POINT_GROUP, Registry, load_registry
 from lume_ingest.runner import RunnerConfig, iter_ndjson_gzip
 
 DAY = "2026-11-03"
@@ -52,9 +52,13 @@ version: 1
 """
 
 
-def fake_entry_points() -> dict[str, Source]:
+def fake_entry_points() -> Registry:
     point = EntryPoint(name="fake", value="fake_source:source", group=ENTRY_POINT_GROUP)
-    return load_sources([point])
+    return load_registry([point])
+
+
+def registry_of(sources: dict[str, Source]) -> Registry:
+    return Registry(sources=sources)
 
 
 def invoke(
@@ -67,7 +71,9 @@ def invoke(
         now=clock.now, monotonic=clock.monotonic, random_bits=clock.random_bits
     )
     cli = build_cli(
-        load=(lambda: sources) if sources is not None else fake_entry_points,
+        load=(lambda: registry_of(sources))
+        if sources is not None
+        else fake_entry_points,
         lake_factory=lambda: lake,
         config=config,
     )
@@ -82,7 +88,9 @@ def help_text(sources: dict[str, Source] | None = None) -> Result:
     def no_lake() -> PrefixedLake:
         raise AssertionError
 
-    loader = (lambda: sources) if sources is not None else fake_entry_points
+    loader = (
+        (lambda: registry_of(sources)) if sources is not None else fake_entry_points
+    )
     cli = build_cli(load=loader, lake_factory=no_lake)
     return CliRunner().invoke(cli, ["ingest", "--help"])
 
@@ -157,7 +165,15 @@ def test_cassette_replays_recorded_http(
     folder.mkdir(parents=True)
     (folder / f"{DAY}.yaml").write_text(CASSETTE.format(day=DAY))
     sources: dict[str, Source] = {"fake": FakeSource("fake", (HttpDataset("items"),))}
-    args = ["ingest", "fake", "--since", DAY, "--cassette", str(tmp_path)]
+    args = [
+        "ingest",
+        "fake",
+        "--since",
+        DAY,
+        "--cassette",
+        "--cassette-dir",
+        str(tmp_path),
+    ]
     result = invoke(lake, clock, args, sources=sources)
     assert result.exit_code == 0, result.output
     assert lines(result)[0]["records"] == len([1, 2])
@@ -173,7 +189,15 @@ def test_missing_cassette_fails_the_partition(
     lake: PrefixedLake, clock: FakeClock, tmp_path: Path
 ) -> None:
     sources: dict[str, Source] = {"fake": FakeSource("fake", (RowsDataset("rows"),))}
-    args = ["ingest", "fake", "--since", DAY, "--cassette", str(tmp_path)]
+    args = [
+        "ingest",
+        "fake",
+        "--since",
+        DAY,
+        "--cassette",
+        "--cassette-dir",
+        str(tmp_path),
+    ]
     result = invoke(lake, clock, args, sources=sources)
     assert result.exit_code == EXIT_UNHEALTHY
     assert "no cassette" in lines(result)[0]["error"]
@@ -201,6 +225,57 @@ def test_main_runs_the_console_script(
     assert "fake: doubled, rows, files" in capsys.readouterr().out
 
 
+BROKEN_POINTS = [
+    EntryPoint(name="fake", value="fake_source:source", group=ENTRY_POINT_GROUP),
+    EntryPoint(name="ghost", value="no_such_module:source", group=ENTRY_POINT_GROUP),
+]
+
+
+def test_help_names_a_broken_source_and_still_lists_the_others() -> None:
+    cli = build_cli(load=lambda: load_registry(BROKEN_POINTS))
+    result = CliRunner().invoke(cli, ["ingest", "--help"])
+    assert result.exit_code == 0, result.output
+    assert "fake: doubled, rows, files" in result.output
+    assert "ghost: BROKEN (ModuleNotFoundError" in result.output
+
+
+def test_ingesting_a_broken_source_fails_cleanly() -> None:
+    cli = build_cli(load=lambda: load_registry(BROKEN_POINTS))
+    result = CliRunner().invoke(cli, ["ingest", "ghost", "--since", DAY])
+    assert result.exit_code == EXIT_UNHEALTHY
+    assert "source 'ghost' is broken: ModuleNotFoundError" in result.output
+    assert result.exception is None or isinstance(result.exception, SystemExit)
+    assert "Traceback" not in result.output
+
+
+def test_cassette_does_not_swallow_the_dataset(
+    lake: PrefixedLake, clock: FakeClock, tmp_path: Path
+) -> None:
+    folder = tmp_path / "fake" / "items"
+    folder.mkdir(parents=True)
+    (folder / f"{DAY}.yaml").write_text(CASSETTE.format(day=DAY))
+    sources: dict[str, Source] = {
+        "fake": FakeSource("fake", (HttpDataset("items"), RowsDataset("rows")))
+    }
+    args = ["ingest", "fake", "--cassette", "items", "--since", DAY]
+    result = invoke(lake, clock, [*args, "--cassette-dir", str(tmp_path)], sources)
+    assert result.exit_code == 0, result.output
+    assert [line["dataset"] for line in lines(result)] == ["items"]
+
+
+def test_cassette_without_a_cassettes_folder_asks_for_one(
+    lake: PrefixedLake,
+    clock: FakeClock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    args = ["ingest", "fake", "rows", "--since", DAY, "--cassette"]
+    result = invoke(lake, clock, args)
+    assert result.exit_code == EXIT_USAGE
+    assert "--cassette-dir" in result.output
+
+
 def test_lake_from_settings_uses_lake_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -218,7 +293,9 @@ def test_bare_cassette_flag_uses_the_default_folder(
     folder = tmp_path / "tests" / "cassettes" / "fake" / "items"
     folder.mkdir(parents=True)
     (folder / f"{DAY}.yaml").write_text(CASSETTE.format(day=DAY))
-    monkeypatch.chdir(tmp_path)
+    nested = tmp_path / "packages" / "deep"
+    nested.mkdir(parents=True)
+    monkeypatch.chdir(nested)
     sources: dict[str, Source] = {"fake": FakeSource("fake", (HttpDataset("items"),))}
     args = ["ingest", "fake", "--since", DAY, "--until", DAY, "--cassette"]
     result = invoke(lake, clock, args, sources=sources)
@@ -235,7 +312,15 @@ def test_request_missing_from_the_cassette_fails(
     folder.mkdir(parents=True)
     (folder / f"{DAY}.yaml").write_text(CASSETTE.format(day=NEXT_DAY))
     sources: dict[str, Source] = {"fake": FakeSource("fake", (HttpDataset("items"),))}
-    args = ["ingest", "fake", "--since", DAY, "--cassette", str(tmp_path)]
+    args = [
+        "ingest",
+        "fake",
+        "--since",
+        DAY,
+        "--cassette",
+        "--cassette-dir",
+        str(tmp_path),
+    ]
     result = invoke(lake, clock, args, sources=sources)
     assert result.exit_code == EXIT_UNHEALTHY
     assert lines(result)[0]["status"] == "failed"
@@ -245,3 +330,24 @@ def test_source_hosts_include_dataset_overrides() -> None:
     own = HttpConfig(base_url="https://own.invalid/api", requests_per_second=1.0)
     source = FakeSource("fake", (RowsDataset("a"), RowsDataset("b", http_config=own)))
     assert main.source_hosts(source) == {"fake.invalid", "own.invalid"}
+
+
+def test_lake_errors_print_json_and_exit_non_zero(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    def rows_down(operation: str, key: str) -> bool:
+        return "/rows/" in key
+
+    faulty = FaultyLake(lake, rows_down)
+    config = RunnerConfig(
+        now=clock.now, monotonic=clock.monotonic, random_bits=clock.random_bits
+    )
+    cli = build_cli(load=fake_entry_points, lake_factory=lambda: faulty, config=config)
+    result = CliRunner().invoke(cli, ["ingest", "fake", "--since", DAY])
+    assert result.exit_code == EXIT_UNHEALTHY
+    statuses = [(line["dataset"], line["status"]) for line in lines(result)]
+    assert statuses == [
+        ("rows", "failed"),
+        ("doubled", "failed"),
+        ("files", "complete"),
+    ]
