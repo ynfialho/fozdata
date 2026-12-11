@@ -4,10 +4,11 @@ version = "0.0.0"
 description = "Lumescope public-data platform (workspace root)"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["dbt-core>=1.10", "dbt-postgres>=1.9", "lume-bronze", "lume-cli", "lume-common", "lume-datasets", "lume-http", "lume-ingest", "lume-lake", "lume-source-cgu-sanctions", "lume-source-pncp", "lume-source-receita-cnpj"]
+dependencies = ["dbt-core>=1.10", "dbt-postgres>=1.9", "lume-api", "lume-bronze", "lume-cli", "lume-common", "lume-datasets", "lume-http", "lume-ingest", "lume-lake", "lume-source-cgu-sanctions", "lume-source-pncp", "lume-source-receita-cnpj"]
 
 [dependency-groups]
 dev = [
+    "asyncpg-stubs>=0.30",
     "boto3-stubs-lite[s3]>=1.35",
     "import-linter>=2.17",
     "mutmut>=3.2",
@@ -27,6 +28,7 @@ dev = [
 package = false
 
 [tool.uv.sources]
+lume-api = { workspace = true }
 lume-bronze = { workspace = true }
 lume-cli = { workspace = true }
 lume-common = { workspace = true }
