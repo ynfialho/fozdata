@@ -165,6 +165,34 @@ class HttpDataset:
 
 
 @dataclass(frozen=True)
+class ListDataset:
+    """NDJSON dataset yielding the same given records for every partition."""
+
+    name: str
+    records: Sequence[dict[str, Any]]
+    source: str = "fake"
+    schema_version: int = 1
+    raw_format: RawFormat = "ndjson"
+    depends_on: Sequence[str] = ()
+    lookback_days: int = 0
+    http_config: HttpConfig | None = None
+
+    def partitions(self, since: date, until: date) -> Iterable[Partition]:
+        return daily(self.source, self.name, since, until)
+
+    def fetch(
+        self, partition: Partition, http: HttpClient, upstream: UpstreamReader
+    ) -> Iterator[dict[str, Any]]:
+        yield from self.records
+
+    def download(self, partition: Partition, http: HttpClient) -> Iterator[bytes]:
+        raise NotImplementedError
+
+    def parse(self, raw: IO[bytes]) -> Iterator[dict[str, Any]]:
+        raise NotImplementedError
+
+
+@dataclass(frozen=True)
 class FakeSource:
     name: str
     datasets: Sequence[Dataset]

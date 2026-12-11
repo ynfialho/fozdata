@@ -23,6 +23,7 @@
 
 [importlinter]
 root_packages =
+    lume_bronze
     lume_cli
     lume_common
     lume_http
@@ -124,7 +125,7 @@ modules =
     lume_source_receita_cnpj
     lume_source_cgu_sanctions
 
-[pending:contract:bronze-boundary]
+[importlinter:contract:bronze-boundary]
 name = lume_bronze imports only common, lake and the ingest manifest
 type = forbidden
 source_modules =
