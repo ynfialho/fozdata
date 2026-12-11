@@ -1,0 +1,12 @@
+lumescope:
+  target: default
+  outputs:
+    default:
+      type: postgres
+      host: "{{ env_var('LUME_DBT_HOST', 'localhost') }}"
+      port: "{{ env_var('LUME_DBT_PORT', '5432') | as_number }}"
+      user: "{{ env_var('LUME_DBT_USER', 'lumescope') }}"
+      password: "{{ env_var('LUME_DBT_PASSWORD', '') }}"
+      dbname: "{{ env_var('LUME_DBT_DBNAME', 'lumescope') }}"
+      schema: public
+      threads: 4

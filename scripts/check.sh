@@ -39,6 +39,9 @@ uv run lint-imports --no-cache --no-logo
 echo "==> semgrep"
 scripts/semgrep.sh --config .semgrep --error --quiet
 
+echo "==> sqlfluff"
+uv run sqlfluff lint transform/
+
 echo "==> no comments"
 uv run python scripts/check_no_comments.py
 

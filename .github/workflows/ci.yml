@@ -32,5 +32,26 @@ jobs:
           grep " ${tarball}\$" "gitleaks_${version}_checksums.txt" | sha256sum -c -
           sudo tar -xzf "${tarball}" -C /usr/local/bin gitleaks
           gitleaks version
+      - name: Build silver and gold from the cassettes
+        env:
+          LUME_LAKE_ENDPOINT_URL: http://localhost:9000
+          LUME_LAKE_ACCESS_KEY: lumescope-dev
+          LUME_LAKE_SECRET_KEY: lumescope-dev-secret
+        run: |
+          set -euo pipefail
+          pipeline() {
+            uv run lume ingest "$1" "$2" --since "$3" --cassette
+            uv run lume load "$1" "$2" --since "$3"
+          }
+          for dataset in procurements procurement_items awards contracts; do
+            pipeline pncp "$dataset" 2026-12-06
+          done
+          for dataset in companies establishments; do
+            pipeline receita_cnpj "$dataset" 2026-11-01
+          done
+          for dataset in ceis cnep; do
+            pipeline cgu_sanctions "$dataset" 2026-12-10
+          done
+          uv run lume transform
       - name: Run all checks
         run: scripts/check.sh

@@ -1,0 +1,204 @@
+- name: company
+  table: gold.company
+  primary_key: [cnpj]
+  entity_keys:
+    - {type: cnpj, column: cnpj}
+  filters: [uf, main_cnae, registration_status_code]
+  fields:
+    - cnpj
+    - cnpj_root
+    - legal_name
+    - trade_name
+    - is_headquarters
+    - legal_nature_code
+    - size_code
+    - share_capital
+    - registration_status_code
+    - registration_status_date
+    - activity_started_at
+    - main_cnae
+    - uf
+    - receita_municipality_code
+    - source_name
+    - source_record_id
+    - run_id
+  min_plan: free
+  sources: [receita_cnpj, pncp, cgu_sanctions]
+  license: "UNVERIFIED. The Receita Federal site footer states CC BY-ND 3.0 for all site content; no dataset-specific licence for the CNPJ open data was confirmed. PNCP and CGU terms also apply to rows they supply."
+  attribution: "Fontes: Receita Federal do Brasil (dados abertos do CNPJ); Portal Nacional de Contratações Públicas (PNCP); Portal da Transparência (CGU)."
+  redistributable: false
+
+- name: procurements
+  table: gold.procurements
+  primary_key: [procurement_id]
+  entity_keys:
+    - {type: cnpj, column: buyer_cnpj}
+  filters: [buyer_cnpj, uf, modality_id, published_at]
+  fields:
+    - procurement_id
+    - buyer_cnpj
+    - buyer_name
+    - buyer_unit_code
+    - buyer_unit_name
+    - uf
+    - municipality_ibge
+    - procurement_year
+    - procurement_sequence
+    - procurement_number
+    - process_number
+    - modality_id
+    - modality_name
+    - status_id
+    - status_name
+    - dispute_mode_name
+    - legal_basis
+    - object_description
+    - is_price_registration
+    - estimated_value
+    - awarded_value
+    - published_at
+    - proposals_open_at
+    - proposals_close_at
+    - source_updated_at
+    - source_name
+    - source_record_id
+    - run_id
+  min_plan: free
+  sources: [pncp]
+  license: "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence."
+  attribution: "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br."
+  redistributable: false
+
+- name: procurement_items
+  table: gold.procurement_items
+  primary_key: [procurement_id, item_no]
+  entity_keys:
+    - {type: cnpj, column: buyer_cnpj}
+  filters: [procurement_id, buyer_cnpj, uf]
+  fields:
+    - procurement_id
+    - item_no
+    - buyer_cnpj
+    - uf
+    - description
+    - item_kind
+    - unit
+    - quantity
+    - estimated_unit_price
+    - estimated_total_value
+    - award_criterion
+    - status_name
+    - benefit_name
+    - ncm_nbs_code
+    - catalog_item_code
+    - has_result
+    - source_updated_at
+    - source_name
+    - source_record_id
+    - run_id
+  min_plan: free
+  sources: [pncp]
+  license: "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence."
+  attribution: "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br."
+  redistributable: false
+
+- name: awards
+  table: gold.awards
+  primary_key: [procurement_id, item_no, supplier_cnpj]
+  entity_keys:
+    - {type: cnpj, column: supplier_cnpj}
+    - {type: cnpj, column: buyer_cnpj}
+  filters: [supplier_cnpj, buyer_cnpj, uf, awarded_at]
+  fields:
+    - procurement_id
+    - item_no
+    - supplier_cnpj
+    - buyer_cnpj
+    - result_no
+    - supplier_name
+    - supplier_size
+    - description
+    - quantity
+    - unit_price
+    - total_value
+    - discount_percent
+    - awarded_at
+    - uf
+    - status_name
+    - cancelled_at
+    - source_updated_at
+    - source_name
+    - source_record_id
+    - run_id
+  min_plan: free
+  sources: [pncp]
+  license: "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence."
+  attribution: "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br."
+  redistributable: false
+
+- name: contracts
+  table: gold.contracts
+  primary_key: [contract_id]
+  entity_keys:
+    - {type: cnpj, column: buyer_cnpj}
+    - {type: cnpj, column: supplier_cnpj}
+  filters: [buyer_cnpj, supplier_cnpj, uf, signed_at]
+  fields:
+    - contract_id
+    - procurement_id
+    - buyer_cnpj
+    - buyer_name
+    - supplier_cnpj
+    - supplier_name
+    - uf
+    - municipality_ibge
+    - contract_type
+    - category_name
+    - contract_number
+    - process_number
+    - object_description
+    - initial_value
+    - global_value
+    - amendment_count
+    - signed_at
+    - starts_at
+    - ends_at
+    - published_at
+    - source_updated_at
+    - source_name
+    - source_record_id
+    - run_id
+  min_plan: free
+  sources: [pncp]
+  license: "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence."
+  attribution: "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br."
+  redistributable: false
+
+- name: sanctions
+  table: gold.sanctions
+  primary_key: [sanction_id]
+  entity_keys:
+    - {type: cnpj, column: supplier_cnpj}
+  filters: [supplier_cnpj, sanction_list, starts_at]
+  fields:
+    - sanction_id
+    - supplier_cnpj
+    - supplier_name
+    - sanction_list
+    - sanction_type
+    - sanction_description
+    - sanctioning_body
+    - sanctioning_uf
+    - process_number
+    - starts_at
+    - ends_at
+    - published_at
+    - fine_value
+    - source_name
+    - source_record_id
+    - run_id
+  min_plan: free
+  sources: [cgu_sanctions]
+  license: "UNVERIFIED. Portal da Transparência (CGU) terms of use were not reachable to confirm a licence."
+  attribution: "Fonte: Portal da Transparência do Governo Federal (CGU), CEIS e CNEP."
+  redistributable: false

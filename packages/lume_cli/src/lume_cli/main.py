@@ -28,6 +28,7 @@ from lume_ingest.runner import PartitionResult, Runner, RunnerConfig
 from lume_lake import LakeClient
 from psycopg import Connection, OperationalError
 
+from lume_cli.transform import transform_command
 from lume_cli.verify.command import verify_command
 from lume_cli.verify.context import Context
 
@@ -229,6 +230,7 @@ def build_cli(
     cli.add_command(_load_command(registry, names, lake_factory, connection_factory))
     context = Context(cli, registry, lake_factory, connection_factory)
     cli.add_command(verify_command(context))
+    cli.add_command(transform_command())
 
     return cli
 

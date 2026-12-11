@@ -30,6 +30,7 @@ root_packages =
     lume_bronze
     lume_cli
     lume_common
+    lume_datasets
     lume_http
     lume_ingest
     lume_lake
@@ -151,7 +152,7 @@ ignore_imports =
     lume_bronze.** -> lume_ingest.manifest
 unmatched_ignore_imports_alerting = none
 
-[pending:contract:datasets-boundary]
+[importlinter:contract:datasets-boundary]
 name = lume_datasets imports only lume_common
 type = forbidden
 source_modules =

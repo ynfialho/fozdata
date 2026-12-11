@@ -1,0 +1,69 @@
+version: 2
+
+models:
+  - name: pncp__procurements
+    description: Latest version of each PNCP procurement, typed.
+    columns:
+      - name: procurement_id
+        data_tests: [unique, not_null]
+      - name: buyer_cnpj
+        data_tests: [not_null]
+  - name: pncp__procurement_items
+    description: Latest version of each PNCP procurement item, typed.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [procurement_id, item_no]
+    columns:
+      - name: procurement_id
+        data_tests: [not_null]
+      - name: item_no
+        data_tests: [not_null]
+  - name: pncp__awards
+    description: >-
+      Latest version of each PNCP item result. Natural-person suppliers keep a
+      null supplier_cnpj and supplier_name.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [procurement_id, item_no, result_no]
+    columns:
+      - name: procurement_id
+        data_tests: [not_null]
+      - name: item_no
+        data_tests: [not_null]
+      - name: result_no
+        data_tests: [not_null]
+  - name: pncp__contracts
+    description: Latest version of each PNCP contract, typed.
+    columns:
+      - name: contract_id
+        data_tests: [unique, not_null]
+      - name: buyer_cnpj
+        data_tests: [not_null]
+  - name: receita_cnpj__companies
+    description: Latest version of each Receita company (CNPJ root), typed.
+    columns:
+      - name: cnpj_root
+        data_tests: [unique, not_null]
+  - name: receita_cnpj__establishments
+    description: >-
+      Latest version of each Receita establishment. Street address, phones and
+      e-mail are dropped here and never reach gold.
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [cnpj]
+    columns:
+      - name: cnpj
+        data_tests: [not_null]
+  - name: cgu_sanctions__ceis
+    description: Latest version of each CEIS sanction of a company.
+    columns:
+      - name: sanction_id
+        data_tests: [unique, not_null]
+  - name: cgu_sanctions__cnep
+    description: Latest version of each CNEP sanction of a company.
+    columns:
+      - name: sanction_id
+        data_tests: [unique, not_null]
