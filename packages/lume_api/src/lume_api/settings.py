@@ -8,6 +8,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from lume_api.core.auth import MAX_CACHE_SECONDS
 from lume_api.core.errors import DEFAULT_PROBLEM_BASE
+from lume_api.core.exports import (
+    DEFAULT_ROOT,
+    LEASE_SECONDS,
+    MAX_ATTEMPTS,
+    SIGNED_URL_SECONDS,
+)
 
 
 class ApiSettings(BaseSettings):
@@ -28,6 +34,10 @@ class ApiSettings(BaseSettings):
     max_streams: int = Field(default=4, ge=1)
     acquire_timeout_seconds: float = Field(default=5, gt=0)
     stream_retry_after_seconds: int = Field(default=1, ge=1)
+    exports_root: str = Field(default=DEFAULT_ROOT, pattern=r"^([A-Za-z0-9_.-]+/)*$")
+    signed_url_seconds: int = Field(default=SIGNED_URL_SECONDS, ge=60, le=604800)
+    export_lease_seconds: float = Field(default=LEASE_SECONDS, gt=0)
+    export_max_attempts: int = Field(default=MAX_ATTEMPTS, ge=1)
 
     @model_validator(mode="after")
     def _streams_leave_room_in_the_pool(self) -> Self:

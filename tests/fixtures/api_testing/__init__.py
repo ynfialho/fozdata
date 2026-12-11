@@ -116,6 +116,13 @@ async def call(
     return await _invoke(app, Target(path, key, method, headers), None)
 
 
+async def post_json(app: ASGIApp, path: str, key: str, document: object) -> Reply:
+    """POST ``document`` as JSON to an ASGI app, with ``key`` as a bearer token."""
+    headers = [("content-type", "application/json")]
+    body = json.dumps(document).encode()
+    return await _invoke(app, Target(path, key, "POST", headers, body), None)
+
+
 async def streamed(
     app: ASGIApp,
     path: str,
@@ -136,6 +143,7 @@ class Target:
     key: str | None
     method: str
     headers: Sequence[tuple[str, str]]
+    body: bytes = b""
 
 
 async def _invoke(
@@ -171,7 +179,7 @@ async def _invoke(
         nonlocal delivered
         if not delivered:
             delivered = True
-            return {"type": "http.request", "body": b"", "more_body": False}
+            return {"type": "http.request", "body": target.body, "more_body": False}
         await finished.wait()
         return {"type": "http.disconnect"}
 

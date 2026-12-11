@@ -12,6 +12,7 @@ dependencies = [
     "lume-ingest",
     "lume-lake",
     "playwright>=1.50",
+    "pyarrow>=18",
     "pydantic>=2.9",
     "pyyaml>=6.0",
     "vcrpy>=7.0",
