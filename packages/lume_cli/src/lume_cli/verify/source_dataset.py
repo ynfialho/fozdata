@@ -1,33 +1,18 @@
 """The ``source_dataset`` executor: ingest, then audit the lake records.
 
 After ``run`` succeeds, the records of the last complete run of every
-partition between ``--since`` and ``--until`` are read from the lake and
-audited together. A partition with no complete run fails the item.
+partition the ingest asked for (the range of ``--since`` and ``--until``, on
+the same clock as the ingest) are read from the lake and audited together. A
+partition with no complete run fails the item.
 """
 
-import io
-from collections.abc import Iterator
-from datetime import datetime
-from typing import Any
+from lume_ingest.manifest import ManifestStore, read_files
+from lume_ingest.runner import Runner
 
-from lume_ingest.contract import Dataset
-from lume_ingest.manifest import Lake, ManifestStore
-from lume_ingest.runner import iter_ndjson_gzip
-
+from lume_cli.ingest_options import IngestOptions
 from lume_cli.verify.audit import RecordAudit
 from lume_cli.verify.context import PASSED, Context, Outcome, failed
 from lume_cli.verify.schema import INGEST, SourceDatasetItem
-
-
-def _records(
-    lake: Lake, dataset: Dataset, files: tuple[str, ...], raw_format: str
-) -> Iterator[dict[str, Any]]:
-    for key in files:
-        data = lake.get_bytes(key)
-        if raw_format == "file":
-            yield from dataset.parse(io.BytesIO(data))
-        else:
-            yield from iter_ndjson_gzip(data)
 
 
 def check(item: SourceDatasetItem, context: Context) -> Outcome:
@@ -40,22 +25,25 @@ def check(item: SourceDatasetItem, context: Context) -> Outcome:
     params = command.make_context(INGEST, list(argv[1:])).params
     source = context.registry.sources[params["source"]]
     dataset = next(d for d in source.datasets if d.name == params["dataset"])
-    since: datetime = params["since"]
-    until: datetime | None = params["until"]
-    first = since.date()
-    last = first if until is None else until.date()
+    options = IngestOptions(
+        **{k: v for k, v in params.items() if k not in ("source", "dataset")}
+    )
+    first, last = options.first, options.last
     scope = f"{source.name}.{dataset.name} {first}..{last}"
     lake = context.lake_factory()
+    clock = Runner(lake, options.runner_config(context.runner_config))
+    today = clock.today(source, dataset, first, last)
     store = ManifestStore(lake)
     audit = RecordAudit(item.expect)
     incomplete: list[str] = []
-    for partition in sorted(dataset.partitions(first, last), key=lambda p: p.key):
+    partitions = dataset.partitions(first, last, today)
+    for partition in sorted(partitions, key=lambda p: p.key):
         manifest = store.latest(partition, dataset.schema_version)
         if manifest is None or manifest.last_complete is None:
             incomplete.append(partition.key)
             continue
         files = manifest.last_complete.files
-        audit.add_all(_records(lake, dataset, files, manifest.raw_format))
+        audit.add_all(read_files(lake, files, manifest.raw_format, dataset.parse))
     reasons = [f"partition {key} has no complete run ({scope})" for key in incomplete]
     reasons += audit.reasons(scope)
     if reasons:

@@ -1,8 +1,17 @@
-"""S3-compatible lake client. It writes only new keys and never deletes."""
+"""S3-compatible lake client. It writes only new keys and never deletes.
 
+Large objects go up with ``put_stream``, a multipart upload of fixed-size
+parts, and come back with ``open_stream``, a buffered reader over the
+response body, so neither side holds a whole object in memory.
+"""
+
+import io
+import shutil
+import tempfile
 import time
-from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Generator, Iterable, Sequence
+from contextlib import contextmanager
+from typing import IO, TYPE_CHECKING, Any
 
 import boto3
 from botocore.config import Config
@@ -11,12 +20,18 @@ from lume_common.settings import Settings
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
+    from mypy_boto3_s3.type_defs import CompletedPartTypeDef
 
 PRECONDITION_FAILED = frozenset({"412", "PreconditionFailed"})
 CONFLICT = frozenset({"409", "ConditionalRequestConflict"})
 CONFLICT_ATTEMPTS = 4
 CONFLICT_BACKOFF_S = 0.05
 NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NotFound"})
+MIB = 1 << 20
+PART_SIZE = 8 * MIB
+MIN_PART_SIZE = 5 * MIB
+READ_BUFFER = MIB
+SPOOL_MEMORY = 32 * MIB
 
 
 class KeyExistsError(Exception):
@@ -31,15 +46,57 @@ def _code(error: ClientError) -> str:
     return str(error.response.get("Error", {}).get("Code", ""))
 
 
+class _BodyReader(io.RawIOBase):
+    def __init__(self, body: Any) -> None:
+        self._body = body
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        view = memoryview(buffer).cast("B")
+        data: bytes = self._body.read(len(view))
+        view[: len(data)] = data
+        return len(data)
+
+    def close(self) -> None:
+        if not self.closed:
+            self._body.close()
+        super().close()
+
+
+@contextmanager
+def spool(stream: IO[bytes], memory: int = SPOOL_MEMORY) -> Generator[IO[bytes]]:
+    """Copy a stream into a seekable temporary file, rewound to the start.
+
+    Up to ``memory`` bytes stay in memory; the rest goes to disk, so a
+    reader that must seek (such as zipfile) never holds a whole object. The
+    copy is discarded when the context exits.
+    """
+    with tempfile.SpooledTemporaryFile(max_size=memory) as copy:
+        shutil.copyfileobj(stream, copy, READ_BUFFER)
+        copy.seek(0)
+        yield copy
+
+
 class LakeClient:
     """Put-if-absent, get, list and sign on one bucket. There is no delete."""
 
-    __slots__ = ("__bucket", "__s3")
+    __slots__ = ("__bucket", "__part_size", "__s3")
 
-    def __init__(self, bucket: str, s3_client: "S3Client") -> None:
-        """Wrap an S3 client; prefer from_settings, which builds a safe one."""
+    def __init__(
+        self, bucket: str, s3_client: "S3Client", part_size: int = PART_SIZE
+    ) -> None:
+        """Wrap an S3 client; prefer from_settings, which builds a safe one.
+
+        ``part_size`` is the size of every multipart part but the last.
+        """
+        if part_size < MIN_PART_SIZE:
+            msg = f"part_size must be at least {MIN_PART_SIZE} bytes"
+            raise ValueError(msg)
         self.__bucket = bucket
         self.__s3 = s3_client
+        self.__part_size = part_size
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "LakeClient":
@@ -94,6 +151,88 @@ class LakeClient:
         if stored != data:
             msg = f"lake key already exists: {key}"
             raise KeyExistsError(msg) from cause
+
+    def put_stream(self, key: str, chunks: Iterable[bytes]) -> None:
+        """Write the concatenated chunks at a new key, or raise KeyExistsError.
+
+        The chunks are uploaded in parts of ``part_size`` bytes, one at a
+        time, so memory holds one part whatever the object size. A stream
+        shorter than one part is written with put_bytes. The key appears
+        only when the upload completes; any error aborts the upload and
+        leaves nothing at the key.
+        """
+        part = bytearray()
+        source = iter(chunks)
+        for chunk in source:
+            part += chunk
+            if len(part) >= self.__part_size:
+                self.__multipart(key, part, source)
+                return
+        self.put_bytes(key, bytes(part))
+
+    def __multipart(self, key: str, first: bytearray, rest: Iterable[bytes]) -> None:
+        upload = self.__s3.create_multipart_upload(Bucket=self.__bucket, Key=key)
+        upload_id = upload["UploadId"]
+        try:
+            parts = self.__upload_parts(key, upload_id, first, rest)
+            self.__s3.complete_multipart_upload(
+                Bucket=self.__bucket,
+                Key=key,
+                UploadId=upload_id,
+                MultipartUpload={"Parts": parts},
+                IfNoneMatch="*",
+            )
+        except BaseException as error:
+            self.__s3.abort_multipart_upload(
+                Bucket=self.__bucket, Key=key, UploadId=upload_id
+            )
+            if isinstance(error, ClientError) and _code(error) in PRECONDITION_FAILED:
+                msg = f"lake key already exists: {key}"
+                raise KeyExistsError(msg) from error
+            raise
+
+    def __upload_parts(
+        self, key: str, upload_id: str, first: bytearray, rest: Iterable[bytes]
+    ) -> list["CompletedPartTypeDef"]:
+        parts: list[CompletedPartTypeDef] = []
+        pending = first
+        for chunk in rest:
+            pending += chunk
+            while len(pending) >= self.__part_size:
+                body = bytes(pending[: self.__part_size])
+                del pending[: self.__part_size]
+                parts.append(self.__upload_part(key, upload_id, len(parts) + 1, body))
+        if pending:
+            parts.append(
+                self.__upload_part(key, upload_id, len(parts) + 1, bytes(pending))
+            )
+        return parts
+
+    def __upload_part(
+        self, key: str, upload_id: str, number: int, body: bytes
+    ) -> "CompletedPartTypeDef":
+        response = self.__s3.upload_part(
+            Bucket=self.__bucket,
+            Key=key,
+            UploadId=upload_id,
+            PartNumber=number,
+            Body=body,
+        )
+        return {"ETag": response["ETag"], "PartNumber": number}
+
+    def open_stream(self, key: str) -> IO[bytes]:
+        """Return a buffered reader over the content at key; close it after use.
+
+        Raises KeyNotFoundError when the key does not exist.
+        """
+        try:
+            response = self.__s3.get_object(Bucket=self.__bucket, Key=key)
+        except ClientError as error:
+            if _code(error) in NOT_FOUND_CODES:
+                msg = f"lake key not found: {key}"
+                raise KeyNotFoundError(msg) from error
+            raise
+        return io.BufferedReader(_BodyReader(response["Body"]), READ_BUFFER)
 
     def get_bytes(self, key: str) -> bytes:
         """Return the content at key, or raise KeyNotFoundError."""

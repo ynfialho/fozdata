@@ -2,7 +2,8 @@
 
 import os
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from typing import IO
 from urllib.parse import urlparse
 
 import pytest
@@ -47,8 +48,14 @@ class PrefixedLake:
     def put_bytes(self, key: str, data: bytes) -> None:
         self.inner.put_bytes(self.prefix + key, data)
 
+    def put_stream(self, key: str, chunks: Iterable[bytes]) -> None:
+        self.inner.put_stream(self.prefix + key, chunks)
+
     def get_bytes(self, key: str) -> bytes:
         return self.inner.get_bytes(self.prefix + key)
+
+    def open_stream(self, key: str) -> IO[bytes]:
+        return self.inner.open_stream(self.prefix + key)
 
     def list(self, prefix: str) -> Sequence[str]:
         found = self.inner.list(self.prefix + prefix)
@@ -75,9 +82,17 @@ class FaultyLake(PrefixedLake):
         self.check("put", key)
         super().put_bytes(key, data)
 
+    def put_stream(self, key: str, chunks: Iterable[bytes]) -> None:
+        self.check("put", key)
+        super().put_stream(key, chunks)
+
     def get_bytes(self, key: str) -> bytes:
         self.check("get", key)
         return super().get_bytes(key)
+
+    def open_stream(self, key: str) -> IO[bytes]:
+        self.check("get", key)
+        return super().open_stream(key)
 
     def list(self, prefix: str) -> Sequence[str]:
         self.check("list", prefix)

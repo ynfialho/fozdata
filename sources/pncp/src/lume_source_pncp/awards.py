@@ -8,9 +8,9 @@ listing API. That partition covers the same procurements as the day's
 identifier and name set to null before the record is stored.
 """
 
-from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field
-from datetime import date, timedelta
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from datetime import date
 from typing import IO, Any
 
 from lume_ingest.contract import (
@@ -32,7 +32,7 @@ from lume_source_pncp.procurement_items import (
     ITEM_NUMBER,
     PROCUREMENT_KEY,
 )
-from lume_source_pncp.procurements import SOURCE, daily, pncp_today
+from lume_source_pncp.procurements import SOURCE, closed_days
 
 ITEMS = "procurement_items"
 HAS_RESULT = "temResultado"
@@ -58,12 +58,12 @@ class Awards:
     depends_on: Sequence[str] = (ITEMS,)
     lookback_days: int = 0
     http_config: HttpConfig | None = None
-    today: Callable[[], date] = field(default=pncp_today, repr=False)
 
-    def partitions(self, since: date, until: date) -> list[Partition]:
+    def partitions(
+        self, since: date, until: date, today: date | None = None
+    ) -> list[Partition]:
         """Return one partition per closed day, never today or later."""
-        last = min(until, self.today() - timedelta(days=1))
-        return daily(SOURCE, self.name, since, last)
+        return closed_days(SOURCE, self.name, since, until, today)
 
     def fetch(
         self, partition: Partition, http: HttpClient, upstream: UpstreamReader

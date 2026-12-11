@@ -3,8 +3,8 @@
 import io
 import json
 import logging
-from collections.abc import Callable
-from dataclasses import replace
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -21,12 +21,15 @@ from fake_source.clock import FakeClock
 from fake_source.lake import FaultyLake, PrefixedLake
 from lume_common.types import Partition
 from lume_http import HttpClient, HttpConfig
+from lume_ingest.contract import Dataset, Source
 from lume_ingest.manifest import Manifest, ManifestStore, Target, begin
 from lume_ingest.runner import (
+    NOT_REPLAYABLE,
     LakeUpstreamReader,
     PartitionResult,
     Runner,
     RunnerConfig,
+    TodayFor,
     UpstreamNotReadyError,
     iter_ndjson_gzip,
     new_run_id,
@@ -563,3 +566,103 @@ def test_lookback_today_uses_the_configured_timezone(lake: PrefixedLake) -> None
         source, None, date(2026, 12, 1), date(2026, 12, 1)
     )
     assert [r.partition.key for r in utc] == ["2026-12-01", "2026-12-09", "2026-12-10"]
+
+
+def on(day: date) -> TodayFor:
+    def today(source: Source, dataset: Dataset, since: date, until: date) -> date:
+        return day
+
+    return today
+
+
+@dataclass
+class SnapshotRows(RowsDataset):
+    """Rows whose only partition is the clock's day, like a daily snapshot."""
+
+    def partitions(
+        self, since: date, until: date, today: date | None = None
+    ) -> Iterable[Partition]:
+        if today is None or not since <= today <= until:
+            return []
+        return [Partition(self.source, self.name, today.isoformat())]
+
+
+def test_partitions_receive_the_configured_today(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    source = FakeSource("fake", (SnapshotRows("rows"),))
+    fixed = runner(lake, clock, today=on(date(2026, 12, 3)))
+    results = fixed.run(source, None, date(2026, 12, 1), date(2026, 12, 5))
+    assert [(r.partition.key, r.status) for r in results] == [
+        ("2026-12-03", "complete")
+    ]
+    assert fixed.run(source, None, date(2026, 12, 1), date(2026, 12, 2)) == []
+
+
+def test_the_default_today_is_the_wall_clock(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    source = FakeSource("fake", (SnapshotRows("rows"),))
+    today = clock.wall.date()
+    results = runner(lake, clock).run(source, None, today, today)
+    assert [r.partition.key for r in results] == [today.isoformat()]
+
+
+def test_lookback_window_follows_the_configured_today(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    source = FakeSource("fake", (RowsDataset("rows", lookback_days=2),))
+    results = runner(lake, clock, today=on(date(2026, 12, 20))).run(
+        source, None, DAY, DAY
+    )
+    assert [r.partition.key for r in results] == [
+        DAY.isoformat(),
+        "2026-12-18",
+        "2026-12-19",
+    ]
+
+
+def test_lookback_partitions_that_cannot_replay_are_skipped(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    dataset = RowsDataset("rows", lookback_days=2)
+    source = FakeSource("fake", (dataset,))
+    today = date(2026, 12, 10)
+
+    def replayable(partition: Partition) -> bool:
+        return partition.key == "2026-12-09"
+
+    results = runner(lake, clock, today=on(today), replayable=replayable).run(
+        source, None, date(2026, 12, 1), date(2026, 12, 1)
+    )
+    outcome = {r.partition.key: (r.status, r.note) for r in results}
+    assert outcome == {
+        "2026-12-01": ("complete", None),
+        "2026-12-08": ("skipped", NOT_REPLAYABLE),
+        "2026-12-09": ("complete", None),
+    }
+    assert dataset.fetched == ["2026-12-01", "2026-12-09"]
+    assert (
+        ManifestStore(lake).latest(Partition("fake", "rows", "2026-12-08"), 1) is None
+    )
+    skipped = next(r for r in results if r.status == "skipped")
+    assert skipped.log_record()["note"] == NOT_REPLAYABLE
+
+
+def test_file_datasets_are_streamed_to_the_lake(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    streamed: list[str] = []
+
+    class StreamingLake(PrefixedLake):
+        def put_stream(self, key: str, chunks: Iterable[bytes]) -> None:
+            streamed.append(key)
+            super().put_stream(key, chunks)
+
+    source = FakeSource("fake", (CsvFileDataset("files"),))
+    results = runner(StreamingLake(lake.inner, lake.prefix), clock).run(
+        source, None, DAY, DAY
+    )
+    assert [r.status for r in results] == ["complete"]
+    assert len(streamed) == 1
+    assert streamed[0].endswith("/original")

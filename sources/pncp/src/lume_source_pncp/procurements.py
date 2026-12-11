@@ -5,15 +5,15 @@ procurement or anything under it. A procurement rectified later leaves its
 old day and appears in the day of the rectification, so walking every day
 once, after the day is over, yields the latest state of every procurement
 and needs no lookback. Only closed days are partitions: ``partitions`` stops
-at yesterday in Brasilia time, because later updates of an open day would
-stay in it unread. Repeats across days are resolved by natural key in silver.
+at the day before the core's clock (Brasilia time by default), because later
+updates of an open day would stay in it unread. Repeats across days are
+resolved by natural key in silver.
 """
 
-from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import IO, Any
-from zoneinfo import ZoneInfo
 
 from lume_ingest.contract import (
     HttpClient,
@@ -33,12 +33,6 @@ from lume_source_pncp.api import (
 SOURCE = "pncp"
 UPDATES_PATH = "consulta/v1/contratacoes/atualizacao"
 ID_FIELD = "numeroControlePNCP"
-PNCP_TIMEZONE = ZoneInfo("America/Sao_Paulo")
-
-
-def pncp_today() -> date:
-    """Return the current date in the timezone PNCP dates are written in."""
-    return datetime.now(UTC).astimezone(PNCP_TIMEZONE).date()
 
 
 def daily(source: str, dataset: str, since: date, until: date) -> list[Partition]:
@@ -48,6 +42,14 @@ def daily(source: str, dataset: str, since: date, until: date) -> list[Partition
         Partition(source, dataset, (since + timedelta(days=offset)).isoformat())
         for offset in range(days)
     ]
+
+
+def closed_days(
+    source: str, dataset: str, since: date, until: date, today: date | None
+) -> list[Partition]:
+    """Return the daily partitions of the range, never ``today`` or later."""
+    last = until if today is None else min(until, today - timedelta(days=1))
+    return daily(source, dataset, since, last)
 
 
 @dataclass(frozen=True)
@@ -60,12 +62,12 @@ class Procurements:
     depends_on: Sequence[str] = ()
     lookback_days: int = 0
     http_config: HttpConfig | None = None
-    today: Callable[[], date] = field(default=pncp_today, repr=False)
 
-    def partitions(self, since: date, until: date) -> list[Partition]:
+    def partitions(
+        self, since: date, until: date, today: date | None = None
+    ) -> list[Partition]:
         """Return one partition per closed day, never today or later."""
-        last = min(until, self.today() - timedelta(days=1))
-        return daily(SOURCE, self.name, since, last)
+        return closed_days(SOURCE, self.name, since, until, today)
 
     def fetch(
         self, partition: Partition, http: HttpClient, upstream: UpstreamReader

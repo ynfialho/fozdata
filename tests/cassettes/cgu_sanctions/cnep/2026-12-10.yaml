@@ -1,4 +1,5 @@
 # SYNTHETIC cassette: hand-built from the documented response shape (no API key was available). Re-record with a real LUME_CGU_API_KEY.
+recorded_on: 2026-12-10
 interactions:
 - request:
     body: null

@@ -37,6 +37,13 @@ def test_partitions_are_months(dataset: Dataset) -> None:
     assert keys == ["2026-11", "2026-12", "2027-01", "2027-02"]
 
 
+def test_partitions_stop_at_the_clock_month(dataset: Dataset) -> None:
+    partitions = dataset("companies").partitions(
+        date(2026, 11, 20), date(2027, 2, 1), date(2026, 12, 11)
+    )
+    assert [p.key for p in partitions] == ["2026-11", "2026-12"]
+
+
 def test_download_keeps_the_original_archive(
     sample: Callable[[str], bytes],
 ) -> None:

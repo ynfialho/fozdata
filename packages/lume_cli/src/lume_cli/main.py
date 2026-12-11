@@ -4,7 +4,7 @@ import importlib
 import json
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -28,6 +28,7 @@ from lume_ingest.runner import PartitionResult, Runner, RunnerConfig
 from lume_lake import LakeClient
 from psycopg import Connection, OperationalError
 
+from lume_cli.ingest_options import CASSETTE_DIR, IngestOptions, cassette_path
 from lume_cli.transform import transform_command
 from lume_cli.verify.command import verify_command
 from lume_cli.verify.context import Context
@@ -35,8 +36,6 @@ from lume_cli.verify.context import Context
 RegistryLoader = Callable[[], Registry]
 LakeFactory = Callable[[], Lake]
 ConnectionFactory = Callable[[], Connection[Any]]
-CASSETTE_DIR = Path("tests") / "cassettes"
-CASSETTE_SUFFIX = ".yaml"
 DATE_FORMAT = "%Y-%m-%d"
 UNHEALTHY = frozenset({"failed", "blocked"})
 EXIT_UNHEALTHY = 1
@@ -74,20 +73,6 @@ def source_hosts(source: Source) -> frozenset[str]:
     )
 
 
-def default_cassette_dir(start: Path) -> Path:
-    """Return ``tests/cassettes`` of the nearest ancestor of start that has one.
-
-    Raises click.UsageError when no ancestor has it, so ``--cassette`` works
-    from any folder of the workspace and asks for ``--cassette-dir`` elsewhere.
-    """
-    for folder in (start, *start.parents):
-        candidate = folder / CASSETTE_DIR
-        if candidate.is_dir():
-            return candidate
-    msg = f"no {CASSETTE_DIR} above {start}; pass --cassette-dir"
-    raise click.UsageError(msg)
-
-
 def cassette_player(
     root: Path, hosts: frozenset[str]
 ) -> Callable[[Partition], AbstractContextManager[object]]:
@@ -105,41 +90,13 @@ def cassette_player(
     player = vcr.VCR(record_mode="none", before_record_request=only_source_hosts)
 
     def play(partition: Partition) -> AbstractContextManager[object]:
-        path = root / partition.source / partition.dataset
-        cassette = path / f"{partition.key}{CASSETTE_SUFFIX}"
+        cassette = cassette_path(root, partition)
         if not cassette.is_file():
             msg = f"no cassette at {cassette}"
             raise FileNotFoundError(msg)
         return player.use_cassette(str(cassette))
 
     return play
-
-
-@dataclass(frozen=True)
-class IngestOptions:
-    """The options of ``lume ingest``, as click parses them."""
-
-    since: datetime
-    until: datetime | None
-    force: bool
-    cassette: bool
-    cassette_dir: Path | None
-
-    @property
-    def first(self) -> date:
-        """Return the first day to ingest."""
-        return self.since.date()
-
-    @property
-    def last(self) -> date:
-        """Return the last day to ingest, inclusive."""
-        return self.first if self.until is None else self.until.date()
-
-    def cassette_root(self) -> Path | None:
-        """Return the cassette folder to replay, or None without --cassette."""
-        if not self.cassette:
-            return None
-        return self.cassette_dir or default_cassette_dir(Path.cwd())
 
 
 def _sources_epilog(registry: Registry) -> str:
@@ -185,11 +142,21 @@ def build_cli(
     @cli.command(epilog=_sources_epilog(registry))
     @click.argument("source", type=click.Choice(names))
     @click.argument("dataset", required=False)
-    @click.option("--since", type=click.DateTime([DATE_FORMAT]), required=True)
+    @click.option(
+        "--since",
+        type=click.DateTime([DATE_FORMAT]),
+        help="First day. Defaults to --until.",
+    )
     @click.option(
         "--until",
         type=click.DateTime([DATE_FORMAT]),
         help="Last day, inclusive. Defaults to --since.",
+    )
+    @click.option(
+        "--today",
+        type=click.DateTime([DATE_FORMAT]),
+        help="Day the sources and lookback windows treat as today. Defaults to "
+        "the system date, or with --cassette to the cassettes' recorded_on.",
     )
     @click.option("--force", is_flag=True, help="Redo partitions already complete.")
     @click.option(
@@ -214,7 +181,7 @@ def build_cli(
         if options.last < options.first:
             msg = "--until must not be before --since"
             raise click.UsageError(msg)
-        run_config = replace(base, on_result=print_result)
+        run_config = options.runner_config(replace(base, on_result=print_result))
         root = options.cassette_root()
         if root is not None:
             run_config = replace(
@@ -228,7 +195,7 @@ def build_cli(
             raise SystemExit(EXIT_UNHEALTHY)
 
     cli.add_command(_load_command(registry, names, lake_factory, connection_factory))
-    context = Context(cli, registry, lake_factory, connection_factory)
+    context = Context(cli, registry, lake_factory, connection_factory, base)
     cli.add_command(verify_command(context))
     cli.add_command(transform_command())
 

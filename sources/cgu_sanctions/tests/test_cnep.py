@@ -15,10 +15,9 @@ Replay = Callable[[str, str], AbstractContextManager[Any]]
 Dataset = Callable[[str], Any]
 
 
-def test_partition_is_the_download_day(dataset: Dataset) -> None:
-    partitions = list(
-        dataset("cnep").partitions(date(2026, 12, 10), date(2026, 12, 10))
-    )
+def test_partition_is_the_clock_day(dataset: Dataset) -> None:
+    day = date(2026, 12, 10)
+    partitions = list(dataset("cnep").partitions(day, day, day))
     assert partitions == [Partition("cgu_sanctions", "cnep", DAY)]
 
 
