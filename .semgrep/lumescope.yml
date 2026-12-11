@@ -1,0 +1,119 @@
+rules:
+  - id: http-client-outside-lume-http
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Only lume_http may use an HTTP client library. Use lume_http.HttpClient
+      instead of importing requests or httpx.
+    paths:
+      exclude:
+        - "**/lume_http/**"
+    pattern-either:
+      - pattern: import requests
+      - pattern: import requests.$X
+      - pattern: from requests import $X
+      - pattern: from requests.$Y import $X
+      - pattern: import httpx
+      - pattern: import httpx.$X
+      - pattern: from httpx import $X
+      - pattern: from httpx.$Y import $X
+
+  - id: delete-in-lume-lake
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The lake never deletes: lume_lake exposes put, get and list only. Do not
+      define or call anything named like delete.
+    paths:
+      include:
+        - "**/lume_lake/**"
+    patterns:
+      - pattern-either:
+          - pattern: |
+              def $NAME(...): ...
+          - pattern: $OBJ.$NAME(...)
+          - pattern: $NAME(...)
+          - pattern: $OBJ.$NAME
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i).*delete.*
+
+  - id: cpf-identifier
+    languages: [python]
+    severity: ERROR
+    message: >-
+      LGPD: no identifier, column or key may be named cpf. Lumescope stores
+      company data (CNPJ) only.
+    patterns:
+      - pattern-either:
+          - pattern: $NAME
+          - pattern: $OBJ.$NAME
+          - pattern: |
+              def $NAME(...): ...
+          - pattern: |
+              def $FUNC(..., $NAME, ...): ...
+          - pattern: |
+              def $FUNC(..., $NAME: $TYPE, ...): ...
+          - pattern: |
+              def $FUNC(..., $NAME=$DEFAULT, ...): ...
+          - pattern: |
+              def $FUNC(..., $NAME: $TYPE = $DEFAULT, ...): ...
+          - pattern: |
+              class $NAME: ...
+          - pattern: "$NAME: $TYPE"
+          - pattern: $FN(..., $NAME=$VALUE, ...)
+          - pattern: "{..., $NAME: $VALUE, ...}"
+          - pattern: $OBJ[$NAME]
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i)^["']?([a-z0-9]+_)*cpfs?(_[a-z0-9]+)*["']?$
+
+  - id: cpf-column
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      LGPD: no column or key may be named cpf. Lumescope stores company data
+      (CNPJ) only.
+    paths:
+      include:
+        - "*.sql"
+        - "*.yml"
+        - "*.yaml"
+      exclude:
+        - ".semgrep"
+    pattern-regex: (?i)\b([a-z0-9]+_)*cpfs?(_[a-z0-9]+)*\b
+
+  - id: print-outside-lume-cli
+    languages: [python]
+    severity: ERROR
+    message: >-
+      print() is only allowed in lume_cli. Use logging, or write to
+      sys.stdout/sys.stderr explicitly in scripts.
+    paths:
+      exclude:
+        - "**/lume_cli/**"
+    pattern: print(...)
+
+  - id: offset-in-lume-api-sql
+    languages: [python]
+    severity: ERROR
+    message: >-
+      lume_api paginates with a cursor on (updated_at, row_id), never OFFSET.
+    paths:
+      include:
+        - "**/lume_api/**"
+    patterns:
+      - pattern-either:
+          - pattern: '"..."'
+          - pattern: f"..."
+      - pattern-regex: (?i)\boffset\b
+
+  - id: offset-in-lume-api-sql-file
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      lume_api paginates with a cursor on (updated_at, row_id), never OFFSET.
+    paths:
+      include:
+        - "**/lume_api/**/*.sql"
+    pattern-regex: (?i)\boffset\b

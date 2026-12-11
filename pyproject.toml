@@ -8,6 +8,7 @@ dependencies = ["lume-common"]
 
 [dependency-groups]
 dev = [
+    "import-linter>=2.17",
     "pip-audit>=2.7",
     "pre-commit>=4.0",
     "pyright>=1.1.390",
@@ -26,7 +27,7 @@ lume-common = { workspace = true }
 members = ["packages/*", "sources/*"]
 
 [tool.pytest.ini_options]
-testpaths = ["packages", "sources"]
+testpaths = ["packages", "sources", "tests"]
 addopts = "--import-mode=importlib"
 
 [tool.coverage.run]

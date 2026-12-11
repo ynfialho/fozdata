@@ -1,0 +1,174 @@
+; Package boundaries (see "Repository structure and boundaries" in the plan).
+;
+; import-linter errors when a root package or a contract's source module does
+; not exist, so only contracts whose source packages exist are active
+; ([importlinter:contract:*]). The rest of the boundary table is written out in
+; full as [pending:contract:*] sections, which import-linter ignores.
+;
+; tests/test_rules/test_rules.py turns this into a ratchet:
+;   - every package under packages/*/src and sources/*/src must be listed in
+;     root_packages;
+;   - a pending contract whose source packages all exist fails the test until
+;     it is renamed to [importlinter:contract:<id>];
+;   - every contract (active or pending) is exercised against a violating
+;     example in tests/test_rules/examples/.
+;
+; Source packages are named lume_source_<source>; add new ones to the
+; "sources" lists below when they are created.
+
+[importlinter]
+root_packages =
+    lume_common
+include_external_packages = True
+
+[importlinter:contract:common-is-leaf]
+name = lume_common imports nothing else from the project
+type = forbidden
+source_modules =
+    lume_common
+forbidden_modules =
+    lume_lake
+    lume_http
+    lume_ingest
+    lume_bronze
+    lume_datasets
+    lume_api
+    lume_cli
+    lume_source_pncp
+    lume_source_receita_cnpj
+    lume_source_cgu_sanctions
+
+[pending:contract:lake-boundary]
+name = lume_lake imports only lume_common
+type = forbidden
+source_modules =
+    lume_lake
+forbidden_modules =
+    lume_http
+    lume_ingest
+    lume_bronze
+    lume_datasets
+    lume_api
+    lume_cli
+    lume_source_pncp
+    lume_source_receita_cnpj
+    lume_source_cgu_sanctions
+
+[pending:contract:http-boundary]
+name = lume_http imports only lume_common
+type = forbidden
+source_modules =
+    lume_http
+forbidden_modules =
+    lume_lake
+    lume_ingest
+    lume_bronze
+    lume_datasets
+    lume_api
+    lume_cli
+    lume_source_pncp
+    lume_source_receita_cnpj
+    lume_source_cgu_sanctions
+
+[pending:contract:ingest-boundary]
+name = lume_ingest imports only common, lake and http
+type = forbidden
+source_modules =
+    lume_ingest
+forbidden_modules =
+    lume_bronze
+    lume_datasets
+    lume_api
+    lume_cli
+    lume_source_pncp
+    lume_source_receita_cnpj
+    lume_source_cgu_sanctions
+
+[pending:contract:sources-boundary]
+name = sources import only common, http and the ingest contract
+type = forbidden
+source_modules =
+    lume_source_pncp
+    lume_source_receita_cnpj
+    lume_source_cgu_sanctions
+forbidden_modules =
+    lume_lake
+    lume_bronze
+    lume_datasets
+    lume_api
+    lume_cli
+    lume_ingest.*
+ignore_imports =
+    lume_source_pncp -> lume_ingest.contract
+    lume_source_pncp.** -> lume_ingest.contract
+    lume_source_receita_cnpj -> lume_ingest.contract
+    lume_source_receita_cnpj.** -> lume_ingest.contract
+    lume_source_cgu_sanctions -> lume_ingest.contract
+    lume_source_cgu_sanctions.** -> lume_ingest.contract
+unmatched_ignore_imports_alerting = none
+
+[pending:contract:sources-independent]
+name = sources do not import each other
+type = independence
+modules =
+    lume_source_pncp
+    lume_source_receita_cnpj
+    lume_source_cgu_sanctions
+
+[pending:contract:bronze-boundary]
+name = lume_bronze imports only common, lake and the ingest manifest
+type = forbidden
+source_modules =
+    lume_bronze
+forbidden_modules =
+    lume_http
+    lume_datasets
+    lume_api
+    lume_cli
+    lume_ingest.*
+    lume_source_pncp
+    lume_source_receita_cnpj
+    lume_source_cgu_sanctions
+ignore_imports =
+    lume_bronze -> lume_ingest.manifest
+    lume_bronze.** -> lume_ingest.manifest
+unmatched_ignore_imports_alerting = none
+
+[pending:contract:datasets-boundary]
+name = lume_datasets imports only lume_common
+type = forbidden
+source_modules =
+    lume_datasets
+forbidden_modules =
+    lume_lake
+    lume_http
+    lume_ingest
+    lume_bronze
+    lume_api
+    lume_cli
+    lume_source_pncp
+    lume_source_receita_cnpj
+    lume_source_cgu_sanctions
+
+[pending:contract:api-boundary]
+name = lume_api imports only common, datasets and lake
+type = forbidden
+source_modules =
+    lume_api
+forbidden_modules =
+    lume_ingest
+    lume_http
+    lume_bronze
+    lume_cli
+    lume_source_pncp
+    lume_source_receita_cnpj
+    lume_source_cgu_sanctions
+
+[pending:contract:api-core-framework-free]
+name = lume_api.core does not import fastapi or starlette
+type = forbidden
+source_modules =
+    lume_api.core
+forbidden_modules =
+    fastapi
+    starlette
