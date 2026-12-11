@@ -1,0 +1,26 @@
+interactions:
+- request:
+    body: null
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      user-agent:
+      - Lumescope-ingest/0.0.0
+      x-api-key:
+      - REDACTED
+    method: GET
+    uri: https://api.example.test/v1/items?api_key=REDACTED&page=1
+  response:
+    body:
+      string: '{"items": [{"id": 1}, {"id": 2}], "next": 2}'
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+version: 1

@@ -24,6 +24,7 @@
 [importlinter]
 root_packages =
     lume_common
+    lume_http
     lume_lake
 include_external_packages = True
 
@@ -60,7 +61,7 @@ forbidden_modules =
     lume_source_receita_cnpj
     lume_source_cgu_sanctions
 
-[pending:contract:http-boundary]
+[importlinter:contract:http-boundary]
 name = lume_http imports only lume_common
 type = forbidden
 source_modules =
