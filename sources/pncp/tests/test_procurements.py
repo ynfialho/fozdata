@@ -39,6 +39,7 @@ def test_source_is_registered_through_its_entry_point() -> None:
         "procurements",
         "procurement_items",
         "awards",
+        "contracts",
     ]
 
 

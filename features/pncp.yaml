@@ -55,6 +55,19 @@
       - tipoPessoa
       - valorTotalHomologado
       - dataResultado
+- id: source.pncp.contracts
+  kind: source_dataset
+  run: lume ingest pncp contracts --since 2026-12-06 --until 2026-12-06 --cassette
+  expect:
+    min_records: 115
+    unique: [numeroControlePNCP]
+    not_null:
+      - numeroControlePNCP
+      - orgaoEntidade
+      - tipoPessoa
+      - tipoContrato
+      - dataPublicacaoPncp
+      - dataAtualizacaoGlobal
 - id: bronze.pncp.procurement_items
   kind: bronze_table
   source: pncp
@@ -79,3 +92,14 @@
     unique:
       - [numeroControlePNCPCompra, numeroItem, sequencialResultado]
     not_null: [numeroControlePNCPCompra, numeroItem, sequencialResultado]
+- id: bronze.pncp.contracts
+  kind: bronze_table
+  source: pncp
+  dataset: contracts
+  run:
+    - lume ingest pncp contracts --since 2026-12-06 --until 2026-12-06 --cassette
+    - lume load pncp contracts --since 2026-12-06 --until 2026-12-06
+  expect:
+    min_records: 115
+    unique: [numeroControlePNCP]
+    not_null: [numeroControlePNCP, orgaoEntidade, dataPublicacaoPncp]
