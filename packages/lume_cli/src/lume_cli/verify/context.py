@@ -5,12 +5,13 @@ import logging
 import traceback
 from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
 import click
 from lume_ingest.manifest import Lake
 from lume_ingest.registry import Registry
+from lume_ingest.runner import RunnerConfig
 from psycopg import Connection
 
 Status = Literal["pass", "fail", "skip"]
@@ -81,12 +82,17 @@ def _exit_code(error: click.exceptions.Exit | SystemExit) -> int:
 
 @dataclass(frozen=True)
 class Context:
-    """The ``lume`` group to run commands in, and where checks read from."""
+    """The ``lume`` group to run commands in, and where checks read from.
+
+    ``runner_config`` is the one ``lume ingest`` runs with, so checks see the
+    same clock.
+    """
 
     cli: click.Group
     registry: Registry
     lake_factory: Callable[[], Lake]
     connection_factory: Callable[[], Connection[Any]]
+    runner_config: RunnerConfig = field(default_factory=RunnerConfig)
 
     def run(self, argv: Sequence[str]) -> CommandResult:
         """Run ``lume <argv>`` in this process, capturing its output and logs.

@@ -111,8 +111,13 @@ Each step names the file it creates or changes and the command that confirms it.
    dataclass with `name`, `schema_version = 1`, `raw_format`,
    `depends_on = ()`, `lookback_days`, `http_config = None` and the methods
    of `Dataset`. The methods it does not use raise `NotImplementedError`.
-   - `partitions(since, until)` returns one `Partition(<source>, <dataset>, key)`
-     per day or month of the inclusive range.
+   - `partitions(since, until, today=None)` returns one
+     `Partition(<source>, <dataset>, key)` per day or month of the inclusive
+     range. `today` is the core's clock: never read the system date in a
+     source. With `today`, return only what can be fetched on that day (a
+     snapshot of the current state only on `today` itself, so a past range
+     returns nothing; a month only up to `today`'s month). Without it
+     (`lume load` reading the lake), return every partition the range covers.
    - `fetch` (ndjson) yields the **raw upstream records**, unchanged: bronze
      stores the payload as is, and only silver (dbt) knows the shape. Drop
      repeats of the natural key inside a partition.
@@ -121,16 +126,22 @@ Each step names the file it creates or changes and the command that confirms it.
      bounded number of times and then raise, when the reported total
      changes, a later page is empty or short, a key repeats within the walk,
      or the records read differ from the total.
-   - When partitions follow an update date, `partitions` must stop at
-     yesterday in the upstream's timezone (inject the clock for tests):
-     later updates of an open day would stay in it unread, and on closed
-     days records can only leave the filter, which the checks above catch.
-   - `download` (file) yields the original bytes; `parse` reads them back
-     into records.
-   - `lookback_days` must stay `0`. The runner redoes the N days before
-     today on every run, and those days have no cassette, so `--cassette`
-     runs and the feature map item fail. If the upstream has no update-date
-     filter and rectifications matter, stop and report it.
+   - When partitions follow an update date, `partitions` must stop at the
+     day before `today` (the core's clock runs in `LUME_TIMEZONE`): later
+     updates of an open day would stay in it unread, and on closed days
+     records can only leave the filter, which the checks above catch. Tests
+     pass `today` explicitly.
+   - `download` (file) yields the original bytes in chunks of about 1 MiB or
+     less; the runner streams them to the lake in multipart parts, so never
+     join them. `parse` reads them back into records from a seekable stream
+     (the core spools the lake object to a bounded temporary file), so
+     `zipfile` and `seek` work, but read row by row instead of `raw.read()`.
+   - `lookback_days` is `0` unless the upstream has no update-date filter
+     and rectifications matter. With `N > 0`, the runner redoes the N days
+     before `today` on every run. Under `--cassette`, `today` is the
+     cassette's `recorded_on` and lookback partitions without a cassette are
+     skipped, so the feature map item still passes with one recorded
+     partition.
    - Never keep fields that identify a person (CPF and the like). The
      semgrep rules reject any identifier or key named after CPF in code and
      YAML.
@@ -150,6 +161,8 @@ Each step names the file it creates or changes and the command that confirms it.
 
    ```python
    import sys
+   from datetime import datetime
+   from zoneinfo import ZoneInfo
 
    import vcr
    from lume_common.types import Partition
@@ -184,8 +197,18 @@ Each step names the file it creates or changes and the command that confirms it.
            size = sum(len(chunk) for chunk in dataset.download(partition, http))
        else:
            size = sum(1 for _ in dataset.fetch(partition, http, None))
+   today = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+   with open(path, "a", encoding="utf-8") as cassette:
+       cassette.write(f"recorded_on: {today.isoformat()}\n")
    print(size)
    ```
+
+   The script appends the day of the recording as the top-level
+   `recorded_on` key.
+
+   `--cassette` replays with `today` set to the latest `recorded_on` of the
+   cassettes in the range, so `partitions` sees the same day the recording
+   did; a cassette without it is refused. `--today YYYY-MM-DD` overrides it.
 
    The example imports the fictitious `lume_source_acme_weather`; use
    `lume_source_<source>`. Dropping non-2xx responses keeps 429 retries out
@@ -195,6 +218,7 @@ Each step names the file it creates or changes and the command that confirms it.
    - `grep -ci cpf <cassette>` prints 0.
    - `grep -ci set-cookie <cassette>` prints 0, and no secret value appears.
    - The size is under about 1 MB (`ls -la`).
+   - `grep -c "^recorded_on: " <cassette>` prints 1.
 
 8. If the partition is too large, prefer a quieter real `sample_partition`
    that still crosses a page boundary. For file datasets, replace the

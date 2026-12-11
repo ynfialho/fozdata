@@ -256,7 +256,9 @@ def test_errors_after_the_command_fail_only_that_item(
 
 @dataclass
 class InterruptedDataset(RowsDataset):
-    def partitions(self, since: date, until: date) -> Iterable[Partition]:
+    def partitions(
+        self, since: date, until: date, today: date | None = None
+    ) -> Iterable[Partition]:
         raise KeyboardInterrupt
 
 

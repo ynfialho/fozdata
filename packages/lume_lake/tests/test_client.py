@@ -33,7 +33,9 @@ def test_client_does_not_expose_the_boto_client() -> None:
         "from_settings",
         "get_bytes",
         "list",
+        "open_stream",
         "put_bytes",
+        "put_stream",
         "signed_url",
     ]
 

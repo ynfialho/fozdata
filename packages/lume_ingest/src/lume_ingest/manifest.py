@@ -25,17 +25,24 @@ it when the new run completes. A partition with a ``last_complete`` run is
 ready for readers (upstream dependents, the bronze loader) even while a rerun
 is in progress or after a rerun failed.
 
+``read_files`` streams the records of a run's files for every reader
+(upstream dependents, the bronze loader, ``lume verify``): NDJSON parts are
+decompressed as they are read, and an original file is spooled to a bounded
+seekable copy before ``parse`` sees it, so no file is ever held whole.
+
 This module imports only lume_common and lume_lake, so the bronze loader can
 use it without pulling in the HTTP side of ingestion.
 """
 
-from collections.abc import Sequence
+import gzip
+import json
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, Protocol
+from typing import IO, Any, Literal, Protocol
 
 from lume_common.types import Partition
-from lume_lake import KeyExistsError, paths
+from lume_lake import KeyExistsError, paths, spool
 from pydantic import BaseModel, ConfigDict
 
 ManifestStatus = Literal["running", "complete", "failed"]
@@ -52,13 +59,52 @@ class Lake(Protocol):
         """Write data at a new key, or raise KeyExistsError."""
         ...
 
+    def put_stream(self, key: str, chunks: Iterable[bytes]) -> None:
+        """Write the concatenated chunks at a new key, or raise KeyExistsError."""
+        ...
+
     def get_bytes(self, key: str) -> bytes:
         """Return the content at key, or raise KeyNotFoundError."""
+        ...
+
+    def open_stream(self, key: str) -> IO[bytes]:
+        """Return a reader over the content at key; the caller closes it."""
         ...
 
     def list(self, prefix: str) -> Sequence[str]:
         """Return every key under prefix, in lexicographic order."""
         ...
+
+
+Parser = Callable[[IO[bytes]], Iterator[dict[str, Any]]]
+
+
+def iter_ndjson(stream: IO[bytes]) -> Iterator[dict[str, Any]]:
+    """Yield the records of one gzip-compressed NDJSON stream."""
+    with gzip.GzipFile(fileobj=stream, mode="rb") as lines:
+        for line in lines:
+            if line.strip():
+                yield json.loads(line)
+
+
+def read_files(
+    lake: Lake, files: Sequence[str], raw_format: StoredFormat, parse: Parser | None
+) -> Iterator[dict[str, Any]]:
+    """Yield the records of a run's files, streaming each one from the lake.
+
+    ``parse`` reads original files (``raw_format="file"``) from a seekable,
+    spooled copy; NDJSON parts need no parser.
+    """
+    if raw_format == "file" and parse is None:
+        msg = "a file dataset needs a parser"
+        raise ValueError(msg)
+    for key in files:
+        with lake.open_stream(key) as stream:
+            if raw_format == "file" and parse is not None:
+                with spool(stream) as seekable:
+                    yield from parse(seekable)
+            else:
+                yield from iter_ndjson(stream)
 
 
 class ManifestConflictError(Exception):

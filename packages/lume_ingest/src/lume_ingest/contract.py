@@ -76,8 +76,15 @@ class Dataset(Protocol):
         """HTTP settings replacing the source's, or None to use the source's."""
         ...
 
-    def partitions(self, since: date, until: date) -> Iterable[Partition]:
-        """Return the partitions covering the inclusive range since..until."""
+    def partitions(
+        self, since: date, until: date, today: date | None = None
+    ) -> Iterable[Partition]:
+        """Return the partitions of the inclusive range since..until.
+
+        With ``today``, only those that can be fetched on that day: a source
+        never reads the system date, the core passes its clock here. Without
+        it, every partition the range covers, as readers of the lake need.
+        """
         ...
 
     def fetch(

@@ -52,7 +52,9 @@ class RowsDataset:
     http_config: HttpConfig | None = None
     fetched: list[str] = field(default_factory=list[str])
 
-    def partitions(self, since: date, until: date) -> Iterable[Partition]:
+    def partitions(
+        self, since: date, until: date, today: date | None = None
+    ) -> Iterable[Partition]:
         return daily(self.source, self.name, since, until)
 
     def fetch(
@@ -88,7 +90,9 @@ class DerivedDataset:
     def depends_on(self) -> Sequence[str]:
         return (self.upstream_name,)
 
-    def partitions(self, since: date, until: date) -> Iterable[Partition]:
+    def partitions(
+        self, since: date, until: date, today: date | None = None
+    ) -> Iterable[Partition]:
         return daily(self.source, self.name, since, until)
 
     def fetch(
@@ -117,7 +121,9 @@ class CsvFileDataset:
     lookback_days: int = 0
     http_config: HttpConfig | None = None
 
-    def partitions(self, since: date, until: date) -> Iterable[Partition]:
+    def partitions(
+        self, since: date, until: date, today: date | None = None
+    ) -> Iterable[Partition]:
         return daily(self.source, self.name, since, until)
 
     def fetch(
@@ -148,7 +154,9 @@ class HttpDataset:
     lookback_days: int = 0
     http_config: HttpConfig | None = None
 
-    def partitions(self, since: date, until: date) -> Iterable[Partition]:
+    def partitions(
+        self, since: date, until: date, today: date | None = None
+    ) -> Iterable[Partition]:
         return daily(self.source, self.name, since, until)
 
     def fetch(
@@ -177,7 +185,9 @@ class ListDataset:
     lookback_days: int = 0
     http_config: HttpConfig | None = None
 
-    def partitions(self, since: date, until: date) -> Iterable[Partition]:
+    def partitions(
+        self, since: date, until: date, today: date | None = None
+    ) -> Iterable[Partition]:
         return daily(self.source, self.name, since, until)
 
     def fetch(

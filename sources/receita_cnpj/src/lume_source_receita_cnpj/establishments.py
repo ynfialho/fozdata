@@ -5,7 +5,11 @@ from typing import IO, Any
 
 from lume_ingest.contract import HttpClient, HttpConfig, Partition, RawFormat
 
-from lume_source_receita_cnpj.api import download_archive, month_keys, parse_archive
+from lume_source_receita_cnpj.api import (
+    download_archive,
+    month_partitions,
+    parse_archive,
+)
 
 SOURCE = "receita_cnpj"
 NAME_FIELDS = ("nome_fantasia",)
@@ -53,8 +57,10 @@ class Establishments:
     lookback_days: int = 0
     http_config: HttpConfig | None = None
 
-    def partitions(self, since: date, until: date) -> Iterable[Partition]:
-        return [Partition(SOURCE, self.name, key) for key in month_keys(since, until)]
+    def partitions(
+        self, since: date, until: date, today: date | None = None
+    ) -> Iterable[Partition]:
+        return month_partitions(SOURCE, self.name, since, until, today)
 
     def fetch(
         self, partition: Partition, http: HttpClient, upstream: object

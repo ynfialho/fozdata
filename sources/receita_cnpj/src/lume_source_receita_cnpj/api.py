@@ -39,6 +39,18 @@ def month_keys(since: date, until: date) -> list[str]:
     return keys
 
 
+def month_partitions(
+    source: str, dataset: str, since: date, until: date, today: date | None
+) -> list[Partition]:
+    """Return a partition per month of since..until, none after ``today``'s.
+
+    A month is published once, so any month up to the current one can be
+    fetched; later months do not exist yet.
+    """
+    last = until if today is None else min(until, today)
+    return [Partition(source, dataset, key) for key in month_keys(since, last)]
+
+
 def shard_names(prefix: str) -> list[str]:
     """Return the upstream file names of one dataset, such as Empresas0.zip."""
     return [f"{prefix}{index}.zip" for index in range(SHARD_COUNT)]

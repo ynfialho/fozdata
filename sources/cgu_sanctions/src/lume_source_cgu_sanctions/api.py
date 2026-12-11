@@ -1,10 +1,11 @@
 import json
 import re
 from collections.abc import Iterator
+from datetime import date, timedelta
 from typing import Any, cast
 
 from lume_http import HttpStatusError
-from lume_ingest.contract import HttpClient, HttpConfig
+from lume_ingest.contract import HttpClient, HttpConfig, Partition
 
 from lume_source_cgu_sanctions.settings import CguSettings
 
@@ -33,6 +34,23 @@ class CguConfigError(RuntimeError):
 
 class CguFormatError(ValueError):
     """Raised when a response lacks a field of the documented shape."""
+
+
+def snapshot_partitions(
+    source: str, dataset: str, since: date, until: date, today: date | None
+) -> list[Partition]:
+    """Return the snapshot partitions of since..until.
+
+    The API serves only the current listing, so on ``today`` the only
+    partition that can be fetched is today's, and only when the range holds
+    it: a past range writes nothing. Without ``today``, every day of the
+    range, so readers find the snapshots taken on any of them.
+    """
+    if today is not None:
+        days = [today] if since <= today <= until else []
+    else:
+        days = [since + timedelta(days=n) for n in range((until - since).days + 1)]
+    return [Partition(source, dataset, day.isoformat()) for day in days]
 
 
 def build_http_config(settings: CguSettings | None = None) -> HttpConfig:

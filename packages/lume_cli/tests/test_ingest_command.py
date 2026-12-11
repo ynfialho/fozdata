@@ -33,6 +33,7 @@ LOG_KEYS = {
     "duration_s",
 }
 CASSETTE = """\
+recorded_on: 2026-11-04
 interactions:
 - request:
     body: null

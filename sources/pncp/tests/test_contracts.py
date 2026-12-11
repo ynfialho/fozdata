@@ -39,8 +39,10 @@ def test_has_its_own_listing() -> None:
 
 
 def test_partitions_stop_at_yesterday() -> None:
-    dataset = Contracts(today=lambda: date(2026, 12, 8))
-    partitions = dataset.partitions(date(2026, 12, 6), date(2026, 12, 20))
+    dataset = Contracts()
+    partitions = dataset.partitions(
+        date(2026, 12, 6), date(2026, 12, 20), date(2026, 12, 8)
+    )
     assert [p.key for p in partitions] == ["2026-12-06", "2026-12-07"]
     assert {(p.source, p.dataset) for p in partitions} == {("pncp", "contracts")}
 
