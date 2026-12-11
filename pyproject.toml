@@ -1,0 +1,39 @@
+[project]
+name = "lumescope"
+version = "0.0.0"
+description = "Lumescope public-data platform (workspace root)"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["lume-common"]
+
+[dependency-groups]
+dev = [
+    "pip-audit>=2.7",
+    "pre-commit>=4.0",
+    "pyright>=1.1.390",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+lume-common = { workspace = true }
+
+[tool.uv.workspace]
+members = ["packages/*", "sources/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["packages", "sources"]
+addopts = "--import-mode=importlib"
+
+[tool.coverage.run]
+source = ["packages", "sources"]
+omit = ["*/tests/*"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
