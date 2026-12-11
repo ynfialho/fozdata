@@ -21,9 +21,10 @@ from fake_source import FakeSource, RowsDataset, make_source
 from fake_source.clock import FakeClock
 from fake_source.database import connect_postgres
 from fake_source.lake import PrefixedLake
+from fake_source.site import static_site
 from lume_bronze.loader import connect
 from lume_cli.main import Providers, build_cli
-from lume_cli.verify.context import ApiReply
+from lume_cli.verify.context import ApiReply, WebSite
 from lume_common.types import Partition
 from lume_ingest.contract import Source
 from lume_ingest.registry import Registry
@@ -62,6 +63,7 @@ def verify(
         lake_factory=lake,
         config=config,
         connection_factory=database,
+        providers=Providers(web=static_site),
     )
     return CliRunner().invoke(cli, ["verify", *args, "--report-dir", str(report_dir)])
 
@@ -209,7 +211,9 @@ def test_partition_without_a_complete_run_fails(
     ]
 
 
-def test_errors_inside_an_item_fail_only_that_item(tmp_path: Path) -> None:
+def test_errors_inside_an_item_fail_only_that_item(
+    tmp_path: Path, chromium: None
+) -> None:
     def down() -> PrefixedLake:
         msg = "lake is down"
         raise ConnectionError(msg)
@@ -224,7 +228,7 @@ def test_errors_inside_an_item_fail_only_that_item(tmp_path: Path) -> None:
     )
     result = verify(["--features", str(path)], tmp_path, lake=down)
     assert result.exit_code == EXIT_FAILED
-    assert statuses(tmp_path) == {"source.fake.rows": "fail", "web.fake.home": "skip"}
+    assert statuses(tmp_path) == {"source.fake.rows": "fail", "web.fake.home": "pass"}
     item = report_of(tmp_path)["items"][0]
     assert item["reasons"] == [
         "`lume ingest fake rows --since 2026-11-03 --today 2026-12-10` exited 1"
@@ -301,20 +305,21 @@ class FakeApi:
         return self.reply
 
 
-def test_api_route_is_called_and_page_is_skipped_with_a_warning(
-    tmp_path: Path,
-) -> None:
+def test_api_route_is_called_and_page_is_opened(tmp_path: Path, chromium: None) -> None:
     api = FakeApi(ApiReply(200, b"{}", 0.01))
     args = ["--features", str(FAKE_MAP), "--kind", "api_route"]
-    cli = build_cli(load=lambda: Registry(sources={}), providers=Providers(api=api))
+    cli = build_cli(
+        load=lambda: Registry(sources={}),
+        providers=Providers(api=api, web=static_site),
+    )
     result = CliRunner().invoke(cli, ["verify", *args, "--report-dir", str(tmp_path)])
     assert result.exit_code == 0, result.output
     assert "PASS   api.fake.health" in result.output
     assert api.calls == ["GET /v1/health"]
     result = verify(["--features", str(FAKE_MAP), "--id", "web.fake.home"], tmp_path)
     assert result.exit_code == 0, result.output
-    (item,) = report_of(tmp_path)["items"]
-    assert item["warnings"] == ["page checks arrive with T16; / not opened"]
+    assert statuses(tmp_path) == {"web.fake.home": "pass"}
+    assert (tmp_path / "screens" / "web.fake.home.png").is_file()
 
 
 def test_unknown_id_is_a_usage_error(tmp_path: Path) -> None:
@@ -424,3 +429,73 @@ def test_bronze_item_fails_when_postgres_is_down(tmp_path: Path) -> None:
     assert result.exit_code == EXIT_FAILED
     (item,) = report_of(tmp_path)["items"]
     assert item["reasons"][0].startswith("cannot connect to Postgres")
+
+
+class BrokenClose:
+    def __init__(self, closed: list[str], name: str) -> None:
+        self.closed = closed
+        self.name = name
+
+    def __call__(self) -> "BrokenClose":
+        return self
+
+    def __enter__(self) -> "BrokenClose":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.closed.append(self.name)
+        msg = f"{self.name} will not close"
+        raise OSError(msg)
+
+    def request(self, method: str, target: str) -> ApiReply:
+        return ApiReply(200, b"{}", 0.01)
+
+
+class BrokenSite:
+    def __init__(self, closed: list[str]) -> None:
+        self.closed = closed
+        self.served = static_site()
+
+    def __enter__(self) -> WebSite:
+        return self.served.__enter__()
+
+    def __exit__(self, *exc: object) -> None:
+        self.served.__exit__(None, None, None)
+        self.closed.append("site")
+        msg = "site will not close"
+        raise OSError(msg)
+
+
+def test_every_resource_closes_and_the_report_is_written_when_one_fails(
+    tmp_path: Path, chromium: None
+) -> None:
+    closed: list[str] = []
+    api = BrokenClose(closed, "api")
+    path = write(
+        tmp_path,
+        "map.yaml",
+        "- id: api.a\n  kind: api_route\n  request: GET /v1/a\n"
+        "- id: web.a\n  kind: page\n  url: /\n",
+    )
+    cli = build_cli(
+        load=lambda: Registry(sources={}),
+        providers=Providers(api=api, web=lambda: BrokenSite(closed)),
+    )
+    result = CliRunner().invoke(
+        cli, ["verify", "--features", str(path), "--report-dir", str(tmp_path)]
+    )
+    assert result.exit_code == 1
+    assert "closing the API or site failed: site will not close" in result.output
+    assert sorted(closed) == ["api", "site"]
+    assert statuses(tmp_path) == {"api.a": "pass", "web.a": "pass"}
+
+
+def test_a_new_run_removes_screenshots_of_the_last(
+    tmp_path: Path, chromium: None
+) -> None:
+    screens = tmp_path / "screens"
+    screens.mkdir()
+    (screens / "web.old.png").write_bytes(b"old")
+    result = verify(["--features", str(FAKE_MAP), "--id", "web.fake.home"], tmp_path)
+    assert result.exit_code == 0, result.output
+    assert sorted(path.name for path in screens.iterdir()) == ["web.fake.home.png"]

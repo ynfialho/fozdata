@@ -32,8 +32,9 @@ from lume_cli.ingest_options import CASSETTE_DIR, IngestOptions, cassette_path
 from lume_cli.keys import DsnFactory, dsn_from_settings, keys_command
 from lume_cli.transform import transform_command
 from lume_cli.verify.command import verify_command
-from lume_cli.verify.context import ApiFactory, Context
+from lume_cli.verify.context import ApiFactory, Context, WebFactory
 from lume_cli.verify.local_api import local_api
+from lume_cli.verify.web_site import portal
 
 RegistryLoader = Callable[[], Registry]
 LakeFactory = Callable[[], Lake]
@@ -142,6 +143,7 @@ class Providers:
 
     dsn: DsnFactory = dsn_from_settings
     api: ApiFactory = local_api
+    web: WebFactory = portal
 
 
 def build_cli(
@@ -230,7 +232,13 @@ def build_cli(
 
     cli.add_command(_load_command(registry, names, lake_factory, connection_factory))
     context = Context(
-        cli, registry, lake_factory, connection_factory, base, provided.api
+        cli,
+        registry,
+        lake_factory,
+        connection_factory,
+        base,
+        provided.api,
+        provided.web,
     )
     cli.add_command(verify_command(context))
     cli.add_command(transform_command())

@@ -1,4 +1,7 @@
 # Values for {sample.<name>} placeholders in the feature maps of this folder.
 # Each entry maps a name to one value, for example:
 #   supplier_cnpj: "00000000000191"
-{}
+# The CNPJs below are in the gold tables the cassettes build (see ci.yml).
+supplier_cnpj: "71134688000140"
+buyer_cnpj: "00394502000144"
+sanctioned_supplier_cnpj: "10340517000183"

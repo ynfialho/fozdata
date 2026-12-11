@@ -126,9 +126,11 @@ def markdown(reports: Sequence[ItemReport], generated_at: datetime) -> str:
 
 
 def clear_reports(folder: Path) -> None:
-    """Remove the reports of an earlier run, so none outlives a failed start."""
+    """Remove the reports and screenshots of an earlier run."""
     for name in (REPORT_MD, REPORT_JSON):
         (folder / name).unlink(missing_ok=True)
+    for screenshot in (folder / SCREENS).glob("*.png"):
+        screenshot.unlink()
 
 
 def write_reports(

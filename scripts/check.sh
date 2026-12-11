@@ -45,7 +45,24 @@ uv run sqlfluff lint transform/
 echo "==> no comments"
 uv run python scripts/check_no_comments.py
 
+echo "==> web lint and types"
+if command -v pnpm >/dev/null 2>&1; then
+  pnpm --dir web install --frozen-lockfile --silent
+  pnpm --dir web lint
+  pnpm --dir web typecheck
+elif [[ "${CI:-}" == "true" ]]; then
+  echo "pnpm is required in CI but was not found" >&2
+  exit 1
+else
+  echo "WARNING: pnpm not installed locally; skipping web checks (CI enforces them)." >&2
+fi
+
 if [[ "$fast" -eq 0 ]]; then
+  if command -v pnpm >/dev/null 2>&1; then
+    echo "==> web tests"
+    pnpm --dir web test
+  fi
+
   echo "==> pytest (coverage >= 80%)"
   uv run pytest --cov --cov-fail-under=80
 

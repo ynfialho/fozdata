@@ -159,11 +159,18 @@ class PageExpect(_Strict):
 
     status: int = 200
     contains: tuple[Name, ...] = ()
+    title_contains: tuple[Name, ...] = ()
+    description_contains: tuple[Name, ...] = ()
     screenshot: bool = False
 
 
 class PageItem(_Item):
-    """Open a public page. Checked from T16 on; skipped until then."""
+    """Open a public page of the portal in a browser and check what it shows.
+
+    ``contains`` texts must be visible, ``title_contains`` and
+    ``description_contains`` must be in the ``<title>`` and the meta
+    description, and ``screenshot`` saves a full-page PNG.
+    """
 
     kind: Literal["page"]
     url: Annotated[str, StringConstraints(pattern=r"^/")]

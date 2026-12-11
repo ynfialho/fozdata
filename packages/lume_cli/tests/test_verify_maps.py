@@ -198,7 +198,8 @@ def test_unknown_sample_points_at_its_line(tmp_path: Path) -> None:
 
 def test_missing_samples_file_means_no_samples(tmp_path: Path) -> None:
     assert load_samples(tmp_path / "samples.yaml") == {}
-    assert load_samples(REPO / "features" / "samples.yaml") == {}
+    committed = load_samples(REPO / "features" / "samples.yaml")
+    assert {"supplier_cnpj", "buyer_cnpj"} <= committed.keys()
 
 
 @pytest.mark.parametrize(
