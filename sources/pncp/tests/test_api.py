@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 import respx
 from lume_common.types import Partition
-from lume_http import HttpClient
+from lume_http import HttpClient, HttpStatusError
 from lume_source_pncp.api import (
     BASE_URL,
     MAX_WALKS,
@@ -19,6 +19,7 @@ from lume_source_pncp.api import (
     modality_ids,
     parse_control_number,
     read_array,
+    read_array_if_present,
     walk_pages,
 )
 from lume_source_pncp.procurements import UPDATES_PATH, Procurements
@@ -297,5 +298,28 @@ def test_untyped_eleven_digit_identifier_is_masked() -> None:
 def test_companies_are_kept() -> None:
     record = {"tipo": "PJ", "id": "12345678000199", "name": "ACME"}
     assert mask_natural_person(record, "tipo", "id", "name") is record
-    foreign = {"tipo": "PE", "id": "X123", "name": "ACME"}
-    assert mask_natural_person(foreign, "tipo", "id", "name") is foreign
+
+
+@pytest.mark.parametrize("kind", ["PF", "PE"])
+def test_natural_person_kinds_are_masked(kind: str) -> None:
+    record = {"tipo": kind, "id": "X1", "name": "A B"}
+    masked = mask_natural_person(record, "tipo", "id", "name")
+    assert (masked["id"], masked["name"]) == (None, None)
+
+
+def test_punctuated_eleven_digit_identifier_is_masked() -> None:
+    record = {"tipo": "PJ", "id": "123.456.789-01", "name": "A B"}
+    assert mask_natural_person(record, "tipo", "id", "name")["id"] is None
+
+
+def test_gone_status_is_an_empty_array(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(f"{BASE_URL}/gone").respond(404)
+    assert read_array_if_present(http, "gone") == []
+
+
+def test_other_status_is_raised(respx_mock: respx.MockRouter, http: HttpClient) -> None:
+    respx_mock.get(f"{BASE_URL}/bad").respond(400)
+    with pytest.raises(HttpStatusError):
+        read_array_if_present(http, "bad")

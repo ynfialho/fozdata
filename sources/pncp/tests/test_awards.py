@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 import respx
 from lume_common.types import Partition
-from lume_http import HttpClient
+from lume_http import HttpClient, HttpStatusError
 from lume_source_pncp.api import BASE_URL, UnexpectedPayloadError
 from lume_source_pncp.awards import Awards
 from lume_source_pncp.procurement_items import PROCUREMENT_KEY, ProcurementItems
@@ -147,3 +147,49 @@ def test_malformed_awarded_item_is_an_error(
 ) -> None:
     with pytest.raises(UnexpectedPayloadError):
         fetch(http, bad)
+
+
+@pytest.mark.parametrize("status", [404, 410])
+def test_gone_results_are_no_records(
+    status: int, respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(RESULTS).respond(status)
+    assert fetch(http, item()) == []
+
+
+def test_other_errors_still_fail(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(RESULTS).respond(403)
+    with pytest.raises(HttpStatusError):
+        fetch(http, item())
+
+
+def test_payload_keys_are_kept_when_they_agree(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    body = [{"sequencialResultado": 1, PROCUREMENT_KEY: CONTROL, "numeroItem": 3}]
+    respx_mock.get(RESULTS).respond(200, json=body)
+    assert fetch(http, item()) == body
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"sequencialResultado": 1, PROCUREMENT_KEY: "other"},
+        {"sequencialResultado": 1, "numeroItem": 4},
+    ],
+)
+def test_payload_keys_that_disagree_are_an_error(
+    body: dict[str, Any], respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(RESULTS).respond(200, json=[body])
+    with pytest.raises(UnexpectedPayloadError):
+        fetch(http, item())
+
+
+def test_boolean_item_number_is_an_error(http: HttpClient) -> None:
+    with pytest.raises(UnexpectedPayloadError):
+        fetch(
+            http, {PROCUREMENT_KEY: CONTROL, "numeroItem": True, "temResultado": True}
+        )

@@ -1,5 +1,6 @@
 """PNCP procurement items against the recorded cassette of 2026-12-06."""
 
+import itertools
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from datetime import date
@@ -8,9 +9,10 @@ from typing import Any, cast
 import pytest
 import respx
 from lume_common.types import Partition
-from lume_http import HttpClient
+from lume_http import HttpClient, HttpStatusError
 from lume_source_pncp.api import BASE_URL, MAX_PAGE_SIZE, UnexpectedPayloadError
 from lume_source_pncp.procurement_items import (
+    MAX_ITEM_PAGES,
     PROCUREMENT_KEY,
     ProcurementItems,
 )
@@ -18,6 +20,7 @@ from lume_source_pncp.procurements import ID_FIELD, Procurements
 
 DAY = "2026-12-06"
 ITEMS_ON_DAY = 419
+PAGES_READ = 2
 PARTITION = Partition("pncp", "procurement_items", DAY)
 Replay = Callable[[str, str], AbstractContextManager[Any]]
 CONTROL = "00394452000103-1-000007/2026"
@@ -129,3 +132,66 @@ def test_procurement_without_a_control_number_is_an_error(http: HttpClient) -> N
     upstream = FakeUpstream({"procurements": [{"other": 1}]})
     with pytest.raises(UnexpectedPayloadError):
         fetch(http, upstream)
+
+
+def test_walk_stops_at_a_page_without_new_items(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    full = [{"numeroItem": number} for number in range(1, MAX_PAGE_SIZE + 1)]
+    route = respx_mock.get(ITEMS)
+    route.side_effect = [
+        respx.MockResponse(200, json=full),
+        respx.MockResponse(200, json=full),
+    ]
+    assert len(fetch(http, only())) == MAX_PAGE_SIZE
+    assert route.call_count == PAGES_READ
+
+
+def test_walk_stops_at_an_empty_page(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    full = [{"numeroItem": number} for number in range(1, MAX_PAGE_SIZE + 1)]
+    route = respx_mock.get(ITEMS)
+    route.side_effect = [respx.MockResponse(200, json=full), respx.MockResponse(204)]
+    assert len(fetch(http, only())) == MAX_PAGE_SIZE
+    assert route.call_count == PAGES_READ
+
+
+def test_walk_has_a_page_cap(respx_mock: respx.MockRouter, http: HttpClient) -> None:
+    def page(request: object) -> respx.MockResponse:
+        del request
+        start = next(counter) * MAX_PAGE_SIZE
+        return respx.MockResponse(
+            200, json=[{"numeroItem": start + n} for n in range(MAX_PAGE_SIZE)]
+        )
+
+    counter = itertools.count()
+    route = respx_mock.get(ITEMS)
+    route.side_effect = page
+    with pytest.raises(UnexpectedPayloadError, match="pages"):
+        fetch(http, only())
+    assert route.call_count == MAX_ITEM_PAGES
+
+
+@pytest.mark.parametrize("status", [404, 410])
+def test_gone_procurement_has_no_items(
+    status: int, respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(ITEMS).respond(status)
+    assert fetch(http, only()) == []
+
+
+def test_other_errors_still_fail(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(ITEMS).respond(403)
+    with pytest.raises(HttpStatusError):
+        fetch(http, only())
+
+
+def test_boolean_item_number_is_an_error(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(ITEMS).respond(200, json=[{"numeroItem": True}])
+    with pytest.raises(UnexpectedPayloadError):
+        fetch(http, only())

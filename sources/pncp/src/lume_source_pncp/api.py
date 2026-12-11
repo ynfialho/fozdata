@@ -15,13 +15,17 @@ where records can leave the filter but never enter it.
 """
 
 import json
+import logging
 import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, cast
 
+from lume_http import HttpStatusError
 from lume_ingest.contract import HttpClient, HttpConfig, Partition
+
+logger = logging.getLogger(__name__)
 
 BASE_URL = "https://pncp.gov.br/api"
 REQUESTS_PER_SECOND = 0.5
@@ -81,8 +85,28 @@ def read_array(
     return cast("list[dict[str, Any]]", items)
 
 
+def read_array_if_present(
+    http: HttpClient, path: str, params: Mapping[str, str] | None = None
+) -> list[dict[str, Any]]:
+    """Like ``read_array``, but a 404 or 410 answer is an empty list, logged."""
+    try:
+        return read_array(http, path, params)
+    except HttpStatusError as error:
+        if error.status not in GONE_STATUSES:
+            raise
+        logger.warning("%s is gone (HTTP %d), skipped", path, error.status)
+        return []
+
+
+def is_item_number(value: object) -> bool:
+    """Return whether ``value`` is an integer item number, not a bool."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 CONTROL_NUMBER = re.compile(r"^(?P<cnpj>\d{14})-\d+-(?P<sequence>\d+)/(?P<year>\d{4})$")
-NATURAL_PERSON = "PF"
+NATURAL_PERSON_KINDS = frozenset({"PF", "PE"})
+GONE_STATUSES = frozenset({404, 410})
+PERSON_DIGITS = 11
 
 
 @dataclass(frozen=True)
@@ -116,14 +140,14 @@ def mask_natural_person(
 ) -> dict[str, Any]:
     """Return ``record`` without the identifier and name of a natural person.
 
-    A party whose ``kind`` is PF, or whose identifier has 11 digits, is a
-    person, not a company: both fields become null so the lake never stores
-    a personal document.
+    A party whose ``kind`` is PF or PE (foreign natural person), or whose
+    identifier has 11 digits once punctuation is removed, is a person, not a
+    company: both fields become null so the lake never stores a personal
+    document.
     """
     value = record.get(identifier)
-    person = record.get(kind) == NATURAL_PERSON or (
-        isinstance(value, str) and re.fullmatch(r"\d{11}", value) is not None
-    )
+    digits = re.sub(r"\D", "", value) if isinstance(value, str) else ""
+    person = record.get(kind) in NATURAL_PERSON_KINDS or len(digits) == PERSON_DIGITS
     if not person:
         return record
     return {**record, identifier: None, name: None}
