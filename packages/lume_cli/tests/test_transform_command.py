@@ -1,0 +1,424 @@
+"""Tests for ``lume transform`` and the gold tables the registry describes.
+
+The unit tests drive the command with a fake dbt runner. The integration
+test creates a throwaway database, fills its bronze tables with a sample of
+the cassette records (tests/bronze_sample.ndjson), runs the real dbt build
+twice and checks every registry dataset against the gold tables.
+"""
+
+import json
+import uuid
+from collections.abc import Iterator, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+import psycopg
+import pytest
+from click.testing import CliRunner
+from fake_source.database import connect_postgres, database_url
+from lume_bronze.ddl import ensure_table, table_identifier
+from lume_cli.main import build_cli
+from lume_cli.transform import (
+    QUIET_ENV,
+    dbt_arguments,
+    dbt_environment,
+    dbt_executable,
+    default_project_dir,
+    run_dbt,
+    transform_command,
+)
+from lume_common.settings import Settings
+from lume_datasets.registry import (
+    CURSOR_COLUMNS,
+    TOMBSTONE_COLUMN,
+    DatasetSpec,
+    load_registry,
+)
+from lume_ingest.registry import Registry
+from psycopg import Connection, sql
+
+REPO = Path(__file__).resolve().parents[3]
+PROJECT = REPO / "transform"
+SAMPLE = Path(__file__).resolve().parent / "bronze_sample.ndjson"
+DECODED_AT_SIGN = "s@cret"
+URL = "postgresql://lume:s%40cret@db.local:6543/lake"
+EXIT_USAGE = 2
+
+
+class FakeDbt:
+    def __init__(self, code: int = 0) -> None:
+        self.code = code
+        self.calls: list[tuple[list[str], dict[str, str]]] = []
+
+    def __call__(self, arguments: Sequence[str], environment: Mapping[str, str]) -> int:
+        self.calls.append((list(arguments), dict(environment)))
+        return self.code
+
+
+def settings_for(url: str) -> Settings:
+    return Settings.model_validate({"database_url": url})
+
+
+def test_environment_splits_the_database_url() -> None:
+    environment = dbt_environment(URL)
+    assert environment["LUME_DBT_HOST"] == "db.local"
+    assert environment["LUME_DBT_PORT"] == "6543"
+    assert environment["LUME_DBT_USER"] == "lume"
+    assert environment["LUME_DBT_PASSWORD"] == DECODED_AT_SIGN
+    assert environment["LUME_DBT_DBNAME"] == "lake"
+    assert environment["DO_NOT_TRACK"] == "1"
+
+
+def test_environment_defaults_the_port_and_password() -> None:
+    environment = dbt_environment("postgres://lume@db.local/lake")
+    assert environment["LUME_DBT_PORT"] == "5432"
+    assert environment["LUME_DBT_PASSWORD"] == ""
+    assert environment["LUME_DBT_SSLMODE"] == "prefer"
+
+
+def test_environment_passes_ssl_and_timeout_parameters() -> None:
+    environment = dbt_environment(f"{URL}?sslmode=require&connect_timeout=3")
+    assert environment["LUME_DBT_SSLMODE"] == "require"
+    assert environment["LUME_DBT_CONNECT_TIMEOUT"] == "3"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "mysql://lume@db.local/lake",
+        "postgresql://lume@db.local/",
+        "postgresql://db.local/lake",
+        "postgresql:///lake",
+        "postgresql://lume@db.local:port/lake",
+        "postgresql://lume@db.local:99999/lake",
+        "postgresql://lume@db.local/lake?application_name=x",
+    ],
+)
+def test_environment_rejects_other_urls(url: str) -> None:
+    with pytest.raises(Exception, match="LUME_DATABASE_URL"):
+        dbt_environment(url)
+
+
+def test_project_dir_is_found_from_a_subfolder() -> None:
+    assert default_project_dir(PROJECT / "models" / "gold") == PROJECT
+
+
+def test_project_dir_is_required_outside_the_repository(tmp_path: Path) -> None:
+    with pytest.raises(Exception, match="--project-dir"):
+        default_project_dir(tmp_path)
+
+
+def test_arguments_build_the_project() -> None:
+    assert dbt_arguments(PROJECT, False, ()) == [
+        "build",
+        "--project-dir",
+        str(PROJECT),
+        "--profiles-dir",
+        str(PROJECT),
+    ]
+    assert dbt_arguments(PROJECT, True, ("gold", "silver"))[-5:] == [
+        "--full-refresh",
+        "--select",
+        "gold",
+        "--select",
+        "silver",
+    ]
+
+
+def test_dbt_is_installed_beside_python() -> None:
+    assert Path(dbt_executable()).name == "dbt"
+
+
+def test_command_runs_dbt_build_with_the_derived_environment() -> None:
+    fake = FakeDbt()
+    command = transform_command(fake, lambda: settings_for(URL))
+    result = CliRunner().invoke(
+        command, ["--project-dir", str(PROJECT), "--select", "gold"]
+    )
+    assert result.exit_code == 0, result.output
+    ((arguments, environment),) = fake.calls
+    assert arguments == dbt_arguments(PROJECT, False, ("gold",))
+    assert environment["LUME_DBT_DBNAME"] == "lake"
+    assert QUIET_ENV.items() <= environment.items()
+
+
+def test_command_exits_with_the_dbt_code() -> None:
+    command = transform_command(FakeDbt(code=1), lambda: settings_for(URL))
+    result = CliRunner().invoke(command, ["--project-dir", str(PROJECT)])
+    assert result.exit_code == 1
+
+
+def test_command_refuses_a_bad_url() -> None:
+    command = transform_command(FakeDbt(), lambda: settings_for("mysql://x@y/z"))
+    result = CliRunner().invoke(command, ["--project-dir", str(PROJECT)])
+    assert result.exit_code == EXIT_USAGE
+    assert "LUME_DATABASE_URL" in result.output
+
+
+def test_lume_lists_the_transform_command() -> None:
+    cli = build_cli(load=lambda: Registry(sources={}))
+    result = CliRunner().invoke(cli, ["transform", "--help"])
+    assert result.exit_code == 0
+    assert "dbt build" in result.output
+
+
+@pytest.fixture
+def scratch_database() -> Iterator[str]:
+    admin = connect_postgres()
+    name = f"lume_t_{uuid.uuid4().hex[:12]}"
+    with admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+        parts = urlsplit(database_url())
+        yield urlunsplit(parts._replace(path=f"/{name}"))
+        admin.execute(
+            sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name))
+        )
+
+
+def insert(
+    connection: Connection[Any],
+    table: str,
+    partition_key: str,
+    payload: dict[str, Any],
+    run_id: str = "RUN1",
+) -> None:
+    source, dataset = table.split("__")
+    ensure_table(connection, source, dataset)
+    connection.execute(
+        sql.SQL(
+            "INSERT INTO {} (partition_key, run_id, schema_version, record_no, "
+            "payload, payload_hash) VALUES (%s, %s, 1, "
+            "(SELECT count(*) + 1 FROM {}), %s::jsonb, 'h')"
+        ).format(table_identifier(source, dataset), table_identifier(source, dataset)),
+        (partition_key, run_id, json.dumps(payload)),
+    )
+
+
+def load_sample(connection: Connection[Any]) -> None:
+    for line in SAMPLE.read_text("utf-8").splitlines():
+        row = json.loads(line)
+        insert(connection, row["table"], row["partition_key"], row["payload"])
+
+
+def first_payload(connection: Connection[Any], table: str, **match: str) -> Any:
+    source, dataset = table.split("__")
+    conditions = [
+        sql.SQL("payload ->> {} = {}").format(sql.Literal(key), sql.Literal(value))
+        for key, value in match.items()
+    ]
+    where = sql.SQL(" AND ").join([sql.SQL("TRUE"), *conditions])
+    row = connection.execute(
+        sql.SQL("SELECT payload FROM {} WHERE {} ORDER BY record_no LIMIT 1").format(
+            table_identifier(source, dataset), where
+        )
+    ).fetchone()
+    assert row is not None
+    return dict(row[0])
+
+
+def columns(connection: Connection[Any], dataset: DatasetSpec) -> set[str]:
+    rows = connection.execute(
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_schema = %s AND table_name = %s",
+        (dataset.schema_name, dataset.table_name),
+    ).fetchall()
+    return {str(name) for (name,) in rows}
+
+
+def index_columns(connection: Connection[Any], dataset: DatasetSpec) -> list[list[str]]:
+    rows = connection.execute(
+        "SELECT array_agg(a.attname ORDER BY k.position) "
+        "FROM pg_index i "
+        "CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY AS k(attnum, position) "
+        "JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum "
+        "WHERE i.indrelid = %s::regclass GROUP BY i.indexrelid",
+        (dataset.table,),
+    ).fetchall()
+    return [list(names) for (names,) in rows]
+
+
+def updated_at(connection: Connection[Any], dataset: DatasetSpec) -> dict[int, Any]:
+    rows = connection.execute(
+        sql.SQL("SELECT row_id, updated_at FROM {}").format(
+            sql.Identifier(dataset.schema_name, dataset.table_name)
+        )
+    ).fetchall()
+    return {int(row_id): stamp for row_id, stamp in rows}
+
+
+def snapshot(connection: Connection[Any]) -> dict[str, dict[int, Any]]:
+    return {
+        dataset.name: updated_at(connection, dataset) for dataset in load_registry()
+    }
+
+
+def moved(before: dict[int, Any], after: dict[int, Any]) -> set[int]:
+    return {row for row, stamp in after.items() if before.get(row) != stamp}
+
+
+def build(url: str) -> None:
+    command = transform_command(run_dbt, lambda: settings_for(url))
+    result = CliRunner().invoke(command, ["--project-dir", str(PROJECT)])
+    assert result.exit_code == 0, result.output
+
+
+def fetch_one(connection: Connection[Any], query: str, *params: object) -> Any:
+    row = connection.execute(query.encode(), params).fetchone()
+    assert row is not None, query
+    return row
+
+
+def test_gold_tables_match_the_registry_and_rebuild_without_changes(
+    scratch_database: str,
+) -> None:
+    with psycopg.connect(scratch_database, autocommit=True) as connection:
+        load_sample(connection)
+        build(scratch_database)
+        first = snapshot(connection)
+        for dataset in load_registry():
+            assert dataset.license.strip(), dataset.name
+            assert dataset.attribution.strip(), dataset.name
+            assert isinstance(dataset.redistributable, bool), dataset.name
+            found = columns(connection, dataset)
+            assert found, f"{dataset.table} does not exist"
+            assert set(dataset.fields) <= found, dataset.name
+            assert {*CURSOR_COLUMNS, TOMBSTONE_COLUMN} <= found, dataset.name
+            indexes = index_columns(connection, dataset)
+            assert list(CURSOR_COLUMNS) in indexes, dataset.name
+            for key in dataset.entity_keys:
+                assert any(index[0] == key.column for index in indexes), key
+            assert first[dataset.name], f"{dataset.table} is empty"
+        build(scratch_database)
+        assert snapshot(connection) == first
+
+
+ORPHAN_BUYER = "11222333000181"
+ORPHAN_PROCUREMENT = f"{ORPHAN_BUYER}-1-000001/2026"
+NAME_WITH_ID = "JOAO DA SILVA 12345678901"
+
+
+def test_silver_cleans_names_and_company_covers_every_buyer(
+    scratch_database: str,
+) -> None:
+    with psycopg.connect(scratch_database, autocommit=True) as connection:
+        load_sample(connection)
+        award = first_payload(connection, "pncp__awards", tipoPessoa="PJ")
+        insert(
+            connection,
+            "pncp__awards",
+            "2026-12-06",
+            {**award, "numeroControlePNCPCompra": ORPHAN_PROCUREMENT},
+        )
+        insert(
+            connection,
+            "pncp__awards",
+            "2026-12-06",
+            {
+                **award,
+                "sequencialResultado": 99,
+                "tipoPessoa": "PF",
+                "niFornecedor": None,
+                "nomeRazaoSocialFornecedor": "A PERSON",
+            },
+        )
+        company = first_payload(connection, "receita_cnpj__companies")
+        insert(
+            connection,
+            "receita_cnpj__companies",
+            "2026-11",
+            {**company, "cnpj_basico": "99999999", "razao_social": NAME_WITH_ID},
+        )
+        build(scratch_database)
+        buyer = fetch_one(
+            connection,
+            "SELECT count(*) FROM gold.company WHERE cnpj = %s",
+            ORPHAN_BUYER,
+        )
+        assert buyer == (1,)
+        person = fetch_one(
+            connection,
+            "SELECT supplier_name FROM silver.pncp__awards WHERE result_no = 99",
+        )
+        assert person == (None,)
+        name = fetch_one(
+            connection,
+            "SELECT legal_name FROM silver.receita_cnpj__companies "
+            "WHERE cnpj_root = '99999999'",
+        )
+        assert name == ("JOAO DA SILVA",)
+
+
+def test_gold_follows_source_recency_and_tombstones_vanished_keys(
+    scratch_database: str,
+) -> None:
+    with psycopg.connect(scratch_database, autocommit=True) as connection:
+        load_sample(connection)
+        build(scratch_database)
+        before = snapshot(connection)
+        procurement = first_payload(connection, "pncp__procurements")
+        insert(
+            connection,
+            "pncp__procurements",
+            "2000-01-01",
+            {
+                **procurement,
+                "objetoCompra": "an older version",
+                "dataAtualizacaoGlobal": "2000-01-01T00:00:00",
+            },
+            run_id="RELOAD",
+        )
+        build(scratch_database)
+        assert snapshot(connection) == before
+        insert(
+            connection,
+            "pncp__procurements",
+            "2099-01-01",
+            {
+                **procurement,
+                "objetoCompra": "a later version",
+                "dataAtualizacaoGlobal": "2099-01-01T00:00:00",
+            },
+            run_id="RUN2",
+        )
+        award = first_payload(connection, "pncp__awards", tipoPessoa="PJ")
+        insert(
+            connection,
+            "pncp__awards",
+            "2099-01-01",
+            {
+                **award,
+                "niFornecedor": ORPHAN_BUYER,
+                "dataAtualizacao": "2099-01-01T00:00:00",
+            },
+            run_id="RUN2",
+        )
+        build(scratch_database)
+        after = snapshot(connection)
+        changed = fetch_one(
+            connection,
+            "SELECT row_id, object_description, run_id FROM gold.procurements "
+            "WHERE procurement_id = %s",
+            procurement["numeroControlePNCP"],
+        )
+        assert changed[1:] == ("a later version", "RUN2")
+        assert moved(before["procurements"], after["procurements"]) == {changed[0]}
+        key = (award["numeroControlePNCPCompra"], award["numeroItem"])
+        old = fetch_one(
+            connection,
+            "SELECT deleted_at IS NOT NULL FROM gold.awards WHERE procurement_id = %s "
+            "AND item_no = %s AND supplier_cnpj = %s",
+            *key,
+            award["niFornecedor"],
+        )
+        new = fetch_one(
+            connection,
+            "SELECT deleted_at IS NULL FROM gold.awards WHERE procurement_id = %s "
+            "AND item_no = %s AND supplier_cnpj = %s",
+            *key,
+            ORPHAN_BUYER,
+        )
+        assert old == (True,)
+        assert new == (True,)
+        build(scratch_database)
+        assert snapshot(connection) == after

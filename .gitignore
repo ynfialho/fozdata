@@ -237,3 +237,9 @@ htmlcov/
 # Mutation testing stage (scripts/mutation.sh)
 .mutation/
 mutants/
+
+# dbt
+transform/target/
+transform/logs/
+transform/dbt_packages/
+transform/.user.yml

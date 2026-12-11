@@ -1,0 +1,219 @@
+version: 2
+
+models:
+  - name: company
+    columns:
+      - name: cnpj
+        data_tests:
+          - unique
+          - not_null
+      - name: row_id
+        data_tests:
+          - unique
+          - not_null
+      - name: updated_at
+        data_tests:
+          - not_null
+      - name: source_name
+        data_tests:
+          - not_null
+      - name: source_record_id
+        data_tests:
+          - not_null
+      - name: run_id
+        data_tests:
+          - not_null
+      - name: legal_name
+        data_tests:
+          - no_person_id
+      - name: trade_name
+        data_tests:
+          - no_person_id
+
+  - name: procurements
+    columns:
+      - name: procurement_id
+        data_tests:
+          - unique
+          - not_null
+      - name: buyer_cnpj
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('company')
+                field: cnpj
+      - name: row_id
+        data_tests:
+          - unique
+          - not_null
+      - name: updated_at
+        data_tests:
+          - not_null
+      - name: source_name
+        data_tests:
+          - not_null
+      - name: source_record_id
+        data_tests:
+          - not_null
+      - name: run_id
+        data_tests:
+          - not_null
+      - name: buyer_name
+        data_tests:
+          - no_person_id
+
+  - name: procurement_items
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [procurement_id, item_no]
+    columns:
+      - name: procurement_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('procurements')
+                field: procurement_id
+      - name: item_no
+        data_tests:
+          - not_null
+      - name: buyer_cnpj
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('company')
+                field: cnpj
+      - name: row_id
+        data_tests:
+          - unique
+          - not_null
+      - name: updated_at
+        data_tests:
+          - not_null
+      - name: source_name
+        data_tests:
+          - not_null
+      - name: source_record_id
+        data_tests:
+          - not_null
+      - name: run_id
+        data_tests:
+          - not_null
+  - name: awards
+    data_tests:
+      - unique_combination:
+          arguments:
+            columns: [procurement_id, item_no, supplier_cnpj]
+    columns:
+      - name: procurement_id
+        data_tests:
+          - not_null
+      - name: item_no
+        data_tests:
+          - not_null
+      - name: supplier_cnpj
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('company')
+                field: cnpj
+      - name: buyer_cnpj
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('company')
+                field: cnpj
+      - name: row_id
+        data_tests:
+          - unique
+          - not_null
+      - name: updated_at
+        data_tests:
+          - not_null
+      - name: source_name
+        data_tests:
+          - not_null
+      - name: source_record_id
+        data_tests:
+          - not_null
+      - name: run_id
+        data_tests:
+          - not_null
+      - name: supplier_name
+        data_tests:
+          - no_person_id
+
+  - name: contracts
+    columns:
+      - name: contract_id
+        data_tests:
+          - unique
+          - not_null
+      - name: buyer_cnpj
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('company')
+                field: cnpj
+      - name: supplier_cnpj
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('company')
+                field: cnpj
+      - name: row_id
+        data_tests:
+          - unique
+          - not_null
+      - name: updated_at
+        data_tests:
+          - not_null
+      - name: source_name
+        data_tests:
+          - not_null
+      - name: source_record_id
+        data_tests:
+          - not_null
+      - name: run_id
+        data_tests:
+          - not_null
+      - name: buyer_name
+        data_tests:
+          - no_person_id
+      - name: supplier_name
+        data_tests:
+          - no_person_id
+
+  - name: sanctions
+    columns:
+      - name: sanction_id
+        data_tests:
+          - unique
+          - not_null
+      - name: supplier_cnpj
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('company')
+                field: cnpj
+      - name: row_id
+        data_tests:
+          - unique
+          - not_null
+      - name: updated_at
+        data_tests:
+          - not_null
+      - name: source_name
+        data_tests:
+          - not_null
+      - name: source_record_id
+        data_tests:
+          - not_null
+      - name: run_id
+        data_tests:
+          - not_null
+      - name: supplier_name
+        data_tests:
+          - no_person_id

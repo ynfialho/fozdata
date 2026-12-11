@@ -1,0 +1,14 @@
+version: 2
+
+sources:
+  - name: bronze
+    schema: bronze
+    tables:
+      - name: pncp__procurements
+      - name: pncp__procurement_items
+      - name: pncp__awards
+      - name: pncp__contracts
+      - name: receita_cnpj__companies
+      - name: receita_cnpj__establishments
+      - name: cgu_sanctions__ceis
+      - name: cgu_sanctions__cnep
