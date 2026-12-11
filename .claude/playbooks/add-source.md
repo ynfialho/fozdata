@@ -71,6 +71,7 @@ Each step names the file it creates or changes and the command that confirms it.
    <source> = "lume_source_<source>:source"
    ```
 
+   With `auth_env`, also depend on `pydantic-settings>=2.6` (step 4).
    Add an empty `sources/<source>/src/lume_source_<source>/py.typed`.
    Confirm: `test -f sources/<source>/pyproject.toml`.
 
@@ -114,8 +115,13 @@ Each step names the file it creates or changes and the command that confirms it.
      per day or month of the inclusive range.
    - `fetch` (ndjson) yields the **raw upstream records**, unchanged: bronze
      stores the payload as is, and only silver (dbt) knows the shape. Drop
-     repeats of the natural key inside a partition, because pages can shift
-     while they are walked.
+     repeats of the natural key inside a partition.
+   - Offset pages over a filter that records can leave (such as an update
+     date) shift mid-walk and skip a record. When the upstream reports a
+     total, restart the walk if it changes between pages, a bounded number
+     of times, then raise.
+   - When partitions follow an update date, never ingest the current day:
+     later updates of that day would stay in it unread.
    - `download` (file) yields the original bytes; `parse` reads them back
      into records.
    - `lookback_days` must stay `0`. The runner redoes the N days before

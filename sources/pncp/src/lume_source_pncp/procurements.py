@@ -3,8 +3,10 @@
 The partition is the day of ``dataAtualizacaoGlobal``, the last change to the
 procurement or anything under it. A procurement rectified later leaves its
 old day and appears in the day of the rectification, so walking every day
-once yields the latest state of every procurement and needs no lookback.
-Repeats across days are resolved by natural key in silver.
+once, after the day is over, yields the latest state of every procurement
+and needs no lookback. Today's partition must not be ingested: later updates
+on the same day would stay in it unread. Repeats across days are resolved by
+natural key in silver.
 """
 
 from collections.abc import Iterator, Sequence
