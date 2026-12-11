@@ -34,7 +34,7 @@ members = ["packages/*", "sources/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages", "sources", "tests"]
-addopts = "--import-mode=importlib --record-mode=none --block-network --allowed-hosts=127.0.0.1,localhost"
+addopts = "--import-mode=importlib --record-mode=none --block-network --allowed-hosts=127.0.0.1,::1,localhost"
 
 [tool.coverage.run]
 source = ["packages", "sources"]

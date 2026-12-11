@@ -20,7 +20,7 @@ cp .env.example "$stage/.env.example"
 
 cat > "$stage/pyproject.toml" <<'TOML'
 [tool.pytest.ini_options]
-addopts = "--import-mode=importlib --record-mode=none --block-network --allowed-hosts=127.0.0.1,localhost"
+addopts = "--import-mode=importlib --record-mode=none --block-network --allowed-hosts=127.0.0.1,::1,localhost"
 
 [tool.mutmut]
 source_paths = ["src/lume_http/"]
