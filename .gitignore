@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Tooling
+.ruff_cache/
+.pyright/
+.coverage
+coverage.xml
+htmlcov/
+.verify/

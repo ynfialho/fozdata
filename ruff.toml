@@ -1,0 +1,15 @@
+target-version = "py312"
+line-length = 88
+
+[lint]
+select = [
+    "E", "F", "W", "I", "N", "UP", "B", "S", "ERA", "PL",
+    "C4", "SIM", "RET", "PERF", "TRY", "RUF", "C90",
+]
+
+[lint.mccabe]
+max-complexity = 10
+
+[lint.per-file-ignores]
+"**/tests/**" = ["S101"]
+"**/test_*.py" = ["S101"]
