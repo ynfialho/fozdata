@@ -55,3 +55,5 @@ jobs:
           uv run lume transform
       - name: Run all checks
         run: scripts/check.sh
+      - name: Verify the API routes over the built gold tables
+        run: uv run lume verify --kind api_route

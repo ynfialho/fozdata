@@ -10,7 +10,7 @@ import pytest
 from api_testing import scratch_database
 from click.testing import CliRunner, Result
 from lume_api.core.auth import hash_key, is_well_formed
-from lume_cli.main import build_cli
+from lume_cli.main import Providers, build_cli
 from lume_ingest.registry import Registry
 
 EXIT_ERROR = 1
@@ -24,7 +24,9 @@ def billing_db() -> Generator[str]:
 
 
 def lume(dsn: str, *args: str) -> Result:
-    cli = build_cli(load=lambda: Registry(sources={}), dsn_factory=lambda: dsn)
+    cli = build_cli(
+        load=lambda: Registry(sources={}), providers=Providers(dsn=lambda: dsn)
+    )
     return CliRunner().invoke(cli, ["keys", "create", *args])
 
 

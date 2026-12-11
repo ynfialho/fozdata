@@ -24,6 +24,7 @@ class ApiSettings(BaseSettings):
     problem_base: str = DEFAULT_PROBLEM_BASE
     pool_min_size: int = Field(default=1, ge=0)
     pool_max_size: int = Field(default=10, ge=1)
+    sync_lag_seconds: float = Field(default=300, ge=0)
 
     @classmethod
     def load(cls, env_file: str | None = ".env") -> Self:

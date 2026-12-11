@@ -4,9 +4,14 @@ import io
 import logging
 import traceback
 from collections.abc import Callable, Generator, Sequence
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from contextlib import (
+    AbstractContextManager,
+    contextmanager,
+    redirect_stderr,
+    redirect_stdout,
+)
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast
+from typing import Any, Literal, Protocol, cast
 
 import click
 from lume_ingest.manifest import Lake
@@ -81,6 +86,32 @@ def _exit_code(error: click.exceptions.Exit | SystemExit) -> int:
 
 
 @dataclass(frozen=True)
+class ApiReply:
+    """What an API call answered, and how long it took."""
+
+    status: int
+    body: bytes
+    seconds: float
+
+
+class ApiClient(Protocol):
+    """Calls the API over HTTP semantics: a method, a path with its query."""
+
+    def request(self, method: str, target: str) -> ApiReply:
+        """Send the request and return the reply."""
+        ...
+
+
+ApiFactory = Callable[[], AbstractContextManager[ApiClient]]
+
+
+def no_api() -> AbstractContextManager[ApiClient]:
+    """Fail: this context was built without an API to call."""
+    msg = "this lume command group has no API to verify"
+    raise click.UsageError(msg)
+
+
+@dataclass(frozen=True)
 class Context:
     """The ``lume`` group to run commands in, and where checks read from.
 
@@ -93,6 +124,7 @@ class Context:
     lake_factory: Callable[[], Lake]
     connection_factory: Callable[[], Connection[Any]]
     runner_config: RunnerConfig = field(default_factory=RunnerConfig)
+    api: ApiFactory = no_api
 
     def run(self, argv: Sequence[str]) -> CommandResult:
         """Run ``lume <argv>`` in this process, capturing its output and logs.

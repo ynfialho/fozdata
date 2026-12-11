@@ -98,6 +98,7 @@ class Reply:
     status: int
     headers: dict[str, str]
     body: bytes
+    chunks: int = 0
 
     def json(self) -> Any:
         """Return the body parsed as JSON."""
@@ -132,8 +133,16 @@ async def call(
     }
     messages: list[dict[str, Any]] = []
 
+    finished = asyncio.Event()
+    delivered = False
+
     async def receive() -> dict[str, Any]:
-        return {"type": "http.request", "body": b"", "more_body": False}
+        nonlocal delivered
+        if not delivered:
+            delivered = True
+            return {"type": "http.request", "body": b"", "more_body": False}
+        await finished.wait()
+        return {"type": "http.disconnect"}
 
     async def send(message: dict[str, Any]) -> None:
         messages.append(message)
@@ -143,6 +152,8 @@ async def call(
     except Exception:
         if not any(m["type"] == "http.response.start" for m in messages):
             raise
+    finally:
+        finished.set()
     start = next(m for m in messages if m["type"] == "http.response.start")
     body = b"".join(
         m.get("body", b"") for m in messages if m["type"] == "http.response.body"
@@ -151,4 +162,5 @@ async def call(
         bytes(name).decode().lower(): bytes(value).decode()
         for name, value in start.get("headers", [])
     }
-    return Reply(int(start["status"]), found, body)
+    chunks = sum(1 for m in messages if m["type"] == "http.response.body")
+    return Reply(int(start["status"]), found, body, chunks)

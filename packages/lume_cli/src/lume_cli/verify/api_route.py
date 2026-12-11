@@ -1,10 +1,79 @@
-"""The ``api_route`` executor. Registered now, implemented with the API (T14)."""
+"""The ``api_route`` executor: call a route and check status, time and records.
 
-from lume_cli.verify.context import Context, Outcome, skipped
+The request runs against the repository's own API (see ``local_api``). With
+``schema: <dataset>`` every record of the reply's ``data`` (or the reply
+itself, for a single record) must carry all the dataset's registry fields and
+nothing outside them besides the sync columns; ``min_records`` is the least
+number of records in ``data``.
+"""
+
+import json
+from typing import Any, cast
+
+from lume_datasets.registry import SYNC_COLUMNS, DatasetSpec, load_registry
+
+from lume_cli.verify.context import PASSED, Context, Outcome, failed
 from lume_cli.verify.schema import ApiRouteItem
+
+MS = 1000
+
+
+def records_of(body: Any) -> list[dict[str, Any]]:
+    """Return the records of a reply: its ``data`` list, or the reply itself."""
+    if not isinstance(body, dict):
+        return []
+    document = cast("dict[str, Any]", body)
+    data = document.get("data")
+    if isinstance(data, list):
+        return [r for r in cast("list[Any]", data) if isinstance(r, dict)]
+    return [document]
+
+
+def schema_problems(spec: DatasetSpec, records: list[dict[str, Any]]) -> list[str]:
+    """Return what is wrong with records measured against a dataset's fields."""
+    allowed = {*spec.fields, *SYNC_COLUMNS}
+    problems: list[str] = []
+    for position, record in enumerate(records):
+        missing = sorted(set(spec.fields) - record.keys())
+        extra = sorted(record.keys() - allowed)
+        if missing:
+            problems.append(f"record {position} lacks {', '.join(missing)}")
+        if extra:
+            problems.append(
+                f"record {position} has fields outside {spec.name}: {extra}"
+            )
+    return problems[:5]
 
 
 def check(item: ApiRouteItem, context: Context) -> Outcome:
-    """Skip with a warning until the API exists."""
-    del context
-    return skipped(f"api_route checks arrive with T14; {item.request} not called")
+    """Send the item's request and compare the reply with its expectations."""
+    method, _, target = item.request.partition(" ")
+    with context.api() as client:
+        reply = client.request(method, target)
+    expect = item.expect
+    reasons: list[str] = []
+    if reply.status != expect.status:
+        reasons.append(f"status {reply.status}, expected {expect.status}")
+    elapsed = reply.seconds * MS
+    if expect.max_ms is not None and elapsed > expect.max_ms:
+        reasons.append(f"took {elapsed:.0f} ms, over {expect.max_ms} ms")
+    if reply.status == expect.status and (
+        expect.response_schema or expect.min_records is not None
+    ):
+        try:
+            body = json.loads(reply.body)
+        except ValueError:
+            return failed(
+                *reasons, "reply is not JSON", output=reply.body[:300].decode()
+            )
+        records = records_of(body)
+        if expect.min_records is not None and len(records) < expect.min_records:
+            reasons.append(
+                f"{len(records)} records, expected at least {expect.min_records}"
+            )
+        if expect.response_schema:
+            spec = load_registry().get(expect.response_schema)
+            reasons.extend(schema_problems(spec, records))
+    if reasons:
+        return failed(*reasons, output=reply.body[:300].decode(errors="replace"))
+    return Outcome(PASSED)

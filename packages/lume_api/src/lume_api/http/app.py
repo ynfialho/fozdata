@@ -6,13 +6,14 @@ takes a token from the key's bucket (429), checks the monthly records quota
 ``RateLimit-*`` headers to every response after the key resolves. Routes that
 return records call :func:`charge`. Errors are RFC 9457 problem documents.
 
-Run it with ``uvicorn lume_api.http.app:create_app_from_settings --factory``.
+Dataset routes are added by ``lume_api.http.server``, which also builds the
+running application.
 """
 
 import asyncio
 import contextlib
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable, MutableMapping
+from collections.abc import Awaitable, Callable, MutableMapping
 from dataclasses import dataclass
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -321,30 +322,3 @@ def build_services(
         ),
         problem_base=api.problem_base,
     )
-
-
-def create_app_from_settings() -> FastAPI:
-    """Return the API configured by ``LUME_*`` and ``LUME_API_*`` settings."""
-    settings = Settings.load()
-    api = ApiSettings.load()
-
-    @contextlib.asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
-        connections = await open_connections(settings, api)
-        services = build_services(connections, settings, api)
-        app.state.services = services
-        app.state.connections = connections
-        stop = asyncio.Event()
-        flusher = asyncio.create_task(
-            flush_forever(services.meter, api.flush_interval_seconds, stop)
-        )
-        try:
-            yield
-        finally:
-            stop.set()
-            try:
-                await flusher
-            finally:
-                await close_connections(connections, services.meter)
-
-    return create_app(lifespan=lifespan, problem_base=api.problem_base)
