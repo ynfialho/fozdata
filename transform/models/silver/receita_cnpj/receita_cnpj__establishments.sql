@@ -15,7 +15,7 @@ select
     ) }} as cnpj,
     latest.payload ->> 'cnpj_basico' as cnpj_root,
     latest.payload ->> 'identificador_matriz_filial' = '1' as is_headquarters,
-    latest.payload ->> 'nome_fantasia' as trade_name,
+    {{ without_person_id("latest.payload ->> 'nome_fantasia'") }} as trade_name,
     latest.payload ->> 'situacao_cadastral' as registration_status_code,
     {{ compact_date("latest.payload ->> 'data_situacao_cadastral'") }}
         as registration_status_date,

@@ -23,6 +23,13 @@ models:
       - name: run_id
         data_tests:
           - not_null
+      - name: legal_name
+        data_tests:
+          - no_person_id
+      - name: trade_name
+        data_tests:
+          - no_person_id
+
   - name: procurements
     columns:
       - name: procurement_id
@@ -51,6 +58,10 @@ models:
       - name: run_id
         data_tests:
           - not_null
+      - name: buyer_name
+        data_tests:
+          - no_person_id
+
   - name: procurement_items
     data_tests:
       - unique_combination:
@@ -130,6 +141,10 @@ models:
       - name: run_id
         data_tests:
           - not_null
+      - name: supplier_name
+        data_tests:
+          - no_person_id
+
   - name: contracts
     columns:
       - name: contract_id
@@ -164,6 +179,13 @@ models:
       - name: run_id
         data_tests:
           - not_null
+      - name: buyer_name
+        data_tests:
+          - no_person_id
+      - name: supplier_name
+        data_tests:
+          - no_person_id
+
   - name: sanctions
     columns:
       - name: sanction_id
@@ -192,3 +214,6 @@ models:
       - name: run_id
         data_tests:
           - not_null
+      - name: supplier_name
+        data_tests:
+          - no_person_id

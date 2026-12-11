@@ -8,5 +8,7 @@ lumescope:
       user: "{{ env_var('LUME_DBT_USER', 'lumescope') }}"
       password: "{{ env_var('LUME_DBT_PASSWORD', '') }}"
       dbname: "{{ env_var('LUME_DBT_DBNAME', 'lumescope') }}"
+      sslmode: "{{ env_var('LUME_DBT_SSLMODE', 'prefer') }}"
+      connect_timeout: "{{ env_var('LUME_DBT_CONNECT_TIMEOUT', '10') | as_number }}"
       schema: public
       threads: 4

@@ -8,6 +8,7 @@ import pytest
 from lume_datasets.registry import (
     CURSOR_COLUMNS,
     ORIGIN_COLUMNS,
+    SYNC_COLUMNS,
     RegistryError,
     load_registry,
     parse_registry,
@@ -95,7 +96,7 @@ def test_not_redistributable_datasets_are_left_out_of_exports() -> None:
         ({"fields": ["procurement_id", "supplier_cnpj"]}, "origin columns"),
         (
             {"fields": ["procurement_id", "supplier_cnpj", "row_id", *ORIGIN_COLUMNS]},
-            "cursor columns",
+            "sync columns",
         ),
         (
             {"fields": ["procurement_id", "supplier_cnpj", "Bad", *ORIGIN_COLUMNS]},
@@ -139,3 +140,10 @@ def test_malformed_documents_are_rejected(text: str) -> None:
 
 def test_cursor_columns_are_the_api_cursor() -> None:
     assert CURSOR_COLUMNS == ("updated_at", "row_id")
+    assert SYNC_COLUMNS == ("updated_at", "row_id", "deleted_at")
+
+
+def test_fields_must_not_list_the_tombstone() -> None:
+    fields = ["procurement_id", "supplier_cnpj", "deleted_at", *ORIGIN_COLUMNS]
+    with pytest.raises(RegistryError, match="sync columns"):
+        parse_registry(dump(entry(fields=fields)))

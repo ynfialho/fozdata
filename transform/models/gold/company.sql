@@ -77,6 +77,17 @@ referenced as (
     from {{ ref('pncp__awards') }}
     union all
     select
+        {{ cnpj('left(procurement_id, 14)') }} as cnpj,
+        null as company_name,
+        1 as source_rank,
+        'pncp' as source_name,
+        procurement_id || '#' || item_no || '#' || result_no as source_record_id,
+        partition_key,
+        run_id,
+        loaded_at
+    from {{ ref('pncp__awards') }}
+    union all
+    select
         buyer_cnpj as cnpj,
         buyer_name as company_name,
         1 as source_rank,
@@ -121,29 +132,42 @@ referenced as (
     from {{ ref('cgu_sanctions__cnep') }}
 ),
 
+ordered as (
+    select
+        referenced.*,
+        row_number() over (
+            partition by referenced.cnpj
+            order by
+                referenced.source_rank,
+                referenced.partition_key,
+                referenced.source_record_id
+        ) as reference_rank,
+        row_number() over (
+            partition by referenced.cnpj
+            order by
+                referenced.company_name is null,
+                referenced.source_rank,
+                referenced.partition_key,
+                referenced.source_record_id
+        ) as name_rank
+    from referenced
+    where referenced.cnpj is not null
+),
+
 chosen as (
     select
-        ranked.cnpj,
-        ranked.company_name,
-        ranked.source_name,
-        ranked.source_record_id,
-        ranked.run_id,
-        ranked.loaded_at
-    from (
-        select
-            referenced.*,
-            row_number() over (
-                partition by referenced.cnpj
-                order by
-                    referenced.source_rank,
-                    referenced.company_name is null,
-                    referenced.partition_key,
-                    referenced.source_record_id
-            ) as reference_rank
-        from referenced
-        where referenced.cnpj is not null
-    ) as ranked
-    where ranked.reference_rank = 1
+        reference.cnpj,
+        named.company_name,
+        reference.source_name,
+        reference.source_record_id,
+        reference.run_id,
+        reference.loaded_at
+    from ordered as reference
+    inner join ordered as named
+        on
+            reference.cnpj = named.cnpj
+            and named.name_rank = 1
+    where reference.reference_rank = 1
 ),
 
 candidate as (

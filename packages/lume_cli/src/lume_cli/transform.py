@@ -12,7 +12,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlsplit
 
 import click
 from lume_common.settings import Settings
@@ -20,6 +20,13 @@ from lume_common.settings import Settings
 DBT_PROJECT = Path("transform")
 DBT_PROJECT_FILE = "dbt_project.yml"
 DEFAULT_PORT = 5432
+DEFAULT_SSLMODE = "prefer"
+DEFAULT_CONNECT_TIMEOUT = "10"
+QUERY_PARAMETERS = {
+    "sslmode": "LUME_DBT_SSLMODE",
+    "connect_timeout": "LUME_DBT_CONNECT_TIMEOUT",
+}
+URL_FORMAT = "postgresql://user:password@host:port/db[?sslmode=&connect_timeout=]"
 QUIET_ENV = {
     "DO_NOT_TRACK": "1",
     "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
@@ -32,27 +39,42 @@ DbtRunner = Callable[[Sequence[str], Mapping[str, str]], int]
 def dbt_environment(database_url: str) -> dict[str, str]:
     """Return the LUME_DBT_* variables the dbt profile reads for a URL.
 
-    Raises click.UsageError when the URL is not a postgres URL with a host,
-    a user and a database name.
+    ``sslmode`` and ``connect_timeout`` query parameters pass through to the
+    profile. Raises click.UsageError when the URL is not a postgres URL with a
+    host, a valid port, a user and a database name, or carries any other
+    query parameter.
     """
     parts = urlsplit(database_url)
     database = parts.path.lstrip("/")
+    try:
+        port = parts.port or DEFAULT_PORT
+    except ValueError as error:
+        msg = f"LUME_DATABASE_URL has an invalid port; expected {URL_FORMAT}"
+        raise click.UsageError(msg) from error
     if (
         parts.scheme not in {"postgres", "postgresql"}
         or not parts.hostname
         or not parts.username
         or not database
     ):
-        msg = "LUME_DATABASE_URL must be postgresql://user:password@host:port/db"
+        msg = f"LUME_DATABASE_URL must be {URL_FORMAT}"
         raise click.UsageError(msg)
-    return {
+    environment = {
         "LUME_DBT_HOST": parts.hostname,
-        "LUME_DBT_PORT": str(parts.port or DEFAULT_PORT),
+        "LUME_DBT_PORT": str(port),
         "LUME_DBT_USER": unquote(parts.username),
         "LUME_DBT_PASSWORD": unquote(parts.password or ""),
         "LUME_DBT_DBNAME": unquote(database),
+        "LUME_DBT_SSLMODE": DEFAULT_SSLMODE,
+        "LUME_DBT_CONNECT_TIMEOUT": DEFAULT_CONNECT_TIMEOUT,
         **QUIET_ENV,
     }
+    for name, value in parse_qsl(parts.query, keep_blank_values=True):
+        if name not in QUERY_PARAMETERS:
+            msg = f"LUME_DATABASE_URL has unsupported parameter {name!r}"
+            raise click.UsageError(msg)
+        environment[QUERY_PARAMETERS[name]] = value
+    return environment
 
 
 def default_project_dir(start: Path) -> Path:

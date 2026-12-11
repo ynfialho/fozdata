@@ -8,7 +8,8 @@ select
     'CEIS' as sanction_list,
     {{ cnpj("latest.payload #>> '{sancionado,codigoFormatado}'") }}
         as supplier_cnpj,
-    latest.payload #>> '{sancionado,nome}' as supplier_name,
+    {{ without_person_id("latest.payload #>> '{sancionado,nome}'") }}
+        as supplier_name,
     latest.payload #>> '{tipoSancao,descricaoResumida}' as sanction_type,
     latest.payload #>> '{tipoSancao,descricaoPortal}' as sanction_description,
     latest.payload #>> '{orgaoSancionador,nome}' as sanctioning_body,

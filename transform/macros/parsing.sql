@@ -12,7 +12,26 @@
 {%- endmacro %}
 
 {% macro brazilian_number(expression) -%}
-    (replace(replace({{ expression }}, '.', ''), ',', '.'))::numeric
+    (
+        case
+            when nullif(trim({{ expression }}), '') like '%,%'
+                then replace(replace(trim({{ expression }}), '.', ''), ',', '.')
+            else nullif(trim({{ expression }}), '')
+        end
+    )::numeric
+{%- endmacro %}
+
+{% macro without_person_id(expression) -%}
+    nullif(
+        trim(
+            regexp_replace(
+                {{ expression }},
+                '\s*([0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2})\s*$',
+                ''
+            )
+        ),
+        ''
+    )
 {%- endmacro %}
 
 {% macro compact_date(expression) -%}

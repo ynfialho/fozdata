@@ -3,7 +3,8 @@ with latest as (
         'pncp__awards',
         "bronze.payload ->> 'numeroControlePNCPCompra', "
         ~ "bronze.payload ->> 'numeroItem', "
-        ~ "bronze.payload ->> 'sequencialResultado'"
+        ~ "bronze.payload ->> 'sequencialResultado'",
+        local_timestamp("bronze.payload ->> 'dataAtualizacao'")
     ) }}
 )
 
@@ -13,7 +14,14 @@ select
     (latest.payload ->> 'sequencialResultado')::integer as result_no,
     latest.payload ->> 'tipoPessoa' as supplier_kind,
     {{ cnpj("latest.payload ->> 'niFornecedor'") }} as supplier_cnpj,
-    latest.payload ->> 'nomeRazaoSocialFornecedor' as supplier_name,
+    case
+        when
+            coalesce(latest.payload ->> 'tipoPessoa', '') not in ('PF', 'PE')
+            and {{ cnpj("latest.payload ->> 'niFornecedor'") }} is not null
+            then {{ without_person_id(
+                "latest.payload ->> 'nomeRazaoSocialFornecedor'"
+            ) }}
+    end as supplier_name,
     latest.payload ->> 'porteFornecedorNome' as supplier_size,
     (latest.payload ->> 'quantidadeHomologada')::numeric as quantity,
     (latest.payload ->> 'valorUnitarioHomologado')::numeric as unit_price,

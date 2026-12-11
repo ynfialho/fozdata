@@ -1,7 +1,8 @@
 with latest as (
     {{ latest_version(
         'pncp__contracts',
-        "bronze.payload ->> 'numeroControlePNCP'"
+        "bronze.payload ->> 'numeroControlePNCP'",
+        local_timestamp("bronze.payload ->> 'dataAtualizacaoGlobal'")
     ) }}
 )
 
@@ -9,12 +10,20 @@ select
     latest.payload ->> 'numeroControlePNCP' as contract_id,
     latest.payload ->> 'numeroControlePncpCompra' as procurement_id,
     {{ cnpj("latest.payload #>> '{orgaoEntidade,cnpj}'") }} as buyer_cnpj,
-    latest.payload #>> '{orgaoEntidade,razaoSocial}' as buyer_name,
+    {{ without_person_id("latest.payload #>> '{orgaoEntidade,razaoSocial}'") }}
+        as buyer_name,
     latest.payload #>> '{unidadeOrgao,ufSigla}' as uf,
     latest.payload #>> '{unidadeOrgao,codigoIbge}' as municipality_ibge,
     latest.payload ->> 'tipoPessoa' as supplier_kind,
     {{ cnpj("latest.payload ->> 'niFornecedor'") }} as supplier_cnpj,
-    latest.payload ->> 'nomeRazaoSocialFornecedor' as supplier_name,
+    case
+        when
+            coalesce(latest.payload ->> 'tipoPessoa', '') not in ('PF', 'PE')
+            and {{ cnpj("latest.payload ->> 'niFornecedor'") }} is not null
+            then {{ without_person_id(
+                "latest.payload ->> 'nomeRazaoSocialFornecedor'"
+            ) }}
+    end as supplier_name,
     latest.payload #>> '{tipoContrato,nome}' as contract_type,
     latest.payload #>> '{categoriaProcesso,nome}' as category_name,
     latest.payload ->> 'numeroContratoEmpenho' as contract_number,

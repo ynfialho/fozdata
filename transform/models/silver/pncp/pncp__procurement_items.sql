@@ -1,7 +1,8 @@
 with latest as (
     {{ latest_version(
         'pncp__procurement_items',
-        "bronze.payload ->> 'numeroControlePNCPCompra', bronze.payload ->> 'numeroItem'"
+        "bronze.payload ->> 'numeroControlePNCPCompra', bronze.payload ->> 'numeroItem'",
+        local_timestamp("bronze.payload ->> 'dataAtualizacao'")
     ) }}
 )
 

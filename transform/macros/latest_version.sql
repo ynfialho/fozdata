@@ -1,4 +1,4 @@
-{% macro latest_version(table, key) -%}
+{% macro latest_version(table, key, recency=none) -%}
     select
         ranked.partition_key,
         ranked.run_id,
@@ -13,8 +13,11 @@
             row_number() over (
                 partition by {{ key }}
                 order by
-                    bronze.loaded_at desc,
+                    {% if recency is not none -%}
+    {{ recency }} desc nulls last,
+                    {% endif -%}
                     bronze.partition_key desc,
+                    bronze.loaded_at desc,
                     bronze.record_no desc
             ) as version_rank
         from {{ source('bronze', table) }} as bronze

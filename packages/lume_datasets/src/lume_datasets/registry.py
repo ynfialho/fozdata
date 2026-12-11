@@ -17,6 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 GOLD_SCHEMA = "gold"
 CURSOR_COLUMNS = ("updated_at", "row_id")
+TOMBSTONE_COLUMN = "deleted_at"
+SYNC_COLUMNS = (*CURSOR_COLUMNS, TOMBSTONE_COLUMN)
 ORIGIN_COLUMNS = ("source_name", "source_record_id", "run_id")
 REGISTRY_FILE = "registry.yaml"
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
@@ -80,9 +82,9 @@ class DatasetSpec(BaseModel):
         if missing_origin:
             msg = f"fields lack the origin columns {missing_origin}"
             raise ValueError(msg)
-        reserved = [c for c in CURSOR_COLUMNS if c in self.fields]
+        reserved = [c for c in SYNC_COLUMNS if c in self.fields]
         if reserved:
-            msg = f"fields must not list the cursor columns {reserved}"
+            msg = f"fields must not list the sync columns {reserved}"
             raise ValueError(msg)
         for label, columns in (
             ("primary_key", self.primary_key),

@@ -1,14 +1,16 @@
 with latest as (
     {{ latest_version(
         'pncp__procurements',
-        "bronze.payload ->> 'numeroControlePNCP'"
+        "bronze.payload ->> 'numeroControlePNCP'",
+        local_timestamp("bronze.payload ->> 'dataAtualizacaoGlobal'")
     ) }}
 )
 
 select
     latest.payload ->> 'numeroControlePNCP' as procurement_id,
     {{ cnpj("latest.payload #>> '{orgaoEntidade,cnpj}'") }} as buyer_cnpj,
-    latest.payload #>> '{orgaoEntidade,razaoSocial}' as buyer_name,
+    {{ without_person_id("latest.payload #>> '{orgaoEntidade,razaoSocial}'") }}
+        as buyer_name,
     latest.payload #>> '{unidadeOrgao,codigoUnidade}' as buyer_unit_code,
     latest.payload #>> '{unidadeOrgao,nomeUnidade}' as buyer_unit_name,
     latest.payload #>> '{unidadeOrgao,ufSigla}' as uf,

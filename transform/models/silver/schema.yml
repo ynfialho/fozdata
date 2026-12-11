@@ -34,6 +34,13 @@ models:
         data_tests: [not_null]
       - name: result_no
         data_tests: [not_null]
+      - name: supplier_name
+        data_tests:
+          - null_when:
+              arguments:
+                condition: "supplier_cnpj is null or supplier_kind in ('PF', 'PE')"
+          - no_person_id
+
   - name: pncp__contracts
     description: Latest version of each PNCP contract, typed.
     columns:
@@ -41,11 +48,22 @@ models:
         data_tests: [unique, not_null]
       - name: buyer_cnpj
         data_tests: [not_null]
+      - name: supplier_name
+        data_tests:
+          - null_when:
+              arguments:
+                condition: "supplier_cnpj is null or supplier_kind in ('PF', 'PE')"
+          - no_person_id
+
   - name: receita_cnpj__companies
     description: Latest version of each Receita company (CNPJ root), typed.
     columns:
       - name: cnpj_root
         data_tests: [unique, not_null]
+      - name: legal_name
+        data_tests:
+          - no_person_id
+
   - name: receita_cnpj__establishments
     description: >-
       Latest version of each Receita establishment. Street address, phones and
@@ -57,6 +75,10 @@ models:
     columns:
       - name: cnpj
         data_tests: [not_null]
+      - name: trade_name
+        data_tests:
+          - no_person_id
+
   - name: cgu_sanctions__ceis
     description: Latest version of each CEIS sanction of a company.
     columns:
