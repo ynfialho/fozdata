@@ -5,7 +5,6 @@ import logging
 import pytest
 from lume_common.logging import configure_logging, get_logger
 from lume_common.settings import Settings
-from pydantic import ValidationError
 
 
 def test_settings_read_lume_prefixed_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -14,18 +13,27 @@ def test_settings_read_lume_prefixed_env(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setenv("LUME_LAKE_BUCKET", "other")
     settings = Settings.load(env_file=None)
     assert settings.lake_access_key == "key"
+    assert settings.lake_secret_key is not None
     assert settings.lake_secret_key.get_secret_value() == "hunter2-value"
     assert settings.lake_bucket == "other"
     assert "hunter2-value" not in repr(settings)
 
 
-def test_settings_ignore_unprefixed_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("LUME_LAKE_ACCESS_KEY", raising=False)
-    monkeypatch.delenv("LUME_LAKE_SECRET_KEY", raising=False)
+def test_credentials_and_endpoint_are_optional(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("ACCESS_KEY", "SECRET_KEY", "ENDPOINT_URL"):
+        monkeypatch.delenv(f"LUME_LAKE_{name}", raising=False)
     monkeypatch.setenv("LAKE_ACCESS_KEY", "key")
-    monkeypatch.setenv("LAKE_SECRET_KEY", "secret")
-    with pytest.raises(ValidationError):
-        Settings.load(env_file=None)
+    settings = Settings.load(env_file=None)
+    assert settings.lake_access_key is None
+    assert settings.lake_secret_key is None
+    assert settings.lake_endpoint_url is None
+
+
+def test_blank_endpoint_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LUME_LAKE_ENDPOINT_URL", "")
+    assert Settings.load(env_file=None).lake_endpoint_url is None
 
 
 def test_configure_logging_sets_level() -> None:

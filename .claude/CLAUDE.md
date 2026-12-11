@@ -50,7 +50,9 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 - English for code, identifiers, CLI messages, skills and READMEs. Public SEO
   pages are the only Portuguese text.
 - No comments in `.py` files outside tests. Explanations go in the PR body.
-- Tests never touch the network: external responses live in `tests/cassettes/`.
+- Tests never touch external networks. Local docker-compose services (MinIO) are
+  allowed for lake integration tests; external HTTP responses live in
+  `tests/cassettes/`.
 - Respect import boundaries: sources never import the lake, bronze or API.
 - No CPF columns or fields anywhere.
 

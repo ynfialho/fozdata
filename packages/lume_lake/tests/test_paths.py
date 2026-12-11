@@ -39,7 +39,7 @@ def test_rejects_bad_schema_version(version: int) -> None:
         paths.manifest_key(PARTITION, version)
 
 
-@pytest.mark.parametrize("run_id", ["", "a/b", "..", "x y"])
+@pytest.mark.parametrize("run_id", ["", "a/b", "..", "x y", "ÀÉ", "٣"])
 def test_rejects_bad_run_id(run_id: str) -> None:
     with pytest.raises(ValueError, match="run_id"):
         paths.raw_run_prefix(PARTITION, 1, run_id)

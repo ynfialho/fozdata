@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Self, cast
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,13 +13,18 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="LUME_", extra="ignore", frozen=True)
 
     log_level: str = "INFO"
-    database_url: str = "postgresql://lumescope@localhost:5432/lumescope"
+    database_url: str = "postgresql://lumescope:lumescope-dev@localhost:5432/lumescope"
     valkey_url: str = "redis://localhost:6379/0"
-    lake_endpoint_url: str | None = "http://localhost:9000"
+    lake_endpoint_url: str | None = None
     lake_bucket: str = "lumescope-lake"
     lake_region: str = "us-east-1"
-    lake_access_key: str
-    lake_secret_key: SecretStr
+    lake_access_key: str | None = None
+    lake_secret_key: SecretStr | None = None
+
+    @field_validator("lake_endpoint_url", mode="after")
+    @classmethod
+    def _blank_endpoint_is_none(cls, value: str | None) -> str | None:
+        return value or None
 
     @classmethod
     def load(cls, env_file: str | None = ".env") -> Self:

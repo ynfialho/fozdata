@@ -1,5 +1,6 @@
 """S3-compatible lake client. It writes only new keys and never deletes."""
 
+import time
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
@@ -11,7 +12,10 @@ from lume_common.settings import Settings
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
 
-PRECONDITION_FAILED = "412"
+PRECONDITION_FAILED = frozenset({"412", "PreconditionFailed"})
+CONFLICT = frozenset({"409", "ConditionalRequestConflict"})
+CONFLICT_ATTEMPTS = 4
+CONFLICT_BACKOFF_S = 0.05
 NOT_FOUND_CODES = frozenset({"404", "NoSuchKey", "NotFound"})
 
 
@@ -32,51 +36,64 @@ class LakeClient:
 
     __slots__ = ("__bucket", "__s3")
 
-    def __init__(
-        self,
-        bucket: str,
-        access_key: str,
-        secret_key: str,
-        endpoint_url: str | None = None,
-        region: str = "us-east-1",
-    ) -> None:
-        """Connect lazily to the bucket; no request is made here."""
+    def __init__(self, bucket: str, s3_client: "S3Client") -> None:
+        """Wrap an S3 client; prefer from_settings, which builds a safe one."""
         self.__bucket = bucket
-        self.__s3: S3Client = boto3.client(
+        self.__s3 = s3_client
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "LakeClient":
+        """Build a client from LUME_LAKE_* settings, which must carry credentials."""
+        if settings.lake_access_key is None or settings.lake_secret_key is None:
+            msg = "LUME_LAKE_ACCESS_KEY and LUME_LAKE_SECRET_KEY must be set"
+            raise ValueError(msg)
+        s3 = boto3.client(
             "s3",
-            endpoint_url=endpoint_url,
-            region_name=region,
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
+            endpoint_url=settings.lake_endpoint_url,
+            region_name=settings.lake_region,
+            aws_access_key_id=settings.lake_access_key,
+            aws_secret_access_key=settings.lake_secret_key.get_secret_value(),
             config=Config(
                 signature_version="s3v4",
                 s3={"addressing_style": "path"},
                 retries={"max_attempts": 5, "mode": "standard"},
             ),
         )
-
-    @classmethod
-    def from_settings(cls, settings: Settings) -> "LakeClient":
-        """Build a client from LUME_LAKE_* settings."""
-        return cls(
-            bucket=settings.lake_bucket,
-            access_key=settings.lake_access_key,
-            secret_key=settings.lake_secret_key.get_secret_value(),
-            endpoint_url=settings.lake_endpoint_url,
-            region=settings.lake_region,
-        )
+        return cls(settings.lake_bucket, s3)
 
     def put_bytes(self, key: str, data: bytes) -> None:
-        """Write data at key atomically, or raise KeyExistsError if it exists."""
+        """Write data at key atomically, or raise KeyExistsError.
+
+        A key already holding identical bytes counts as success, so a retried
+        request that landed the first time is not reported as a conflict.
+        """
+        for attempt in range(1, CONFLICT_ATTEMPTS + 1):
+            try:
+                self.__s3.put_object(
+                    Bucket=self.__bucket, Key=key, Body=data, IfNoneMatch="*"
+                )
+            except ClientError as error:
+                code = _code(error)
+                if code in PRECONDITION_FAILED:
+                    self.__require_same(key, data, error)
+                    return
+                if code not in CONFLICT:
+                    raise
+                if attempt == CONFLICT_ATTEMPTS:
+                    self.__require_same(key, data, error)
+                    return
+                time.sleep(CONFLICT_BACKOFF_S * attempt)
+            else:
+                return
+
+    def __require_same(self, key: str, data: bytes, cause: ClientError) -> None:
         try:
-            self.__s3.put_object(
-                Bucket=self.__bucket, Key=key, Body=data, IfNoneMatch="*"
-            )
-        except ClientError as error:
-            if _code(error) in {PRECONDITION_FAILED, "PreconditionFailed"}:
-                msg = f"lake key already exists: {key}"
-                raise KeyExistsError(msg) from error
-            raise
+            stored = self.get_bytes(key)
+        except KeyNotFoundError:
+            raise cause from None
+        if stored != data:
+            msg = f"lake key already exists: {key}"
+            raise KeyExistsError(msg) from cause
 
     def get_bytes(self, key: str) -> bytes:
         """Return the content at key, or raise KeyNotFoundError."""
