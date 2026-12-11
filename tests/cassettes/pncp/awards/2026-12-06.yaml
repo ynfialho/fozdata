@@ -1,0 +1,1860 @@
+interactions:
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18177/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":\"15347273000184\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T01:46:14\",\"dataAtualizacao\":\"2026-12-06T01:46:14\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"TADMEDICAL
+        COMERCIO E IMPORTACAO DE MATERIAL MEDICO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":40.0,\"valorUnitarioHomologado\":152.27,\"valorTotalHomologado\":6090.8,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018177/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18177/itens/2/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":2,\"porteFornecedorId\":3,\"niFornecedor\":\"15347273000184\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T01:46:14\",\"dataAtualizacao\":\"2026-12-06T01:46:14\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"TADMEDICAL
+        COMERCIO E IMPORTACAO DE MATERIAL MEDICO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":3.0,\"valorUnitarioHomologado\":362.27,\"valorTotalHomologado\":1086.81,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018177/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18178/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"39625691000154\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T01:47:23\",\"dataAtualizacao\":\"2026-12-06T01:47:23\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"GOLDEN
+        MED COMERCIO VAREJISTA DE ARTIGOS MEDICOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":10.0,\"valorUnitarioHomologado\":449.98,\"valorTotalHomologado\":4499.8,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018178/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18179/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"11367066000130\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T01:57:56\",\"dataAtualizacao\":\"2026-12-06T01:57:56\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"ALPHARAD
+        INDUSTRIA, COMERCIO, IMPORTACAO E EXPORTACAO DE PRODUTOS HOSPITALARES L\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":30.0,\"valorUnitarioHomologado\":70.0,\"valorTotalHomologado\":2100.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018179/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18180/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"58675417000134\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T02:14:30\",\"dataAtualizacao\":\"2026-12-06T02:14:30\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"IAS
+        TRADE LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":4.0,\"valorUnitarioHomologado\":580.0,\"valorTotalHomologado\":2320.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018180/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18181/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":\"31673254001095\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T02:29:46\",\"dataAtualizacao\":\"2026-12-06T02:29:46\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"LABORATORIOS
+        B BRAUN SA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":60.0,\"valorUnitarioHomologado\":74.36,\"valorTotalHomologado\":4461.6,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018181/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2054\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        An\xF4nima Fechada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18182/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":\"66437831000133\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T02:42:56\",\"dataAtualizacao\":\"2026-12-06T02:42:56\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"HTS
+        - TECNOLOGIA EM SAUDE COMERCIO IMPORTACAO E EXPORTACAO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":2.0,\"valorUnitarioHomologado\":990.0,\"valorTotalHomologado\":1980.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018182/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18183/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"09070338000194\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T02:54:17\",\"dataAtualizacao\":\"2026-12-06T02:54:17\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"PAULO
+        ZIMER\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":10.0,\"valorUnitarioHomologado\":315.0,\"valorTotalHomologado\":3150.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018183/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2135\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Empres\xE1rio
+        (Individual)\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18184/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"71134688000140\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T03:11:58\",\"dataAtualizacao\":\"2026-12-06T03:11:58\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"HARPIA
+        COMERCIAL HOSPITALAR LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":500.0,\"valorUnitarioHomologado\":2.67,\"valorTotalHomologado\":1335.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018184/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18184/itens/2/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":2,\"porteFornecedorId\":1,\"niFornecedor\":\"71134688000140\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T03:11:58\",\"dataAtualizacao\":\"2026-12-06T03:11:58\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"HARPIA
+        COMERCIAL HOSPITALAR LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":20.0,\"valorUnitarioHomologado\":310.9,\"valorTotalHomologado\":6218.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018184/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18184/itens/3/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":3,\"porteFornecedorId\":1,\"niFornecedor\":\"71134688000140\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T03:11:59\",\"dataAtualizacao\":\"2026-12-06T03:11:59\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"HARPIA
+        COMERCIAL HOSPITALAR LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":5.0,\"valorUnitarioHomologado\":144.2,\"valorTotalHomologado\":721.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018184/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18184/itens/4/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":4,\"porteFornecedorId\":1,\"niFornecedor\":\"71134688000140\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T03:11:58\",\"dataAtualizacao\":\"2026-12-06T03:11:58\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"HARPIA
+        COMERCIAL HOSPITALAR LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":40.0,\"valorUnitarioHomologado\":4.6,\"valorTotalHomologado\":184.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018184/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18184/itens/5/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":5,\"porteFornecedorId\":1,\"niFornecedor\":\"71134688000140\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T03:11:59\",\"dataAtualizacao\":\"2026-12-06T03:11:59\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"HARPIA
+        COMERCIAL HOSPITALAR LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":20.0,\"valorUnitarioHomologado\":4.6,\"valorTotalHomologado\":92.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018184/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18184/itens/6/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":6,\"porteFornecedorId\":1,\"niFornecedor\":\"71134688000140\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T03:11:58\",\"dataAtualizacao\":\"2026-12-06T03:11:58\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"HARPIA
+        COMERCIAL HOSPITALAR LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":25.0,\"valorUnitarioHomologado\":23.1,\"valorTotalHomologado\":577.5,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018184/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18185/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":\"66437831000133\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T03:24:18\",\"dataAtualizacao\":\"2026-12-06T03:24:18\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"HTS
+        - TECNOLOGIA EM SAUDE COMERCIO IMPORTACAO E EXPORTACAO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":300.0,\"valorUnitarioHomologado\":30.0,\"valorTotalHomologado\":9000.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018185/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18185/itens/2/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":2,\"porteFornecedorId\":3,\"niFornecedor\":\"66437831000133\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T03:24:18\",\"dataAtualizacao\":\"2026-12-06T03:24:18\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"HTS
+        - TECNOLOGIA EM SAUDE COMERCIO IMPORTACAO E EXPORTACAO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":40.0,\"valorUnitarioHomologado\":76.0,\"valorTotalHomologado\":3040.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018185/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18186/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"43496995000136\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T03:31:24\",\"dataAtualizacao\":\"2026-12-06T03:31:24\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"CIRURGICA
+        SANTA HELENA LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":4.0,\"valorUnitarioHomologado\":290.0,\"valorTotalHomologado\":1160.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018186/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18187/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":\"08958628000459\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T03:53:55\",\"dataAtualizacao\":\"2026-12-06T03:53:55\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"ONCOEXO
+        DISTRIBUIDORA DE MEDICAMENTOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":3.0,\"valorUnitarioHomologado\":3708.56,\"valorTotalHomologado\":11125.68,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00394502000144-1-018187/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00530352000159/compras/2026/271/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"25247615000148\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T10:32:03\",\"dataAtualizacao\":\"2026-12-06T10:32:03\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"PROFORTO
+        SINALIZACAO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":300.0,\"valorUnitarioHomologado\":90.0,\"valorTotalHomologado\":27000.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":null,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00530352000159-1-000271/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00530352000159/compras/2026/294/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"49272643000183\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T16:23:21\",\"dataAtualizacao\":\"2026-12-06T16:23:21\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"49.272.643
+        ETNI SOARES PEREIRA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":500.0,\"valorUnitarioHomologado\":93.5,\"valorTotalHomologado\":46750.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":null,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00530352000159-1-000294/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2135\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Empres\xE1rio
+        (Individual)\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00530352000159/compras/2026/294/itens/2/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":2,\"porteFornecedorId\":1,\"niFornecedor\":\"49272643000183\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T16:23:22\",\"dataAtualizacao\":\"2026-12-06T16:23:22\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"49.272.643
+        ETNI SOARES PEREIRA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":200.0,\"valorUnitarioHomologado\":93.5,\"valorTotalHomologado\":18700.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":null,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00530352000159-1-000294/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2135\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Empres\xE1rio
+        (Individual)\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00530352000159/compras/2026/298/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"57225415000180\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T10:22:32\",\"dataAtualizacao\":\"2026-12-06T10:22:32\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"CVR
+        CENTRAL ENGENHARIA LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":5185.0,\"valorUnitarioHomologado\":3.85,\"valorTotalHomologado\":19962.25,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":null,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00530352000159-1-000298/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00530352000159/compras/2026/303/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"56958546000104\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T10:34:06\",\"dataAtualizacao\":\"2026-12-06T10:34:06\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"MONTZION
+        COMERCIO E SERVICOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":5.0,\"valorUnitarioHomologado\":985.04,\"valorTotalHomologado\":4925.2,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":null,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00530352000159-1-000303/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/00530352000159/compras/2026/317/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"18878698000108\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T10:11:50\",\"dataAtualizacao\":\"2026-12-06T10:11:50\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"18.878.698
+        ARISTOTELES GOMES ROCHA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":20.0,\"valorUnitarioHomologado\":51.0,\"valorTotalHomologado\":1020.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":null,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"00530352000159-1-000317/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2135\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Empres\xE1rio
+        (Individual)\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/01612776000125/compras/2023/656/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":\"06066529000194\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T03:30:40\",\"dataAtualizacao\":\"2026-12-06T03:30:40\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"COSEGUR
+        EQUIPAMENTOS DE SEGURANCA LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":5.0,\"valorUnitarioHomologado\":88.0,\"valorTotalHomologado\":440.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2023-10-18\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"01612776000125-1-000656/2023\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"8885\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Natureza
+        Jur\xEDdica n\xE3o informada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/02546845000102/compras/2026/29/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"09644875000109\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T18:05:00\",\"dataAtualizacao\":\"2026-12-06T18:05:00\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"DGA
+        - DIGITAL ART COMUNICA\xC7\xC3O VISUAL LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":2431.85,\"valorTotalHomologado\":2431.85,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-04\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"02546845000102-1-000029/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":{\"ufNome\":\"Santa
+        Catarina\",\"uf\":\"SC\",\"nomeMunicipio\":\"Ituporanga\",\"codigoIbge\":\"4208500\"}}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/02546845000102/compras/2026/29/itens/2/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":2,\"porteFornecedorId\":1,\"niFornecedor\":\"09644875000109\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T18:05:01\",\"dataAtualizacao\":\"2026-12-06T18:05:01\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"DGA
+        - DIGITAL ART COMUNICA\xC7\xC3O VISUAL LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":1610.05,\"valorTotalHomologado\":1610.05,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-04\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"02546845000102-1-000029/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":{\"ufNome\":\"Santa
+        Catarina\",\"uf\":\"SC\",\"nomeMunicipio\":\"Ituporanga\",\"codigoIbge\":\"4208500\"}}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/04213529000144/compras/2025/151/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":\"45433916000173\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-01-08T15:32:22\",\"dataAtualizacao\":\"2026-12-06T17:25:24\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"SANTIN
+        ASSESSORIA MUNICIPAL LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":10.0,\"valorUnitarioHomologado\":4800.0,\"valorTotalHomologado\":48000.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-01-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"04213529000144-1-000151/2025\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/34/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":\"83297366000606\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-09-24T10:28:20\",\"dataAtualizacao\":\"2026-09-24T10:28:20\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"DM
+        AUTO VEICULOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":10.76,\"valorTotalHomologado\":10.76,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-09-24\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"11900561000163-1-000034/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/34/itens/2/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":2,\"porteFornecedorId\":3,\"niFornecedor\":\"83297366000606\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-09-24T10:28:28\",\"dataAtualizacao\":\"2026-09-24T10:28:28\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"DM
+        AUTO VEICULOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":40.0,\"valorTotalHomologado\":40.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-09-24\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"11900561000163-1-000034/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/34/itens/3/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":3,\"porteFornecedorId\":3,\"niFornecedor\":\"83297366000606\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-09-24T10:28:36\",\"dataAtualizacao\":\"2026-09-24T10:28:36\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"DM
+        AUTO VEICULOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":4.0,\"valorUnitarioHomologado\":86.15,\"valorTotalHomologado\":344.6,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-09-24\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"11900561000163-1-000034/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/34/itens/4/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":4,\"porteFornecedorId\":3,\"niFornecedor\":\"83297366000606\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-09-24T10:28:42\",\"dataAtualizacao\":\"2026-09-24T10:28:42\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"DM
+        AUTO VEICULOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.5,\"valorUnitarioHomologado\":279.0,\"valorTotalHomologado\":418.5,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-09-24\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"11900561000163-1-000034/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/34/itens/5/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":5,\"porteFornecedorId\":3,\"niFornecedor\":\"83297366000606\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-09-24T10:28:49\",\"dataAtualizacao\":\"2026-09-24T10:28:49\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"DM
+        AUTO VEICULOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":51.38,\"valorTotalHomologado\":51.38,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-09-24\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"11900561000163-1-000034/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/34/itens/6/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":6,\"porteFornecedorId\":3,\"niFornecedor\":\"83297366000606\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-09-24T10:28:56\",\"dataAtualizacao\":\"2026-09-24T10:28:56\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"DM
+        AUTO VEICULOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":3.0,\"valorUnitarioHomologado\":39.31,\"valorTotalHomologado\":117.93,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-09-24\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"11900561000163-1-000034/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/46/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":\"33852624000196\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T20:25:40\",\"dataAtualizacao\":\"2026-12-06T20:25:40\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"ODONTOSERVICE
+        MANUTENCAO DE EQUIPAMENTOS ODONTOLOG\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":220.0,\"valorTotalHomologado\":220.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-05-12\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"11900561000163-1-000046/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/46/itens/2/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":2,\"porteFornecedorId\":3,\"niFornecedor\":\"33852624000196\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T20:25:50\",\"dataAtualizacao\":\"2026-12-06T20:25:50\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"ODONTOSERVICE
+        MANUTENCAO DE EQUIPAMENTOS ODONTOLOG\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":80.0,\"valorTotalHomologado\":80.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-05-12\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"11900561000163-1-000046/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/46/itens/3/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":3,\"porteFornecedorId\":3,\"niFornecedor\":\"33852624000196\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T20:25:53\",\"dataAtualizacao\":\"2026-12-06T20:25:53\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"ODONTOSERVICE
+        MANUTENCAO DE EQUIPAMENTOS ODONTOLOG\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":725.0,\"valorTotalHomologado\":725.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-05-12\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"11900561000163-1-000046/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/52/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"60817551000174\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T20:25:46\",\"dataAtualizacao\":\"2026-12-06T20:25:46\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"DIAS
+        CONFECCOES E DECORACOES LTDA.\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":67.0,\"valorUnitarioHomologado\":388.06,\"valorTotalHomologado\":26000.02,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-03\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"11900561000163-1-000052/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/15305546000128/compras/2026/10/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"83429894000167\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T20:14:19\",\"dataAtualizacao\":\"2026-12-06T20:14:19\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"TC
+        INSTRUMENTOS MUSICAIS E AUDIO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":400.0,\"valorTotalHomologado\":400.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-09-24\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"15305546000128-1-000010/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/49762792000120/compras/2026/25/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"26070494000174\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T12:39:12\",\"dataAtualizacao\":\"2026-12-06T12:39:12\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"TOP
+        SERVICE EVENTOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":61350.0,\"valorTotalHomologado\":61350.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"49762792000120-1-000025/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/49762792000120/compras/2026/26/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"17948252000140\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T14:12:25\",\"dataAtualizacao\":\"2026-12-06T14:12:25\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"CLIPPER
+        ENERGIA SERVICOS E SUPRIMENTOS EMPRESARIAIS LIMITADA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":376.0,\"valorUnitarioHomologado\":44.5877,\"valorTotalHomologado\":16764.98,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"49762792000120-1-000026/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/49762792000120/compras/2026/27/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"45880522000163\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T15:40:54\",\"dataAtualizacao\":\"2026-12-06T15:40:54\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"AGG
+        ENGENHARIA E PROJETOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":4520.0,\"valorTotalHomologado\":4520.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"49762792000120-1-000027/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/49762792000120/compras/2026/27/itens/2/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":2,\"porteFornecedorId\":1,\"niFornecedor\":\"45880522000163\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T15:40:54\",\"dataAtualizacao\":\"2026-12-06T15:40:54\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"AGG
+        ENGENHARIA E PROJETOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":17.0,\"valorUnitarioHomologado\":240.0,\"valorTotalHomologado\":4080.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"49762792000120-1-000027/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/49762792000120/compras/2026/27/itens/3/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":3,\"porteFornecedorId\":1,\"niFornecedor\":\"45880522000163\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T15:40:54\",\"dataAtualizacao\":\"2026-12-06T15:40:54\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"AGG
+        ENGENHARIA E PROJETOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":8100.5,\"valorTotalHomologado\":8100.5,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"49762792000120-1-000027/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/49762792000120/compras/2026/27/itens/4/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":4,\"porteFornecedorId\":1,\"niFornecedor\":\"45880522000163\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T15:40:54\",\"dataAtualizacao\":\"2026-12-06T15:40:54\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"AGG
+        ENGENHARIA E PROJETOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":4390.5,\"valorTotalHomologado\":4390.5,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"49762792000120-1-000027/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2062\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Sociedade
+        Empres\xE1ria Limitada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/64924798000140/compras/2026/31/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":2,\"niFornecedor\":\"10278563000108\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T09:07:23\",\"dataAtualizacao\":\"2026-12-06T09:07:23\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"STARK
+        SOLU\xC7\xD5ES EM TECNOLOGIA LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":1180.0,\"valorTotalHomologado\":1180.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-06\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"64924798000140-1-000031/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"0000\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"EPP\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Natureza
+        Jur\xEDdica n\xE3o informada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/74/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":\"68017554000135\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-07-23T08:32:52\",\"dataAtualizacao\":\"2026-07-23T08:32:52\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"GABRIEL
+        FLORAO ALVES DA SILVA ME\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":18.0,\"valorUnitarioHomologado\":180.0,\"valorTotalHomologado\":3240.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-07-22\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000074/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null},{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"44101311000112\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T19:22:25\",\"dataAtualizacao\":\"2026-12-06T19:22:25\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"FERREIRA
+        & ARCE ENGENHARIA LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":900.0,\"valorTotalHomologado\":900.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-07-02\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000074/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":2,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/75/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"81828618000146\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-07-23T20:03:10\",\"dataAtualizacao\":\"2026-07-23T20:03:10\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"REFRIGERACAO
+        PEGORARO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":10.0,\"valorUnitarioHomologado\":80.0,\"valorTotalHomologado\":800.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-07-21\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000075/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/75/itens/2/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":2,\"porteFornecedorId\":1,\"niFornecedor\":\"81828618000146\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-07-23T20:03:11\",\"dataAtualizacao\":\"2026-07-23T20:03:11\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"REFRIGERACAO
+        PEGORARO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":10.0,\"valorUnitarioHomologado\":64.0,\"valorTotalHomologado\":640.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-07-21\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000075/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/75/itens/3/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":3,\"porteFornecedorId\":1,\"niFornecedor\":\"81828618000146\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-07-23T20:03:11\",\"dataAtualizacao\":\"2026-07-23T20:03:11\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"REFRIGERACAO
+        PEGORARO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":10.0,\"valorUnitarioHomologado\":7.0,\"valorTotalHomologado\":70.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-07-21\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000075/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/75/itens/4/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":4,\"porteFornecedorId\":1,\"niFornecedor\":\"81828618000146\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-07-23T20:03:12\",\"dataAtualizacao\":\"2026-07-23T20:03:12\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"REFRIGERACAO
+        PEGORARO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":10.0,\"valorUnitarioHomologado\":5.0,\"valorTotalHomologado\":50.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-07-21\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000075/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/75/itens/5/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":5,\"porteFornecedorId\":1,\"niFornecedor\":\"81828618000146\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-07-23T20:03:12\",\"dataAtualizacao\":\"2026-07-23T20:03:12\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"REFRIGERACAO
+        PEGORARO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":12.0,\"valorUnitarioHomologado\":19.0,\"valorTotalHomologado\":228.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-07-21\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000075/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/75/itens/6/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":6,\"porteFornecedorId\":1,\"niFornecedor\":\"81828618000146\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-07-23T20:03:13\",\"dataAtualizacao\":\"2026-07-23T20:03:13\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"REFRIGERACAO
+        PEGORARO LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":350.0,\"valorTotalHomologado\":350.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-07-21\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000075/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":null,\"tipoPessoa\":\"PF\",\"dataInclusao\":\"2026-12-06T19:42:32\",\"dataAtualizacao\":\"2026-12-06T19:42:32\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":null,\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":50510.0,\"valorTotalHomologado\":50510.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-11-11\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000095/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/2/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":2,\"porteFornecedorId\":3,\"niFornecedor\":null,\"tipoPessoa\":\"PF\",\"dataInclusao\":\"2026-12-06T19:42:33\",\"dataAtualizacao\":\"2026-12-06T19:42:33\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":null,\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":35150.0,\"valorTotalHomologado\":35150.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-11-11\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000095/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/3/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":3,\"porteFornecedorId\":3,\"niFornecedor\":null,\"tipoPessoa\":\"PF\",\"dataInclusao\":\"2026-12-06T19:42:33\",\"dataAtualizacao\":\"2026-12-06T19:42:33\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":null,\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":86400.0,\"valorTotalHomologado\":86400.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-11-11\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000095/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/4/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":4,\"porteFornecedorId\":3,\"niFornecedor\":null,\"tipoPessoa\":\"PF\",\"dataInclusao\":\"2026-12-06T19:42:34\",\"dataAtualizacao\":\"2026-12-06T19:42:34\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":null,\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":152000.0,\"valorTotalHomologado\":152000.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-11-11\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000095/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/5/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":5,\"porteFornecedorId\":3,\"niFornecedor\":null,\"tipoPessoa\":\"PF\",\"dataInclusao\":\"2026-12-06T19:42:34\",\"dataAtualizacao\":\"2026-12-06T19:42:34\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":null,\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":7000.0,\"valorTotalHomologado\":7000.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":2,\"dataResultado\":\"2026-11-11\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000095/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/6/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":6,\"porteFornecedorId\":3,\"niFornecedor\":null,\"tipoPessoa\":\"PF\",\"dataInclusao\":\"2026-12-06T19:42:34\",\"dataAtualizacao\":\"2026-12-06T19:42:34\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":null,\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":4550.0,\"valorTotalHomologado\":4550.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-11-11\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000095/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/7/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":7,\"porteFornecedorId\":1,\"niFornecedor\":\"41021671000116\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T19:42:35\",\"dataAtualizacao\":\"2026-12-06T19:42:35\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"AGROPECUARIA
+        DOIS IRMAOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":2130.0,\"valorTotalHomologado\":2130.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-11-11\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000095/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/8/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":8,\"porteFornecedorId\":1,\"niFornecedor\":\"41021671000116\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T19:42:36\",\"dataAtualizacao\":\"2026-12-06T19:42:36\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"AGROPECUARIA
+        DOIS IRMAOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":9500.0,\"valorTotalHomologado\":9500.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-11-11\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000095/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/9/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":9,\"porteFornecedorId\":1,\"niFornecedor\":\"22479831000120\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T19:42:36\",\"dataAtualizacao\":\"2026-12-06T19:42:36\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"EPBAZI
+        LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":600.0,\"valorTotalHomologado\":600.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-11-11\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000095/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/113/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":2,\"niFornecedor\":\"18017019000106\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T19:28:43\",\"dataAtualizacao\":\"2026-12-06T19:28:43\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"SCHNEIDER
+        & ZIMMERMANN COMERCIO DE BRINQUEDOS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":31.0,\"valorUnitarioHomologado\":34.0,\"valorTotalHomologado\":1054.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-06-30\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000113/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"EPP\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null},{\"numeroItem\":1,\"porteFornecedorId\":2,\"niFornecedor\":\"04452336000146\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T19:28:44\",\"dataAtualizacao\":\"2026-12-06T19:28:44\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"ODETI
+        & BRUNA BICHOS DE PELUCIA LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":0.0,\"valorUnitarioHomologado\":0.0,\"valorTotalHomologado\":0.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":2,\"dataResultado\":\"2026-06-30\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000113/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"EPP\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":2,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null},{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"24932604000134\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-06T19:28:45\",\"dataAtualizacao\":\"2026-12-06T19:28:45\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"SOMOS
+        CORUJAS COMERCIO DE MODAS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":0.0,\"valorUnitarioHomologado\":0.0,\"valorTotalHomologado\":0.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":3,\"dataResultado\":\"2026-06-30\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000113/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":3,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2025/175/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"31975973000170\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2025-12-01T07:43:05\",\"dataAtualizacao\":\"2025-12-01T07:43:05\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"BIO
+        ALIANCA LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":500.0,\"valorTotalHomologado\":500.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2025-11-28\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"78509072000156-1-000175/2025\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":null,\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":null,\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/87612826000190/compras/2026/1170/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"51543931000177\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-12-03T08:37:27\",\"dataAtualizacao\":\"2026-12-03T08:37:27\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"REINICIARE
+        SAUDE INTEGRADA LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":10.0,\"valorUnitarioHomologado\":180.0,\"valorTotalHomologado\":1800.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-12-03\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"87612826000190-1-001170/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"8885\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Natureza
+        Jur\xEDdica n\xE3o informada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/87613048000153/compras/2026/218/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":\"35108843000190\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-09-15T15:24:09\",\"dataAtualizacao\":\"2026-09-15T15:24:09\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"CONRAD
+        COMERCIO DE PECAS LTDA\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":1.0,\"valorUnitarioHomologado\":748.0,\"valorTotalHomologado\":748.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-09-08\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"87613048000153-1-000218/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"8885\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Natureza
+        Jur\xEDdica n\xE3o informada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/91105452000193/compras/2026/423/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":2,\"niFornecedor\":\"08858271000194\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-11-17T09:01:57\",\"dataAtualizacao\":\"2026-12-06T03:10:08\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"MXX
+        DISTRIB. DE ABRASIVOS, FER. E EPIS LTDA- ME\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":3.0,\"valorUnitarioHomologado\":164.0,\"valorTotalHomologado\":492.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2026-11-13\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"91105452000193-1-000423/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"8885\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"EPP\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Natureza
+        Jur\xEDdica n\xE3o informada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/94187358000119/compras/2025/139/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":3,\"niFornecedor\":\"09427563000135\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-11-19T03:36:00\",\"dataAtualizacao\":\"2026-11-19T03:36:00\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"FRACMA
+        COMERCIAL DE PROD.P/HIGIENE LTDA.\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":12.0,\"valorUnitarioHomologado\":450.0,\"valorTotalHomologado\":5400.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":1,\"dataResultado\":\"2025-05-27\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"94187358000119-1-000139/2025\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"8885\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"Demais\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Natureza
+        Jur\xEDdica n\xE3o informada\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/96291141000180/compras/2026/847/itens/1/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":1,\"porteFornecedorId\":1,\"niFornecedor\":\"16952545000138\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-04-02T10:19:56\",\"dataAtualizacao\":\"2026-04-02T10:19:56\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"COOPERATIVA
+        DA AGRICULTURA FAMILIAR DE SETE BARRAS\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":2550.0,\"valorUnitarioHomologado\":6.21,\"valorTotalHomologado\":15835.5,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":null,\"dataResultado\":\"2026-04-02\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"96291141000180-1-000847/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2143\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Cooperativa\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: ''
+    headers:
+      accept:
+      - '*/*'
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      host:
+      - pncp.gov.br
+      user-agent:
+      - Lumescope-ingest/0.0.0
+    method: GET
+    uri: https://pncp.gov.br/api/pncp/v1/orgaos/96291141000180/compras/2026/847/itens/3/resultados
+  response:
+    body:
+      string: "[{\"numeroItem\":3,\"porteFornecedorId\":1,\"niFornecedor\":\"48541510000445\",\"tipoPessoa\":\"PJ\",\"dataInclusao\":\"2026-04-02T10:19:56\",\"dataAtualizacao\":\"2026-04-02T10:19:56\",\"reservaRemanescente\":{\"codigo\":1,\"nome\":\"N\xE3o
+        se aplica\"},\"timezoneCotacaoMoedaEstrangeira\":null,\"moedaEstrangeira\":null,\"valorNominalMoedaEstrangeira\":null,\"dataCotacaoMoedaEstrangeira\":null,\"nomeRazaoSocialFornecedor\":\"COOPERATIVA
+        AGROINDUSTRIAL SERRAMAR\",\"codigoPais\":\"BRA\",\"quantidadeHomologada\":10000.0,\"valorUnitarioHomologado\":4.85,\"valorTotalHomologado\":48500.0,\"percentualDesconto\":0.0,\"amparoLegalMargemPreferencia\":null,\"amparoLegalCriterioDesempate\":null,\"paisOrigemProdutoServico\":null,\"localidadeExterior\":null,\"indicadorSubcontratacao\":false,\"ordemClassificacaoSrp\":null,\"dataResultado\":\"2026-04-02\",\"motivoCancelamento\":null,\"dataCancelamento\":null,\"numeroControlePNCPCompra\":\"96291141000180-1-000847/2026\",\"aplicacaoMargemPreferencia\":false,\"aplicacaoBeneficioMeEpp\":false,\"aplicacaoCriterioDesempate\":false,\"naturezaJuridicaId\":\"2143\",\"situacaoCompraItemResultadoId\":1,\"porteFornecedorNome\":\"ME\",\"situacaoCompraItemResultadoNome\":\"Informado\",\"sequencialResultado\":1,\"naturezaJuridicaNome\":\"Cooperativa\",\"localidadeFornecedor\":null}]"
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+version: 1

@@ -38,6 +38,7 @@ def test_source_is_registered_through_its_entry_point() -> None:
     assert [dataset.name for dataset in source.datasets] == [
         "procurements",
         "procurement_items",
+        "awards",
     ]
 
 

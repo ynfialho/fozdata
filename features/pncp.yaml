@@ -41,6 +41,20 @@
       - descricao
       - temResultado
       - dataAtualizacao
+- id: source.pncp.awards
+  kind: source_dataset
+  run: lume ingest pncp awards --since 2026-12-06 --until 2026-12-06 --cassette
+  expect:
+    min_records: 73
+    unique:
+      - [numeroControlePNCPCompra, numeroItem, sequencialResultado]
+    not_null:
+      - numeroControlePNCPCompra
+      - numeroItem
+      - sequencialResultado
+      - tipoPessoa
+      - valorTotalHomologado
+      - dataResultado
 - id: bronze.pncp.procurement_items
   kind: bronze_table
   source: pncp
@@ -53,3 +67,15 @@
     unique:
       - [numeroControlePNCPCompra, numeroItem]
     not_null: [numeroControlePNCPCompra, numeroItem, descricao]
+- id: bronze.pncp.awards
+  kind: bronze_table
+  source: pncp
+  dataset: awards
+  run:
+    - lume ingest pncp awards --since 2026-12-06 --until 2026-12-06 --cassette
+    - lume load pncp awards --since 2026-12-06 --until 2026-12-06
+  expect:
+    min_records: 73
+    unique:
+      - [numeroControlePNCPCompra, numeroItem, sequencialResultado]
+    not_null: [numeroControlePNCPCompra, numeroItem, sequencialResultado]
