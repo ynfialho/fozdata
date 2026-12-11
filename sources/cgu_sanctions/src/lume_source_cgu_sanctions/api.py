@@ -58,7 +58,7 @@ def build_http_config(settings: CguSettings | None = None) -> HttpConfig:
     key = (settings or CguSettings()).api_key
     return HttpConfig(
         base_url="https://api.portaldatransparencia.gov.br",
-        requests_per_second=1.0,
+        requests_per_second=2.5,
         max_retries=8,
         headers={KEY_HEADER: key},
     )
