@@ -121,12 +121,28 @@ class AccessMiddleware:
             for name, value in decision.headers()
         ]
 
+        started = False
+
         async def send_with_limits(message: Message) -> None:
+            nonlocal started
             if message["type"] == "http.response.start":
+                started = True
                 message["headers"] = [*message.get("headers", ()), *extra]
             await send(message)
 
-        await self._app(scope, receive, send_with_limits)
+        try:
+            await self._app(scope, receive, send_with_limits)
+        except Exception as error:
+            if not started:
+                problem = problem_for(error)
+                limited = Problem(
+                    problem.status,
+                    problem.slug,
+                    problem.detail,
+                    headers=(*problem.headers, *decision.headers()),
+                )
+                await _send_problem(send, limited, services.problem_base, path)
+            raise
 
 
 def principal_of(request: Request) -> Principal:

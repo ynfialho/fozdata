@@ -20,6 +20,7 @@ from lume_api.http.app import Services, charge, create_app
 from redis.asyncio import Redis
 
 RECORDS_ROUTE = "/v1/test/records"
+BROKEN_ROUTE = "/v1/test/broken"
 UPGRADE_URL = "https://example.test/upgrade"
 TIMEZONE = ZoneInfo("America/Sao_Paulo")
 
@@ -74,6 +75,12 @@ async def records(request: Request, n: int) -> dict[str, Any]:
     return {"data": [{"i": i} for i in range(n)]}
 
 
+async def broken() -> None:
+    """Fail the way a bug in a route would."""
+    msg = "route bug"
+    raise RuntimeError(msg)
+
+
 def build_app(
     pool: asyncpg.Pool,
     redis: Redis,
@@ -90,4 +97,5 @@ def build_app(
     )
     app = create_app(services)
     app.add_api_route(RECORDS_ROUTE, records, methods=["GET"])
+    app.add_api_route(BROKEN_ROUTE, broken, methods=["GET"])
     return app, meter

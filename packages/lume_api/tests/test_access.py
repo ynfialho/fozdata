@@ -5,7 +5,7 @@ from http import HTTPStatus
 
 import pytest
 from api_testing import Reply, call
-from api_testing.stack import RECORDS_ROUTE, UPGRADE_URL, Stack
+from api_testing.stack import BROKEN_ROUTE, RECORDS_ROUTE, UPGRADE_URL, Stack
 from lume_api.core.errors import PROBLEM_CONTENT_TYPE
 from lume_api.core.limits import LIMIT_HEADER, REMAINING_HEADER, RESET_HEADER
 
@@ -133,6 +133,16 @@ async def test_rate_headers_are_on_errors_after_the_key_resolves(stack: Stack) -
     assert_problem(invalid, HTTPStatus.UNPROCESSABLE_ENTITY, "invalid-request")
     assert_rate_headers(invalid)
     assert invalid.json()["errors"]
+
+
+async def test_unexpected_errors_are_500_problems_with_rate_headers(
+    stack: Stack,
+) -> None:
+    issued = await stack.key("free")
+    reply = await call(stack.app, BROKEN_ROUTE, key=issued.key)
+    assert_problem(reply, HTTPStatus.INTERNAL_SERVER_ERROR, "internal-server-error")
+    assert_rate_headers(reply)
+    assert "route bug" not in reply.body.decode()
 
 
 async def test_plan_change_applies_after_the_cache_ttl_without_restart(

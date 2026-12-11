@@ -138,7 +138,11 @@ async def call(
     async def send(message: dict[str, Any]) -> None:
         messages.append(message)
 
-    await app(scope, receive, send)
+    try:
+        await app(scope, receive, send)
+    except Exception:
+        if not any(m["type"] == "http.response.start" for m in messages):
+            raise
     start = next(m for m in messages if m["type"] == "http.response.start")
     body = b"".join(
         m.get("body", b"") for m in messages if m["type"] == "http.response.body"
