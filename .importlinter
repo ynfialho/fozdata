@@ -13,6 +13,10 @@
 ;   - every contract (active or pending) is exercised against a violating
 ;     example in tests/test_rules/examples/.
 ;
+; A contract that is active for the sources that exist keeps a pending copy
+; with the same id listing every planned source, so the stub-tree tests can
+; still exercise it (sources-independent needs a second source to break).
+;
 ; Source packages are named lume_source_<source>. A test fails until every
 ; lume_source_* package in the workspace is listed wherever sources are listed
 ; below (source_modules, forbidden_modules, modules and ignore_imports).
@@ -29,6 +33,7 @@ root_packages =
     lume_http
     lume_ingest
     lume_lake
+    lume_source_pncp
 include_external_packages = True
 
 [importlinter:contract:common-is-leaf]
@@ -94,13 +99,11 @@ forbidden_modules =
     lume_source_receita_cnpj
     lume_source_cgu_sanctions
 
-[pending:contract:sources-boundary]
+[importlinter:contract:sources-boundary]
 name = sources import only common, http and the ingest contract
 type = forbidden
 source_modules =
     lume_source_pncp
-    lume_source_receita_cnpj
-    lume_source_cgu_sanctions
 forbidden_modules =
     lume_lake
     lume_bronze
@@ -116,6 +119,12 @@ ignore_imports =
     lume_source_cgu_sanctions -> lume_ingest.contract
     lume_source_cgu_sanctions.** -> lume_ingest.contract
 unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:sources-independent]
+name = sources do not import each other
+type = independence
+modules =
+    lume_source_pncp
 
 [pending:contract:sources-independent]
 name = sources do not import each other

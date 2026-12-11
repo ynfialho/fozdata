@@ -22,6 +22,7 @@ members = [
     "lume-http",
     "lume-ingest",
     "lume-lake",
+    "lume-source-pncp",
     "lumescope",
 ]
 
@@ -810,6 +811,23 @@ requires-dist = [
 ]
 
 [[package]]
+name = "lume-source-pncp"
+version = "0.0.0"
+source = { editable = "sources/pncp" }
+dependencies = [
+    { name = "lume-common" },
+    { name = "lume-http" },
+    { name = "lume-ingest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "lume-common", editable = "packages/lume_common" },
+    { name = "lume-http", editable = "packages/lume_http" },
+    { name = "lume-ingest", editable = "packages/lume_ingest" },
+]
+
+[[package]]
 name = "lumescope"
 version = "0.0.0"
 source = { virtual = "." }
@@ -820,6 +838,7 @@ dependencies = [
     { name = "lume-http" },
     { name = "lume-ingest" },
     { name = "lume-lake" },
+    { name = "lume-source-pncp" },
 ]
 
 [package.dev-dependencies]
@@ -846,6 +865,7 @@ requires-dist = [
     { name = "lume-http", editable = "packages/lume_http" },
     { name = "lume-ingest", editable = "packages/lume_ingest" },
     { name = "lume-lake", editable = "packages/lume_lake" },
+    { name = "lume-source-pncp", editable = "sources/pncp" },
 ]
 
 [package.metadata.requires-dev]

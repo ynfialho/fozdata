@@ -4,7 +4,7 @@ version = "0.0.0"
 description = "Lumescope public-data platform (workspace root)"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["lume-bronze", "lume-cli", "lume-common", "lume-http", "lume-ingest", "lume-lake"]
+dependencies = ["lume-bronze", "lume-cli", "lume-common", "lume-http", "lume-ingest", "lume-lake", "lume-source-pncp"]
 
 [dependency-groups]
 dev = [
@@ -32,6 +32,7 @@ lume-common = { workspace = true }
 lume-http = { workspace = true }
 lume-ingest = { workspace = true }
 lume-lake = { workspace = true }
+lume-source-pncp = { workspace = true }
 
 [tool.uv.workspace]
 members = ["packages/*", "sources/*"]

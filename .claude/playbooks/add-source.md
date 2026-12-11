@@ -1,77 +1,256 @@
 # Playbook: add-source
 
-Adds a new data source package under `sources/` that implements the `Source`
-contract from `lume_ingest.contract`, registers itself through an entry point,
-and ships at least one dataset with cassettes and a feature map item. The core
-(ingest runner, lake, bronze, verify) is never changed by this playbook.
+Adds a new data source package under `sources/`. The package implements the
+`Source` contract from `lume_ingest.contract`, registers itself through an
+entry point, and ships at least one dataset with a cassette and feature map
+items. This playbook never changes the core (ingest runner, lake, bronze,
+verify). If a step seems to need a core change, stop and report it.
 
-Status: draft written before `lume_ingest` and `lume verify` exist (T3). The
-first task that runs it (T9) checks every command against the real code and
-updates this file in the same PR.
+The example values are fictitious: the `acme_weather` source does not exist.
 
 ## Params
 
 | Name | Type | Example | Notes |
 | --- | --- | --- | --- |
-| `source` | snake_case string | `acme_weather` | English; package `lume_source_<source>` |
+| `source` | snake_case string | `acme_weather` | English; package `lume_source_<source>`, folder `sources/<source>/` |
 | `datasets` | list of snake_case strings | `[stations, daily_readings]` | English plural nouns |
-| `http.base_url` | URL | `https://api.example.org/v1` | upstream root |
-| `http.rate` | float, requests per second | `2.0` | from the upstream terms of use |
-
-The example values are fictitious.
+| `raw_format` | `ndjson` or `file`, per dataset | `ndjson` | `ndjson`: the dataset implements `fetch`. `file`: it implements `download` and `parse`, and the lake keeps the original file |
+| `partition_kind` | `day` or `month`, per dataset | `day` | partition key `YYYY-MM-DD` or `YYYY-MM` |
+| `http.base_url` | URL | `https://api.example.org` | common root of every path the source calls |
+| `http.rate` | float, requests per second | `0.5` | measured in step 1, never above the upstream terms |
+| `http.max_retries` | int | `8` | enough backoff to outlast the upstream 429 penalty (step 1) |
+| `auth_env` | env var name or none | `LUME_ACME_WEATHER_API_KEY` | only when the upstream needs a key |
+| `sample_partition` | partition key | `2026-11-01` | one real, past partition, recorded as the cassette |
 
 ## Preconditions
+
+Commands that must pass before step 1. Stop if any fails.
 
 ```sh
 git status --porcelain                                  # empty
 scripts/check.sh --fast                                 # exit 0
-test ! -e sources/<source>                              # source is new
-uv run python -c "import lume_ingest.contract"          # contract exists
+test ! -e sources/<source>                              # the source is new
+uv run python -c "import lume_ingest.contract"          # the contract exists
+docker compose up -d --wait postgres minio              # lake and bronze for step 11
 ```
 
-Also confirm, by reading the upstream terms of use, the license, the required
-attribution and whether redistribution is allowed. Record them in the PR body.
+Read the upstream terms of use and record the license, the required
+attribution and whether redistribution is allowed. They go in the PR body.
 
 ## Steps
 
-1. Create `sources/<source>/pyproject.toml` declaring package
-   `lume_source_<source>`, dependencies on `lume-common`, `lume-http` and
-   `lume-ingest`, and the entry point
-   `[project.entry-points."lumescope.sources"] <source> = "lume_source_<source>:source"`.
-   Confirm: `uv sync` exits 0.
-2. Create `sources/<source>/src/lume_source_<source>/__init__.py` exposing
-   `source`, a `Source` with `name="<source>"` and an `HttpConfig` built from
-   `http.base_url` and `http.rate`.
-   Confirm: `uv run python -c "from lume_ingest.registry import load_sources; print([s.name for s in load_sources()])"`
+Each step names the file it creates or changes and the command that confirms it.
+
+1. **Learn the upstream before coding.** Nothing is created yet. Write the
+   answers in the PR body:
+   - Endpoints, parameter names, date formats and the maximum page size, from
+     the OpenAPI document (try `<base_url>/v3/api-docs`) or the manual.
+   - Whether a filter by **update date** exists. If it does, partition by
+     update day: a record changed later moves to the partition of that day,
+     so walking each day once yields the latest state and needs
+     `lookback_days = 0`. Without one, see the `lookback_days` rule in step 5.
+   - What an empty result looks like. HTTP 204 with an empty body breaks
+     `HttpClient.get_json`; step 4 handles it.
+   - The real rate limit. Probe it with about 40 requests at 1 req/s, then at
+     0.5 req/s, after a minute of quiet. Note the first 429, whether it has a
+     `Retry-After`, and how long the penalty lasts. Set `http.rate` to the
+     fastest pace that held for 40 requests, and `http.max_retries` so the
+     backoff (1, 2, 4, 8, 16, 32, 60, 60 s ...) outlasts the penalty.
+   - The volume of one partition. It decides whether the cassette needs a
+     quiet `sample_partition` (a Sunday) or a reduced sample (step 8).
+
+   Confirm: the PR body draft answers every point above.
+
+2. Create `sources/<source>/pyproject.toml` with project
+   `lume-source-<source>` (hyphens), dependencies `lume-common`, `lume-http`
+   and `lume-ingest` as `{ workspace = true }` sources, the hatch wheel
+   `packages = ["src/lume_source_<source>"]`, and the entry point:
+
+   ```toml
+   [project.entry-points."lumescope.sources"]
+   <source> = "lume_source_<source>:source"
+   ```
+
+   Add an empty `sources/<source>/src/lume_source_<source>/py.typed`.
+   Confirm: `test -f sources/<source>/pyproject.toml`.
+
+3. Wire the package into the workspace and the import contracts:
+   - Root `pyproject.toml`: add `"lume-source-<source>"` to
+     `[project] dependencies` and `lume-source-<source> = { workspace = true }`
+     to `[tool.uv.sources]`. Then run `uv lock` and `uv sync`, so `uv.lock`
+     changes too (`scripts/check.sh` runs with `UV_LOCKED=1`).
+   - `.importlinter`: add `lume_source_<source>` to `root_packages` and to
+     every list that already names a `lume_source_*` package
+     (`source_modules`, `forbidden_modules`, `modules`, `ignore_imports`).
+     If a test says a pending contract is due, follow its message.
+
+   Confirm: `uv run pytest tests/test_rules -q` and `uv run lint-imports`
+   exit 0.
+
+4. Create `sources/<source>/src/lume_source_<source>/api.py` with the
+   `HttpConfig` from `http.base_url`, `http.rate` and `http.max_retries`, and
+   the helpers the datasets share (pagination walk, date formatting). Rules:
+   - Read pages with `http.get_stream(...)` and `json.loads` the joined bytes
+     when the upstream can answer with an empty body; treat empty as no
+     records. Otherwise `http.get_json` is fine.
+   - Raise a source-specific `ValueError` subclass when a response lacks a
+     documented field. Never skip a malformed page silently.
+   - With `auth_env`: read the key with a `pydantic-settings` class in the
+     source package (the env var name as the field alias, `SecretStr` type),
+     pass it in `HttpConfig.headers` or `query_params`, and add the variable
+     with an empty value to `.env.example`.
+   - Only `lume_common`, `lume_http` and `lume_ingest.contract` may be
+     imported. Never `lume_lake`, `lume_ingest.runner`, `httpx` or another
+     source.
+
+   Confirm: `uv run pyright sources/<source>` exits 0.
+
+5. For each item of `datasets`, create
+   `sources/<source>/src/lume_source_<source>/<dataset>.py`: a frozen
+   dataclass with `name`, `schema_version = 1`, `raw_format`,
+   `depends_on = ()`, `lookback_days`, `http_config = None` and the methods
+   of `Dataset`. The methods it does not use raise `NotImplementedError`.
+   - `partitions(since, until)` returns one `Partition(<source>, <dataset>, key)`
+     per day or month of the inclusive range.
+   - `fetch` (ndjson) yields the **raw upstream records**, unchanged: bronze
+     stores the payload as is, and only silver (dbt) knows the shape. Drop
+     repeats of the natural key inside a partition, because pages can shift
+     while they are walked.
+   - `download` (file) yields the original bytes; `parse` reads them back
+     into records.
+   - `lookback_days` must stay `0`. The runner redoes the N days before
+     today on every run, and those days have no cassette, so `--cassette`
+     runs and the feature map item fail. If the upstream has no update-date
+     filter and rectifications matter, stop and report it.
+   - Never keep fields that identify a person (CPF and the like). The
+     semgrep rules reject any identifier or key named after CPF in code and
+     YAML.
+
+   Confirm: `uv run pyright sources/<source>` exits 0.
+
+6. Create `sources/<source>/src/lume_source_<source>/__init__.py` exposing
+   `source`: a frozen dataclass instance with `name="<source>"`, the
+   `http_config` from step 4 and the tuple of datasets.
+   Confirm: `uv run python -c "from lume_ingest.registry import load_sources; print(sorted(load_sources()))"`
    lists `<source>`.
-3. For each item of `datasets`, create
-   `sources/<source>/src/lume_source_<source>/<dataset>.py` implementing
-   `Dataset` (`fetch` for `ndjson`, or `download` and `parse` for `file`).
-   Confirm: `uv run pyright` exits 0.
-4. Record upstream responses for one partition per dataset into
-   `tests/cassettes/<source>/<dataset>/`.
-   Confirm: each directory lists at least one file.
-5. Create `sources/<source>/tests/test_<dataset>.py` per dataset, replaying the
-   cassettes only (no network).
-   Confirm: `uv run pytest sources/<source>` exits 0.
-6. Create `features/<source>.yaml` with one `source_dataset` item per dataset
-   (`id: source.<source>.<dataset>`, `run` with `--cassette`, `expect` with
-   `min_records`, `unique` and `not_null`).
-   Confirm: `lume verify --kind source_dataset --id source.<source>.<dataset>`
-   exits 0 for each dataset.
+
+7. Record the cassette of `sample_partition` for each dataset with the
+   dataset's own code and the real `HttpClient`, so replay sends exactly the
+   same requests. Save this script outside the repo (the scratchpad) and run
+   it with `uv run python <script> <dataset> <sample_partition> tests/cassettes/<source>/<dataset>/<sample_partition>.yaml`:
+
+   ```python
+   import sys
+
+   import vcr
+   from lume_common.types import Partition
+   from lume_http import HttpClient
+   from lume_source_acme_weather import source
+
+   name, key, path = sys.argv[1:4]
+   KEEP = {"content-type"}
+   SECRET_HEADERS = ["authorization", "x-api-key"]
+
+
+   def keep(response):
+       if response["status"]["code"] >= 300:
+           return None
+       response["headers"] = {
+           k: v for k, v in response["headers"].items() if k.lower() in KEEP
+       }
+       return response
+
+
+   recorder = vcr.VCR(
+       record_mode="all",
+       decode_compressed_response=True,
+       before_record_response=keep,
+       filter_headers=[(h, "REDACTED") for h in SECRET_HEADERS],
+       filter_query_parameters=[("api_key", "REDACTED")],
+   )
+   dataset = next(d for d in source.datasets if d.name == name)
+   partition = Partition(source.name, name, key)
+   with recorder.use_cassette(path), HttpClient(source.http_config) as http:
+       if dataset.raw_format == "file":
+           size = sum(len(chunk) for chunk in dataset.download(partition, http))
+       else:
+           size = sum(1 for _ in dataset.fetch(partition, http, None))
+   print(size)
+   ```
+
+   The example imports the fictitious `lume_source_acme_weather`; use
+   `lume_source_<source>`. Dropping non-2xx responses keeps 429 retries out
+   of the cassette: replay would otherwise sleep through them.
+   Confirm, for each cassette:
+   - `grep -c "code: 429" <cassette>` prints 0.
+   - `grep -ci cpf <cassette>` prints 0.
+   - `grep -ci set-cookie <cassette>` prints 0, and no secret value appears.
+   - The size is under about 1 MB (`ls -la`).
+
+8. If the partition is too large, prefer a quieter real `sample_partition`
+   that still crosses a page boundary. For file datasets, replace the
+   recorded body with an original-format file holding at most 1,000 rows cut
+   from the real one, same encoding and layout. Write how you reduced it in
+   the PR body.
+   Confirm: the step 7 checks still pass.
+
+9. Create `sources/<source>/tests/conftest.py` and one
+   `sources/<source>/tests/test_<dataset>.py` per dataset, plus
+   `test_api.py` for the helpers. Tests run with the network blocked:
+   - Build `HttpClient(source.http_config, sleep=no_sleep)` so the rate
+     limiter never sleeps, and replay the cassette with
+     `vcr.VCR(record_mode="none").use_cassette(...)`
+     (`vcr = importlib.import_module("vcr")`, as in `lume_http` tests).
+   - Cover: the source loads through `load_sources()`, `partitions`, `fetch`
+     or `parse` on the cassette (record count, unique natural key, a page
+     boundary crossed), and with `respx_mock` the empty body, every
+     malformed payload error and the dedup.
+   - Do not import `httpx` (use `respx.MockResponse`) and do not write the
+     string CPF: semgrep scans tests too.
+
+   Confirm: `uv run pytest sources/<source> -q` exits 0.
+
+10. Create `features/<source>.yaml` with, per dataset, a `source_dataset`
+    item `source.<source>.<dataset>` running
+    `lume ingest <source> <dataset> --since <sample_partition> --until <sample_partition> --cassette`
+    and a `bronze_table` item `bronze.<source>.<dataset>` running that
+    ingest and then `lume load` for the same range. `expect` uses top-level
+    keys of the raw records: `min_records` = the recorded count, `unique` =
+    the natural key, `not_null` = the key plus the fields silver relies on.
+    Confirm: `uv run python -c "from pathlib import Path; from lume_cli.verify.loader import load_maps; load_maps([Path('features/<source>.yaml')])"`
+    exits 0.
+
+11. Run the acceptance commands with the lake and Postgres up:
+
+    ```sh
+    set -a; . ./.env.example; set +a
+    uv run lume ingest <source> <dataset> --since <sample_partition> --until <sample_partition> --cassette
+    uv run lume load <source> <dataset> --since <sample_partition> --until <sample_partition>
+    uv run lume verify --id source.<source>.<dataset>
+    uv run lume verify --id bronze.<source>.<dataset>
+    ```
+
+    Replay obeys `http.rate`, so a cassette of N requests takes about
+    N / rate seconds.
+    Confirm: each command exits 0 and the ingest line says `"status": "complete"`.
 
 ## Proof
 
-`lume verify` summary with one PASS line per dataset:
+The `lume verify` summary, with one PASS line per item, pasted into the PR body:
 
 ```text
-source.<source>.<dataset>   PASS   min_records>=1  unique[<key>]  not_null[...]
+PASS   source.<source>.<dataset>  source_dataset
+PASS   bronze.<source>.<dataset>  bronze_table
 ```
+
+Add the ingest and load JSON lines from step 11 and the step 1 findings.
 
 ## Done when
 
 - [ ] `scripts/check.sh` exits 0.
 - [ ] `uv run lint-imports` exits 0: the source imports only common, http and the ingest contract.
-- [ ] Every dataset passes `lume verify` and the summary is in the PR body.
-- [ ] Nothing outside `sources/<source>/`, `tests/cassettes/<source>/`,
-      `features/<source>.yaml` and `uv.lock` changed.
+- [ ] Every `lume verify --id` of step 11 exits 0 and its summary is in the PR body.
+- [ ] Only these paths changed (`git diff --stat main...HEAD`):
+      `sources/<source>/`, `tests/cassettes/<source>/`, `features/<source>.yaml`,
+      root `pyproject.toml`, `uv.lock`, `.importlinter`, and `.env.example`
+      when `auth_env` is set.
