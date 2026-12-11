@@ -1,23 +1,48 @@
 """The ``source_dataset`` executor: ingest, then audit the lake records.
 
-After ``run`` succeeds, the records of the last complete run of every
-partition the ingest asked for (the range of ``--since`` and ``--until``, on
-the same clock as the ingest) are read from the lake and audited together. A
+"Today" is fixed once, from the item's own flags (``--today``, the cassettes'
+``recorded_on`` or the wall clock), and passed to the ingest as ``--today``,
+so the ingest and the audit see the same day even across midnight. After the
+ingest succeeds, the records of the last complete run of every partition of
+the range on that day are read from the lake and audited together. A
 partition with no complete run fails the item.
 """
 
+import click
 from lume_ingest.manifest import ManifestStore, read_files
-from lume_ingest.runner import Runner
+from lume_ingest.runner import config_today
 
 from lume_cli.ingest_options import IngestOptions
 from lume_cli.verify.audit import RecordAudit
 from lume_cli.verify.context import PASSED, Context, Outcome, failed
 from lume_cli.verify.schema import INGEST, SourceDatasetItem
 
+TODAY = "--today"
+
+
+def _pinned(argv: tuple[str, ...], context: Context) -> tuple[str, ...]:
+    command = context.cli.commands[INGEST]
+    params = command.make_context(INGEST, list(argv[1:])).params
+    source = context.registry.sources.get(params["source"])
+    found = (
+        [d for d in source.datasets if d.name == params["dataset"]] if source else []
+    )
+    options = IngestOptions(
+        **{k: v for k, v in params.items() if k not in ("source", "dataset")}
+    )
+    if source is None or not found or options.today is not None:
+        return argv
+    config = options.runner_config(context.runner_config)
+    today = config_today(config, source, found[0], options.first, options.last)
+    return (*argv, TODAY, today.isoformat())
+
 
 def check(item: SourceDatasetItem, context: Context) -> Outcome:
-    """Run the item's ``lume ingest`` and audit what it left in the lake."""
-    argv = item.argv
+    """Fix today, run the item's ``lume ingest`` on it and audit the lake."""
+    try:
+        argv = _pinned(item.argv, context)
+    except click.ClickException as error:
+        return failed(f"`lume {' '.join(item.argv)}`: {error.format_message()}")
     failure = context.run_all([argv])
     if failure is not None:
         return failure
@@ -31,8 +56,9 @@ def check(item: SourceDatasetItem, context: Context) -> Outcome:
     first, last = options.first, options.last
     scope = f"{source.name}.{dataset.name} {first}..{last}"
     lake = context.lake_factory()
-    clock = Runner(lake, options.runner_config(context.runner_config))
-    today = clock.today(source, dataset, first, last)
+    today = config_today(
+        options.runner_config(context.runner_config), source, dataset, first, last
+    )
     store = ManifestStore(lake)
     audit = RecordAudit(item.expect)
     incomplete: list[str] = []

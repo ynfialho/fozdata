@@ -225,7 +225,9 @@ def test_errors_inside_an_item_fail_only_that_item(tmp_path: Path) -> None:
     assert result.exit_code == EXIT_FAILED
     assert statuses(tmp_path) == {"source.fake.rows": "fail", "web.fake.home": "skip"}
     item = report_of(tmp_path)["items"][0]
-    assert item["reasons"] == ["`lume ingest fake rows --since 2026-11-03` exited 1"]
+    assert item["reasons"] == [
+        "`lume ingest fake rows --since 2026-11-03 --today 2026-12-10` exited 1"
+    ]
     assert "ConnectionError: lake is down" in item["output"]
 
 

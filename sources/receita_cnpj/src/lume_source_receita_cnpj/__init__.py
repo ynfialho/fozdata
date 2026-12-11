@@ -12,6 +12,7 @@ class ReceitaCnpj:
     name: str
     http_config: HttpConfig
     datasets: tuple[Dataset, ...]
+    timezone: str | None = "America/Sao_Paulo"
 
 
 source = ReceitaCnpj("receita_cnpj", HTTP_CONFIG, (Companies(), Establishments()))

@@ -16,8 +16,9 @@ File datasets (``raw_format="file"``) stream their chunks to the lake with
 ``put_stream``, a multipart upload of fixed-size parts, so a file of several
 GB never sits in memory.
 
-"Today" comes from one clock per dataset: the system date in the configured
-timezone, or ``RunnerConfig.today`` when set (``--today`` and cassette replay
+"Today" comes from one clock per dataset: the system date in the source's
+declared timezone (``Source.timezone``, else the configured one), or
+``RunnerConfig.today`` when set (``--today`` and cassette replay
 fix it). The same day is handed to ``Dataset.partitions`` and anchors the
 lookback window, so a source never reads the system date itself. A lookback
 partition that ``RunnerConfig.replayable`` rejects (no cassette to replay) is
@@ -142,9 +143,10 @@ class RunnerConfig:
 
     ``around_partition`` wraps each partition's fetch or download, e.g. to
     replay HTTP from a cassette. ``on_result`` receives every partition result
-    as soon as it is known. ``timezone`` decides what "today" is when
-    ``today`` is None; otherwise ``today(source, dataset, since, until)``
-    returns it for each dataset run. ``replayable`` says whether a lookback
+    as soon as it is known. When ``today`` is None, "today" is the wall clock
+    in the source's declared timezone, or ``timezone`` if it declares none;
+    otherwise ``today(source, dataset, since, until)`` returns it for each
+    dataset run. ``replayable`` says whether a lookback
     partition can run at all; one that cannot is skipped.
     """
 
@@ -168,6 +170,21 @@ class RunnerConfig:
         if self.part_size < 1:
             msg = "part_size must be positive"
             raise ValueError(msg)
+
+
+def wall_today(config: RunnerConfig, source: Source) -> date:
+    """Return the system date in the source's timezone, else the config's."""
+    zone = config.timezone if source.timezone is None else ZoneInfo(source.timezone)
+    return config.now().astimezone(zone).date()
+
+
+def config_today(
+    config: RunnerConfig, source: Source, dataset: Dataset, since: date, until: date
+) -> date:
+    """Return the day a run of ``config`` treats as today for one dataset."""
+    if config.today is not None:
+        return config.today(source, dataset, since, until)
+    return wall_today(config, source)
 
 
 class UpstreamNotReadyError(Exception):
@@ -331,9 +348,7 @@ class Runner:
 
     def today(self, source: Source, dataset: Dataset, since: date, until: date) -> date:
         """Return the day a dataset run treats as today."""
-        if self._config.today is not None:
-            return self._config.today(source, dataset, since, until)
-        return self._config.now().astimezone(self._config.timezone).date()
+        return config_today(self._config, source, dataset, since, until)
 
     def _partitions(
         self,

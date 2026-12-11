@@ -127,7 +127,7 @@ Each step names the file it creates or changes and the command that confirms it.
      changes, a later page is empty or short, a key repeats within the walk,
      or the records read differ from the total.
    - When partitions follow an update date, `partitions` must stop at the
-     day before `today` (the core's clock runs in `LUME_TIMEZONE`): later
+     day before `today` (the core reads it in the source's `timezone`): later
      updates of an open day would stay in it unread, and on closed days
      records can only leave the filter, which the checks above catch. Tests
      pass `today` explicitly.
@@ -150,7 +150,9 @@ Each step names the file it creates or changes and the command that confirms it.
 
 6. Create `sources/<source>/src/lume_source_<source>/__init__.py` exposing
    `source`: a frozen dataclass instance with `name="<source>"`, the
-   `http_config` from step 4 and the tuple of datasets.
+   `http_config` from step 4, the tuple of datasets and `timezone`, the IANA
+   zone the upstream's dates are written in (such as `"America/Sao_Paulo"`;
+   `None` falls back to `LUME_TIMEZONE`).
    Confirm: `uv run python -c "from lume_ingest.registry import load_sources; print(sorted(load_sources()))"`
    lists `<source>`.
 
@@ -197,18 +199,21 @@ Each step names the file it creates or changes and the command that confirms it.
            size = sum(len(chunk) for chunk in dataset.download(partition, http))
        else:
            size = sum(1 for _ in dataset.fetch(partition, http, None))
-   today = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+   zone = ZoneInfo(source.timezone or "America/Sao_Paulo")
+   today = datetime.now(zone).date()
    with open(path, "a", encoding="utf-8") as cassette:
        cassette.write(f"recorded_on: {today.isoformat()}\n")
    print(size)
    ```
 
-   The script appends the day of the recording as the top-level
+   The script appends the day of the recording, in the source's declared
+   timezone (the fallback must match `LUME_TIMEZONE`), as the top-level
    `recorded_on` key.
 
-   `--cassette` replays with `today` set to the latest `recorded_on` of the
+   `--cassette` replays with `today` set to the `recorded_on` of the
    cassettes in the range, so `partitions` sees the same day the recording
-   did; a cassette without it is refused. `--today YYYY-MM-DD` overrides it.
+   did; a cassette without it, or a range whose cassettes disagree, is
+   refused. `--today YYYY-MM-DD` overrides it.
 
    The example imports the fictitious `lume_source_acme_weather`; use
    `lume_source_<source>`. Dropping non-2xx responses keeps 429 retries out

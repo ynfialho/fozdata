@@ -119,3 +119,12 @@ class Source(Protocol):
     def datasets(self) -> Sequence[Dataset]:
         """Every dataset of the source."""
         ...
+
+    @property
+    def timezone(self) -> str | None:
+        """IANA zone the upstream's dates are in; None uses LUME_TIMEZONE.
+
+        The core's clock reads "today" in this zone before handing it to
+        ``Dataset.partitions``.
+        """
+        ...

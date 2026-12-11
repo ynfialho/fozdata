@@ -2,8 +2,8 @@
 
 import json
 from collections.abc import Iterable
-from dataclasses import dataclass
-from datetime import date, datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -23,8 +23,9 @@ from lume_cli.main import build_cli
 from lume_common.types import Partition
 from lume_ingest.contract import Source
 from lume_ingest.registry import Registry
-from lume_ingest.runner import NOT_REPLAYABLE, RunnerConfig
+from lume_ingest.runner import NOT_REPLAYABLE, Runner, RunnerConfig
 from lume_source_cgu_sanctions import source as cgu_source
+from lume_source_pncp import source as pncp_source
 
 EXIT_USAGE = 2
 RECORDED = date(2026, 12, 11)
@@ -132,7 +133,15 @@ def test_past_until_writes_no_cgu_snapshot(
     args = ["ingest", "cgu_sanctions", "ceis", "--until", "2026-12-01"]
     result = invoke(lake, clock, sources, args)
     assert result.exit_code == 0, result.output
-    assert lines(result) == []
+    assert lines(result) == [
+        {
+            "source": "cgu_sanctions",
+            "dataset": "ceis",
+            "status": "no_partitions",
+            "note": "no partition of 2026-12-01..2026-12-01 can be fetched on "
+            "2026-12-10",
+        }
+    ]
     assert lake.list("raw/") == []
 
 
@@ -174,22 +183,40 @@ def test_recorded_on_rejects_anything_else(tmp_path: Path, text: str) -> None:
         recorded_on(path)
 
 
-def test_cassette_clock_takes_the_latest_recording(tmp_path: Path) -> None:
+def test_cassette_clock_needs_one_recording_day(tmp_path: Path) -> None:
     dataset = RowsDataset("rows")
     source = FakeSource("fake", (dataset,))
-    cassette(
-        tmp_path, Partition("fake", "rows", "2026-12-01"), "recorded_on: 2026-12-04\n"
-    )
-    cassette(
-        tmp_path, Partition("fake", "rows", "2026-12-02"), "recorded_on: 2026-12-03\n"
-    )
-    clock = cassette_today(tmp_path, lambda: date(2000, 1, 1))
-    assert clock(source, dataset, date(2026, 12, 1), date(2026, 12, 3)) == date(
-        2026, 12, 4
-    )
+    for key in ("2026-12-01", "2026-12-02"):
+        cassette(tmp_path, Partition("fake", "rows", key), "recorded_on: 2026-12-04\n")
+    clock = cassette_today(tmp_path, lambda _: date(2000, 1, 1))
+    first, second, third = (date(2026, 12, n) for n in (1, 2, 3))
+    assert clock(source, dataset, first, third) == date(2026, 12, 4)
     assert clock(source, dataset, date(2026, 12, 5), date(2026, 12, 6)) == date(
         2000, 1, 1
     )
+    cassette(
+        tmp_path, Partition("fake", "rows", "2026-12-03"), "recorded_on: 2026-12-05\n"
+    )
+    with pytest.raises(click.UsageError, match="different recorded_on"):
+        clock(source, dataset, first, third)
+    assert clock(source, dataset, second, second) == date(2026, 12, 4)
+
+
+def test_mixed_recordings_stop_the_ingest_before_any_write(
+    lake: PrefixedLake, clock: FakeClock, tmp_path: Path
+) -> None:
+    sources: dict[str, Source] = {"fake": FakeSource("fake", (RowsDataset("rows"),))}
+    for key, day in (("2026-12-01", "2026-12-02"), ("2026-12-02", "2026-12-03")):
+        cassette(
+            tmp_path, Partition("fake", "rows", key), EMPTY_CASSETTE.format(day=day)
+        )
+    args = ["ingest", "fake", "--since", "2026-12-01", "--until", "2026-12-02"]
+    result = invoke(
+        lake, clock, sources, [*args, "--cassette", "--cassette-dir", str(tmp_path)]
+    )
+    assert result.exit_code == EXIT_USAGE
+    assert "different recorded_on" in result.output
+    assert lake.list("raw/") == []
 
 
 def test_clocked_without_options_keeps_the_config() -> None:
@@ -227,3 +254,19 @@ def test_verify_audits_the_partitions_of_the_ingest_clock(
     assert result.exit_code == 0, result.output
     items = json.loads((report / "report.json").read_text())["items"]
     assert [item["status"] for item in items] == ["pass"]
+
+
+def test_source_timezone_decides_today_whatever_lume_timezone(
+    lake: PrefixedLake,
+) -> None:
+    late_evening_in_brasilia = FakeClock(datetime(2026, 12, 11, 1, 0, tzinfo=UTC))
+    config = replace(config_of(late_evening_in_brasilia), timezone=UTC)
+    runner = Runner(lake, config)
+    procurements = pncp_source.datasets[0]
+    span = (date(2026, 12, 1), date(2026, 12, 20))
+    today = runner.today(pncp_source, procurements, *span)
+    assert today == date(2026, 12, 10)
+    keys = [p.key for p in procurements.partitions(*span, today)]
+    assert keys[-1] == "2026-12-09"
+    fake = FakeSource("fake", (RowsDataset("rows"),))
+    assert runner.today(fake, fake.datasets[0], *span) == date(2026, 12, 11)

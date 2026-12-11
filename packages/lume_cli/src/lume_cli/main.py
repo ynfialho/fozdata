@@ -61,6 +61,20 @@ def print_result(result: PartitionResult) -> None:
     print(json.dumps(result.log_record()), flush=True)
 
 
+def print_no_partitions(
+    source: str, dataset: str, options: IngestOptions, today: date
+) -> None:
+    """Print, as one JSON line, that a dataset had nothing to fetch."""
+    record = {
+        "source": source,
+        "dataset": dataset,
+        "status": "no_partitions",
+        "note": f"no partition of {options.first}..{options.last} "
+        f"can be fetched on {today}",
+    }
+    print(json.dumps(record), flush=True)
+
+
 def source_hosts(source: Source) -> frozenset[str]:
     """Return the hosts of every HTTP config of a source and its datasets."""
     configs = [source.http_config] + [
@@ -188,9 +202,17 @@ def build_cli(
                 run_config, around_partition=cassette_player(root, source_hosts(chosen))
             )
         runner = Runner(lake_factory(), run_config)
+        days = {
+            planned.name: runner.today(chosen, planned, options.first, options.last)
+            for planned in ordered_datasets(chosen, selected)
+        }
         results = runner.run(
             chosen, selected, options.first, options.last, force=options.force
         )
+        ran = {result.partition.dataset for result in results}
+        for name, day in days.items():
+            if name not in ran:
+                print_no_partitions(source, name, options, day)
         if any(result.status in UNHEALTHY for result in results):
             raise SystemExit(EXIT_UNHEALTHY)
 

@@ -1,14 +1,14 @@
 """The options of ``lume ingest`` and the clock they set, shared with verify.
 
-"Today" is the system date in LUME_TIMEZONE unless ``--today`` fixes it. With
-``--cassette`` and no ``--today``, it is the day the replayed cassettes were
-recorded on: every cassette carries a top-level ``recorded_on`` date, and a
-dataset run takes the latest one among the cassettes of the partitions its
-range covers. The partition key alone cannot stand for it, because sources
-read the same key differently: a daily snapshot can be fetched only on its
-own day, a closed day only after it ends. The recording day is the fact both
-rules need. A range with no cassette keeps the system date, since nothing in
-it can be replayed anyway.
+"Today" is the system date in the source's timezone (else LUME_TIMEZONE)
+unless ``--today`` fixes it. With ``--cassette`` and no ``--today``, it is the
+day the replayed cassettes were recorded on: every cassette carries a
+top-level ``recorded_on`` date, and the cassettes of the partitions a dataset
+run covers must agree on it. The partition key alone cannot stand for it,
+because sources read the same key differently: a daily snapshot can be
+fetched only on its own day, a closed day only after it ends. The recording
+day is the fact both rules need. A range with no cassette keeps the system
+date, since nothing in it can be replayed anyway.
 
 In cassette mode, a lookback partition without a cassette is reported as
 skipped instead of failing: the window moves with the clock, and only the
@@ -26,7 +26,7 @@ import click
 import yaml
 from lume_common.types import Partition
 from lume_ingest.contract import Dataset, Source
-from lume_ingest.runner import RunnerConfig, TodayFor
+from lume_ingest.runner import RunnerConfig, TodayFor, wall_today
 
 CASSETTE_DIR = Path("tests") / "cassettes"
 CASSETTE_SUFFIX = ".yaml"
@@ -75,23 +75,33 @@ def recorded_on(cassette: Path) -> date:
     raise click.UsageError(msg)
 
 
-def cassette_today(root: Path, fallback: Callable[[], date]) -> TodayFor:
-    """Return a clock reading ``recorded_on`` from the cassettes of each range."""
+def cassette_today(root: Path, fallback: Callable[[Source], date]) -> TodayFor:
+    """Return a clock reading ``recorded_on`` from the cassettes of each range.
+
+    Every cassette of the range must carry the same day, since one run has
+    one today; mixed days are a usage error (replay them one at a time).
+    """
 
     def today(source: Source, dataset: Dataset, since: date, until: date) -> date:
-        days = [
-            recorded_on(path)
+        days = {
+            path: recorded_on(path)
             for partition in dataset.partitions(since, until)
             if (path := cassette_path(root, partition)).is_file()
-        ]
-        return max(days) if days else fallback()
+        }
+        if not days:
+            return fallback(source)
+        distinct = sorted(set(days.values()))
+        if len(distinct) > 1:
+            listed = ", ".join(f"{path.name}={day}" for path, day in days.items())
+            msg = (
+                f"cassettes of {source.name}.{dataset.name} {since}..{until} have "
+                f"different {RECORDED_ON} ({listed}); replay one day at a time "
+                "or pass --today"
+            )
+            raise click.UsageError(msg)
+        return distinct[0]
 
     return today
-
-
-def system_today(config: RunnerConfig) -> date:
-    """Return the system date in the config's timezone."""
-    return config.now().astimezone(config.timezone).date()
 
 
 def fixed_clock(day: date) -> TodayFor:
@@ -121,7 +131,7 @@ def clocked(
     clock = (
         fixed_clock(today)
         if today is not None
-        else cassette_today(cassette_root, partial(system_today, base))
+        else cassette_today(cassette_root, partial(wall_today, base))
     )
     return replace(base, today=clock, replayable=has_cassette(cassette_root))
 

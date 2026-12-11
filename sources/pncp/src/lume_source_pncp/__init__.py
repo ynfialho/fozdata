@@ -21,6 +21,7 @@ class PncpSource:
     name: str
     http_config: HttpConfig
     datasets: Sequence[Dataset]
+    timezone: str | None = "America/Sao_Paulo"
 
 
 source = PncpSource(

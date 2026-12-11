@@ -207,6 +207,7 @@ class FakeSource:
     name: str
     datasets: Sequence[Dataset]
     http_config: HttpConfig = HTTP
+    timezone: str | None = None
 
 
 def make_source(name: str = "fake") -> FakeSource:
