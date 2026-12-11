@@ -1,0 +1,134 @@
+rules:
+  - id: http-client-outside-lume-http
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Only lume_http may use an HTTP client library. Use lume_http.HttpClient
+      instead of requests, httpx, aiohttp, urllib3, urllib.request or
+      http.client.
+    paths:
+      exclude:
+        - "**/lume_http/**"
+    pattern-either:
+      - pattern: import requests
+      - pattern: import requests.$X
+      - pattern: from requests import $X
+      - pattern: from requests.$Y import $X
+      - pattern: import httpx
+      - pattern: import httpx.$X
+      - pattern: from httpx import $X
+      - pattern: from httpx.$Y import $X
+      - pattern: import aiohttp
+      - pattern: import aiohttp.$X
+      - pattern: from aiohttp import $X
+      - pattern: from aiohttp.$Y import $X
+      - pattern: import urllib3
+      - pattern: import urllib3.$X
+      - pattern: from urllib3 import $X
+      - pattern: from urllib3.$Y import $X
+      - pattern: import urllib.request
+      - pattern: from urllib.request import $X
+      - pattern: from urllib import request
+      - pattern: import http.client
+      - pattern: from http.client import $X
+      - pattern: from http import client
+
+  - id: delete-in-lume-lake
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The lake never deletes: lume_lake exposes put, get and list only. Do not
+      define or call delete, remove, unlink, rmtree, rm or purge.
+    paths:
+      include:
+        - "**/lume_lake/**"
+    patterns:
+      - pattern-either:
+          - pattern: |
+              def $NAME(...): ...
+          - pattern: $OBJ.$NAME(...)
+          - pattern: $NAME(...)
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i)^(\w*_)?(delete|remove|unlink|rmtree|rm|purge)(_\w*)?$
+
+  - id: cpf-identifier
+    languages: [python]
+    severity: ERROR
+    message: >-
+      LGPD: no identifier, column or key may be named cpf. Lumescope stores
+      company data (CNPJ) only.
+    patterns:
+      - pattern-either:
+          - pattern: $NAME
+          - pattern: $OBJ.$NAME
+          - pattern: |
+              def $NAME(...): ...
+          - pattern: |
+              def $FUNC(..., $NAME, ...): ...
+          - pattern: |
+              def $FUNC(..., $NAME: $TYPE, ...): ...
+          - pattern: |
+              def $FUNC(..., $NAME=$DEFAULT, ...): ...
+          - pattern: |
+              def $FUNC(..., $NAME: $TYPE = $DEFAULT, ...): ...
+          - pattern: |
+              class $NAME: ...
+          - pattern: "$NAME: $TYPE"
+          - pattern: $FN(..., $NAME=$VALUE, ...)
+          - pattern: "{..., $NAME: $VALUE, ...}"
+          - pattern: $OBJ[$NAME]
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: ^["']?(\w*_)?(cpf|[A-Za-z0-9]*(Cpf|CPF))s?([_A-Z0-9]\w*)?["']?$
+
+  - id: cpf-column
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      LGPD: no column or key may be named cpf. Lumescope stores company data
+      (CNPJ) only.
+    paths:
+      include:
+        - "*.sql"
+        - "*.yml"
+        - "*.yaml"
+    pattern-regex: \b(\w*_)?(cpf|[A-Za-z0-9]*(Cpf|CPF))s?([_A-Z0-9]\w*)?\b
+
+  - id: print-outside-lume-cli
+    languages: [python]
+    severity: ERROR
+    message: >-
+      print() is only allowed in lume_cli. Use logging, or write to
+      sys.stdout/sys.stderr explicitly in scripts.
+    paths:
+      exclude:
+        - "**/lume_cli/**"
+    pattern: print(...)
+
+  - id: offset-in-lume-api-sql
+    languages: [python]
+    severity: ERROR
+    message: >-
+      lume_api paginates with a cursor on (updated_at, row_id), never OFFSET.
+    paths:
+      include:
+        - "**/lume_api/**"
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: '"..."'
+              - pattern: f"..."
+          - pattern-regex: (?i)\boffset\s+(\d|\{|\?|\$|:|%)
+      - pattern: $QUERY.offset(...)
+      - pattern: $QUERY.limit(..., offset=$OFFSET, ...)
+
+  - id: offset-in-lume-api-sql-file
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      lume_api paginates with a cursor on (updated_at, row_id), never OFFSET.
+    paths:
+      include:
+        - "**/lume_api/**/*.sql"
+    pattern-regex: (?i)\boffset\s+(\d|\{|\?|\$|:|%)

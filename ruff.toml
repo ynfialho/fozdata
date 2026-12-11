@@ -1,5 +1,7 @@
 target-version = "py312"
 line-length = 88
+# Deliberate rule violations, exercised by tests/test_rules/test_rules.py.
+extend-exclude = ["tests/test_rules/examples"]
 
 [lint]
 select = [
@@ -11,5 +13,7 @@ select = [
 max-complexity = 10
 
 [lint.per-file-ignores]
-"**/tests/**" = ["S101"]
+# Tests run the repository's own tools (semgrep, lint-imports, scripts) in
+# subprocesses with fixed argument lists.
+"**/tests/**" = ["S101", "S603"]
 "**/test_*.py" = ["S101"]

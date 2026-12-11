@@ -33,6 +33,15 @@ uv run ruff format --check .
 echo "==> pyright"
 uv run pyright
 
+echo "==> import-linter"
+uv run lint-imports --no-cache --no-logo
+
+echo "==> semgrep"
+scripts/semgrep.sh --config .semgrep --error --quiet
+
+echo "==> no comments"
+uv run python scripts/check_no_comments.py
+
 if [[ "$fast" -eq 0 ]]; then
   echo "==> pytest (coverage >= 80%)"
   uv run pytest --cov --cov-fail-under=80
