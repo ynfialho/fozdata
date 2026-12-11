@@ -30,7 +30,8 @@ testpaths = ["packages", "sources"]
 addopts = "--import-mode=importlib"
 
 [tool.coverage.run]
-source = ["packages"]
+source = ["packages", "sources"]
+omit = ["*/tests/*"]
 branch = true
 
 [tool.coverage.report]

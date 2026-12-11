@@ -1,15 +1,28 @@
 #!/usr/bin/env bash
 # Single entry point for all verification gates.
 # Usage: scripts/check.sh [--fast]
-#   --fast  skip pytest (used by pre-commit); CI runs the full script.
+#   --fast  skip pytest and pip-audit, scan staged changes only (pre-commit).
+#           CI runs the full script.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 fast=0
-if [[ "${1:-}" == "--fast" ]]; then
-  fast=1
+case "${1:-}" in
+  "") ;;
+  --fast) fast=1 ;;
+  *)
+    echo "usage: $0 [--fast]" >&2
+    exit 2
+    ;;
+esac
+if [[ $# -gt 1 ]]; then
+  echo "usage: $0 [--fast]" >&2
+  exit 2
 fi
+
+# Fail if uv.lock is out of date instead of silently rewriting it.
+export UV_LOCKED=1
 
 echo "==> ruff check"
 uv run ruff check .
@@ -23,21 +36,21 @@ uv run pyright
 if [[ "$fast" -eq 0 ]]; then
   echo "==> pytest (coverage >= 80%)"
   uv run pytest --cov --cov-fail-under=80
-fi
 
-echo "==> pip-audit"
-req="$(mktemp)"
-trap 'rm -f "$req"' EXIT
-uv export --frozen --no-hashes --no-dev -o "$req" >/dev/null
-# Audit locked runtime dependencies (empty file is fine at this stage).
-uv run pip-audit --requirement "$req" --disable-pip --no-deps || {
-  echo "pip-audit failed" >&2
-  exit 1
-}
+  echo "==> pip-audit"
+  req="$(mktemp)"
+  trap 'rm -f "$req"' EXIT
+  uv export --no-emit-workspace --no-hashes --no-dev -o "$req" >/dev/null
+  uv run pip-audit --requirement "$req" --disable-pip --no-deps
+fi
 
 echo "==> gitleaks"
 if command -v gitleaks >/dev/null 2>&1; then
-  gitleaks detect --source . --no-banner --redact
+  if [[ "$fast" -eq 1 ]]; then
+    gitleaks git --pre-commit --staged --redact --no-banner .
+  else
+    gitleaks git --redact --no-banner .
+  fi
 elif [[ "${CI:-}" == "true" ]]; then
   echo "gitleaks is required in CI but was not found" >&2
   exit 1
