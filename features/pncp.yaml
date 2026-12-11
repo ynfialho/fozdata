@@ -1,0 +1,26 @@
+# PNCP feature map. Records are the raw PNCP payload, so fields use PNCP's
+# names; silver maps them to procurement_id, buyer_cnpj and published_at.
+# 2026-12-06 is the day recorded in tests/cassettes/pncp/procurements/.
+- id: source.pncp.procurements
+  kind: source_dataset
+  run: lume ingest pncp procurements --since 2026-12-06 --until 2026-12-06 --cassette
+  expect:
+    min_records: 154
+    unique: [numeroControlePNCP]
+    not_null:
+      - numeroControlePNCP
+      - orgaoEntidade
+      - dataPublicacaoPncp
+      - dataAtualizacaoGlobal
+      - modalidadeId
+- id: bronze.pncp.procurements
+  kind: bronze_table
+  source: pncp
+  dataset: procurements
+  run:
+    - lume ingest pncp procurements --since 2026-12-06 --until 2026-12-06 --cassette
+    - lume load pncp procurements --since 2026-12-06 --until 2026-12-06
+  expect:
+    min_records: 154
+    unique: [numeroControlePNCP]
+    not_null: [numeroControlePNCP, orgaoEntidade, dataPublicacaoPncp]

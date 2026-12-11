@@ -283,10 +283,19 @@ def test_source_ratchet_catches_a_new_source() -> None:
 def test_pending_contracts_are_activated_once_their_package_exists() -> None:
     _, contracts = read_importlinter()
     existing = workspace_packages()
-    due = {
-        contract.contract_id: sorted(contract.source_packages() & existing)
+    active = {
+        contract.contract_id: contract.source_packages()
         for contract in contracts
-        if contract.pending and contract.source_packages() & existing
+        if not contract.pending
+    }
+    due = {
+        contract.contract_id: sorted(missing)
+        for contract in contracts
+        if contract.pending
+        and (
+            missing := (contract.source_packages() & existing)
+            - active.get(contract.contract_id, set())
+        )
     }
     assert not due, (
         f"activate {due} in .importlinter: rename [pending:contract:<id>] to "
