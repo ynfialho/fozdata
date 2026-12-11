@@ -14,7 +14,7 @@ from lume_source_pncp.api import PAGE_SIZE
 from lume_source_pncp.procurements import ID_FIELD, Procurements, pncp_today
 
 DAY = "2026-12-06"
-RECORDS_ON_DAY = 154
+RECORDS_ON_DAY = 61
 PAGED_MODALITY = 8
 CNPJ_DIGITS = 14
 Replay = Callable[[str, str], AbstractContextManager[Any]]
@@ -35,7 +35,12 @@ def test_source_is_registered_through_its_entry_point() -> None:
     sources = load_sources()
     assert sources["pncp"] is source
     validate_source(source)
-    assert [dataset.name for dataset in source.datasets] == ["procurements"]
+    assert [dataset.name for dataset in source.datasets] == [
+        "procurements",
+        "procurement_items",
+        "awards",
+        "contracts",
+    ]
 
 
 def fixed_today(day: date) -> Procurements:

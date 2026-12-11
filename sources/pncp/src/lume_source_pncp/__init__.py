@@ -6,6 +6,9 @@ from dataclasses import dataclass
 from lume_ingest.contract import Dataset, HttpConfig
 
 from lume_source_pncp.api import HTTP
+from lume_source_pncp.awards import Awards
+from lume_source_pncp.contracts import Contracts
+from lume_source_pncp.procurement_items import ProcurementItems
 from lume_source_pncp.procurements import Procurements
 
 __all__ = ["PncpSource", "source"]
@@ -20,4 +23,8 @@ class PncpSource:
     datasets: Sequence[Dataset]
 
 
-source = PncpSource(name="pncp", http_config=HTTP, datasets=(Procurements(),))
+source = PncpSource(
+    name="pncp",
+    http_config=HTTP,
+    datasets=(Procurements(), ProcurementItems(), Awards(), Contracts()),
+)

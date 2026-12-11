@@ -15,12 +15,17 @@ where records can leave the filter but never enter it.
 """
 
 import json
+import logging
+import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, cast
 
+from lume_http import HttpStatusError
 from lume_ingest.contract import HttpClient, HttpConfig, Partition
+
+logger = logging.getLogger(__name__)
 
 BASE_URL = "https://pncp.gov.br/api"
 REQUESTS_PER_SECOND = 0.5
@@ -34,6 +39,7 @@ HTTP = HttpConfig(
 )
 MODALITIES_PATH = "pncp/v1/modalidades"
 PAGE_SIZE = 50
+MAX_PAGE_SIZE = 500
 FIRST_PAGE = 1
 DAY_FORMAT = "%Y%m%d"
 DATA_KEY = "data"
@@ -60,6 +66,91 @@ def read_json(
     if not body.strip():
         return None
     return json.loads(body)
+
+
+def read_array(
+    http: HttpClient, path: str, params: Mapping[str, str] | None = None
+) -> list[dict[str, Any]]:
+    """GET ``path`` and return its JSON array, empty for an empty body."""
+    payload = read_json(http, path, params)
+    if payload is None:
+        return []
+    if not isinstance(payload, list):
+        msg = f"{path} did not return a list"
+        raise UnexpectedPayloadError(msg)
+    items = cast("list[object]", payload)
+    if not all(isinstance(item, dict) for item in items):
+        msg = f"{path} returned an item that is not a JSON object"
+        raise UnexpectedPayloadError(msg)
+    return cast("list[dict[str, Any]]", items)
+
+
+def read_array_if_present(
+    http: HttpClient, path: str, params: Mapping[str, str] | None = None
+) -> list[dict[str, Any]]:
+    """Like ``read_array``, but a 404 or 410 answer is an empty list, logged."""
+    try:
+        return read_array(http, path, params)
+    except HttpStatusError as error:
+        if error.status not in GONE_STATUSES:
+            raise
+        logger.warning("%s is gone (HTTP %d), skipped", path, error.status)
+        return []
+
+
+def is_item_number(value: object) -> bool:
+    """Return whether ``value`` is an integer item number, not a bool."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+CONTROL_NUMBER = re.compile(r"^(?P<cnpj>\d{14})-\d+-(?P<sequence>\d+)/(?P<year>\d{4})$")
+NATURAL_PERSON_KINDS = frozenset({"PF", "PE"})
+GONE_STATUSES = frozenset({404, 410})
+PERSON_DIGITS = 11
+
+
+@dataclass(frozen=True)
+class ProcurementRef:
+    """The path parts that address one procurement under ``pncp/v1``."""
+
+    control_number: str
+    cnpj: str
+    year: int
+    sequence: int
+
+    @property
+    def path(self) -> str:
+        """Return the procurement's path under the PNCP API."""
+        return f"pncp/v1/orgaos/{self.cnpj}/compras/{self.year}/{self.sequence}"
+
+
+def parse_control_number(value: object) -> ProcurementRef:
+    """Return the procurement a ``numeroControlePNCP`` identifies."""
+    match = CONTROL_NUMBER.match(value) if isinstance(value, str) else None
+    if match is None:
+        msg = f"not a procurement control number: {value!r}"
+        raise UnexpectedPayloadError(msg)
+    return ProcurementRef(
+        str(value), match["cnpj"], int(match["year"]), int(match["sequence"])
+    )
+
+
+def mask_natural_person(
+    record: dict[str, Any], kind: str, identifier: str, name: str
+) -> dict[str, Any]:
+    """Return ``record`` without the identifier and name of a natural person.
+
+    A party whose ``kind`` is PF or PE (foreign natural person), or whose
+    identifier has 11 digits once punctuation is removed, is a person, not a
+    company: both fields become null so the lake never stores a personal
+    document.
+    """
+    value = record.get(identifier)
+    digits = re.sub(r"\D", "", value) if isinstance(value, str) else ""
+    person = record.get(kind) in NATURAL_PERSON_KINDS or len(digits) == PERSON_DIGITS
+    if not person:
+        return record
+    return {**record, identifier: None, name: None}
 
 
 def modality_ids(http: HttpClient) -> list[int]:
@@ -96,10 +187,14 @@ class Page:
 
 
 def read_page(
-    http: HttpClient, path: str, params: Mapping[str, str], number: int
+    http: HttpClient,
+    path: str,
+    params: Mapping[str, str],
+    number: int,
+    page_size: int = PAGE_SIZE,
 ) -> Page | None:
     """Return page ``number`` of a listing, or None when the listing is empty."""
-    query = {**params, "pagina": str(number), "tamanhoPagina": str(PAGE_SIZE)}
+    query = {**params, "pagina": str(number), "tamanhoPagina": str(page_size)}
     payload = read_json(http, path, query)
     if payload is None:
         return None
@@ -125,14 +220,18 @@ class _SizeChangedError(Exception):
 
 
 def _walk_once(
-    http: HttpClient, path: str, params: Mapping[str, str], key_field: str
+    http: HttpClient,
+    path: str,
+    params: Mapping[str, str],
+    key_field: str,
+    page_size: int,
 ) -> Iterator[dict[str, Any]]:
     number = FIRST_PAGE
     first_total: int | None = None
     keys: set[object] = set()
     read = 0
     while True:
-        page = read_page(http, path, params, number)
+        page = read_page(http, path, params, number, page_size)
         if page is None:
             if first_total is not None:
                 raise _SizeChangedError
@@ -140,7 +239,7 @@ def _walk_once(
         if first_total is None:
             first_total = page.total
         last = page.remaining <= 0
-        short = not last and len(page.records) != PAGE_SIZE
+        short = not last and len(page.records) != page_size
         if page.total != first_total or short:
             raise _SizeChangedError
         for record in page.records:
@@ -158,7 +257,11 @@ def _walk_once(
 
 
 def walk_pages(
-    http: HttpClient, path: str, params: Mapping[str, str], key_field: str
+    http: HttpClient,
+    path: str,
+    params: Mapping[str, str],
+    key_field: str,
+    page_size: int = PAGE_SIZE,
 ) -> Iterator[dict[str, Any]]:
     """Yield the records of every page of a PNCP listing, from page 1 on.
 
@@ -168,7 +271,7 @@ def walk_pages(
     """
     for _ in range(MAX_WALKS):
         try:
-            yield from _walk_once(http, path, params, key_field)
+            yield from _walk_once(http, path, params, key_field, page_size)
         except _SizeChangedError:
             continue
         return

@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 import respx
 from lume_common.types import Partition
-from lume_http import HttpClient
+from lume_http import HttpClient, HttpStatusError
 from lume_source_pncp.api import (
     BASE_URL,
     MAX_WALKS,
@@ -15,7 +15,11 @@ from lume_source_pncp.api import (
     ListingChangedError,
     UnexpectedPayloadError,
     api_day,
+    mask_natural_person,
     modality_ids,
+    parse_control_number,
+    read_array,
+    read_array_if_present,
     walk_pages,
 )
 from lume_source_pncp.procurements import UPDATES_PATH, Procurements
@@ -247,3 +251,75 @@ def test_file_methods_are_not_used(http: HttpClient) -> None:
         dataset.download(PARTITION, http)
     with pytest.raises(NotImplementedError):
         dataset.parse(None)  # type: ignore[arg-type]
+
+
+def test_array_reads_empty_bodies_and_lists(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(f"{BASE_URL}/empty").respond(204)
+    respx_mock.get(f"{BASE_URL}/some").respond(200, json=[{"a": 1}])
+    assert read_array(http, "empty") == []
+    assert read_array(http, "some") == [{"a": 1}]
+
+
+@pytest.mark.parametrize("payload", [{"a": 1}, [1], ["x"]])
+def test_array_rejects_other_shapes(
+    payload: Any, respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(f"{BASE_URL}/odd").respond(200, json=payload)
+    with pytest.raises(UnexpectedPayloadError):
+        read_array(http, "odd")
+
+
+def test_control_number_addresses_a_procurement() -> None:
+    ref = parse_control_number("78509072000156-1-000095/2026")
+    assert (ref.cnpj, ref.year, ref.sequence) == ("78509072000156", 2026, 95)
+    assert ref.path == "pncp/v1/orgaos/78509072000156/compras/2026/95"
+
+
+@pytest.mark.parametrize("value", [None, 7, "", "78509072000156-1-95", "x-1-2/2026"])
+def test_malformed_control_number_is_an_error(value: object) -> None:
+    with pytest.raises(UnexpectedPayloadError):
+        parse_control_number(value)
+
+
+def test_natural_persons_lose_identifier_and_name() -> None:
+    person = {"tipo": "PF", "id": "12345678901", "name": "A B", "kept": 1}
+    masked = mask_natural_person(person, "tipo", "id", "name")
+    assert masked == {"tipo": "PF", "id": None, "name": None, "kept": 1}
+    assert person["id"] == "12345678901"
+
+
+def test_untyped_eleven_digit_identifier_is_masked() -> None:
+    record = {"tipo": None, "id": "12345678901", "name": "A B"}
+    assert mask_natural_person(record, "tipo", "id", "name")["id"] is None
+
+
+def test_companies_are_kept() -> None:
+    record = {"tipo": "PJ", "id": "12345678000199", "name": "ACME"}
+    assert mask_natural_person(record, "tipo", "id", "name") is record
+
+
+@pytest.mark.parametrize("kind", ["PF", "PE"])
+def test_natural_person_kinds_are_masked(kind: str) -> None:
+    record = {"tipo": kind, "id": "X1", "name": "A B"}
+    masked = mask_natural_person(record, "tipo", "id", "name")
+    assert (masked["id"], masked["name"]) == (None, None)
+
+
+def test_punctuated_eleven_digit_identifier_is_masked() -> None:
+    record = {"tipo": "PJ", "id": "123.456.789-01", "name": "A B"}
+    assert mask_natural_person(record, "tipo", "id", "name")["id"] is None
+
+
+def test_gone_status_is_an_empty_array(
+    respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    respx_mock.get(f"{BASE_URL}/gone").respond(404)
+    assert read_array_if_present(http, "gone") == []
+
+
+def test_other_status_is_raised(respx_mock: respx.MockRouter, http: HttpClient) -> None:
+    respx_mock.get(f"{BASE_URL}/bad").respond(400)
+    with pytest.raises(HttpStatusError):
+        read_array_if_present(http, "bad")

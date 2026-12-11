@@ -1,11 +1,15 @@
 # PNCP feature map. Records are the raw PNCP payload, so fields use PNCP's
 # names; silver maps them to procurement_id, buyer_cnpj and published_at.
-# 2026-12-06 is the day recorded in tests/cassettes/pncp/procurements/.
+# 2026-12-06 is the day recorded in tests/cassettes/pncp/. Its procurements are
+# a sample of the real day: all modalities, with 51 of modality 8 so that its
+# listing still crosses a page. Items and awards are per procurement, so the
+# sample bounds their requests. Items and awards run after procurements: the
+# runner blocks them until the procurements partition is complete in the lake.
 - id: source.pncp.procurements
   kind: source_dataset
   run: lume ingest pncp procurements --since 2026-12-06 --until 2026-12-06 --cassette
   expect:
-    min_records: 154
+    min_records: 61
     unique: [numeroControlePNCP]
     not_null:
       - numeroControlePNCP
@@ -21,6 +25,81 @@
     - lume ingest pncp procurements --since 2026-12-06 --until 2026-12-06 --cassette
     - lume load pncp procurements --since 2026-12-06 --until 2026-12-06
   expect:
-    min_records: 154
+    min_records: 61
+    unique: [numeroControlePNCP]
+    not_null: [numeroControlePNCP, orgaoEntidade, dataPublicacaoPncp]
+- id: source.pncp.procurement_items
+  kind: source_dataset
+  run: lume ingest pncp procurement_items --since 2026-12-06 --until 2026-12-06 --cassette
+  expect:
+    min_records: 419
+    unique:
+      - [numeroControlePNCPCompra, numeroItem]
+    not_null:
+      - numeroControlePNCPCompra
+      - numeroItem
+      - descricao
+      - temResultado
+      - dataAtualizacao
+- id: source.pncp.awards
+  kind: source_dataset
+  run: lume ingest pncp awards --since 2026-12-06 --until 2026-12-06 --cassette
+  expect:
+    min_records: 73
+    unique:
+      - [numeroControlePNCPCompra, numeroItem, sequencialResultado]
+    not_null:
+      - numeroControlePNCPCompra
+      - numeroItem
+      - sequencialResultado
+      - tipoPessoa
+      - valorTotalHomologado
+      - dataResultado
+- id: source.pncp.contracts
+  kind: source_dataset
+  run: lume ingest pncp contracts --since 2026-12-06 --until 2026-12-06 --cassette
+  expect:
+    min_records: 115
+    unique: [numeroControlePNCP]
+    not_null:
+      - numeroControlePNCP
+      - orgaoEntidade
+      - tipoPessoa
+      - tipoContrato
+      - dataPublicacaoPncp
+      - dataAtualizacaoGlobal
+- id: bronze.pncp.procurement_items
+  kind: bronze_table
+  source: pncp
+  dataset: procurement_items
+  run:
+    - lume ingest pncp procurement_items --since 2026-12-06 --until 2026-12-06 --cassette
+    - lume load pncp procurement_items --since 2026-12-06 --until 2026-12-06
+  expect:
+    min_records: 419
+    unique:
+      - [numeroControlePNCPCompra, numeroItem]
+    not_null: [numeroControlePNCPCompra, numeroItem, descricao]
+- id: bronze.pncp.awards
+  kind: bronze_table
+  source: pncp
+  dataset: awards
+  run:
+    - lume ingest pncp awards --since 2026-12-06 --until 2026-12-06 --cassette
+    - lume load pncp awards --since 2026-12-06 --until 2026-12-06
+  expect:
+    min_records: 73
+    unique:
+      - [numeroControlePNCPCompra, numeroItem, sequencialResultado]
+    not_null: [numeroControlePNCPCompra, numeroItem, sequencialResultado]
+- id: bronze.pncp.contracts
+  kind: bronze_table
+  source: pncp
+  dataset: contracts
+  run:
+    - lume ingest pncp contracts --since 2026-12-06 --until 2026-12-06 --cassette
+    - lume load pncp contracts --since 2026-12-06 --until 2026-12-06
+  expect:
+    min_records: 115
     unique: [numeroControlePNCP]
     not_null: [numeroControlePNCP, orgaoEntidade, dataPublicacaoPncp]
