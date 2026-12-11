@@ -6,7 +6,9 @@ import traceback
 from collections.abc import Callable, Generator, Sequence
 from contextlib import (
     AbstractContextManager,
+    ExitStack,
     contextmanager,
+    nullcontext,
     redirect_stderr,
     redirect_stdout,
 )
@@ -103,6 +105,25 @@ class ApiClient(Protocol):
 
 
 ApiFactory = Callable[[], AbstractContextManager[ApiClient]]
+
+
+class SharedApi:
+    """Opens the API on first use and keeps it for every item until closed."""
+
+    def __init__(self, factory: ApiFactory) -> None:
+        self._factory = factory
+        self._stack = ExitStack()
+        self._client: ApiClient | None = None
+
+    def __call__(self) -> AbstractContextManager[ApiClient]:
+        """Return a context that yields the shared client without closing it."""
+        if self._client is None:
+            self._client = self._stack.enter_context(self._factory())
+        return nullcontext(self._client)
+
+    def close(self) -> None:
+        """Close the API if any item opened it."""
+        self._stack.close()
 
 
 def no_api() -> AbstractContextManager[ApiClient]:

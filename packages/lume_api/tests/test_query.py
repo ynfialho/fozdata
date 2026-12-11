@@ -9,6 +9,7 @@ from lume_api.core.errors import ApiError
 from lume_api.core.query import (
     Cursor,
     SyncWindow,
+    coerce,
     decode_cursor,
     encode_cursor,
     lookup_query,
@@ -111,3 +112,13 @@ def test_openapi_file_is_current_and_has_a_schema_per_dataset() -> None:
         assert f"/v1/datasets/{spec.name}" in document["paths"]
     assert "Problem" in schemas
     assert document["security"] == [{"bearerAuth": []}]
+
+
+def test_timestamps_follow_the_column_type() -> None:
+    aware = datetime(2026, 1, 1, 12, tzinfo=UTC)
+    naive = datetime(2026, 1, 1, 12)
+    assert coerce("2026-01-01T12:00:00", "timestamp with time zone", "f") == aware
+    assert coerce("2026-01-01T12:00:00", "timestamp without time zone", "f") == naive
+    offset = "2026-01-01T09:00:00-03:00"
+    assert coerce(offset, "timestamp without time zone", "f") == naive
+    assert coerce(offset, "timestamp with time zone", "f") == aware

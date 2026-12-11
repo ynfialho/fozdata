@@ -20,7 +20,8 @@ import asyncio
 import base64
 import binascii
 import json
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
@@ -50,9 +51,8 @@ BAD_CURSOR = "The cursor is not valid."
 CURSOR_SEPARATOR = "|"
 _INTEGER_TYPES = frozenset({"smallint", "integer", "bigint"})
 _NUMERIC_TYPES = frozenset({"numeric", "real", "double precision"})
-_TIMESTAMP_TYPES = frozenset(
-    {"timestamp with time zone", "timestamp without time zone"}
-)
+_TIMESTAMPTZ = "timestamp with time zone"
+_TIMESTAMP_TYPES = frozenset({_TIMESTAMPTZ, "timestamp without time zone"})
 _SYNC = Template(
     "SELECT ${columns} FROM ${table} WHERE ${where} "
     "ORDER BY updated_at, row_id LIMIT ${size}"
@@ -72,14 +72,14 @@ def invalid(detail: str, slug: str = "invalid-request", **extra: Any) -> ApiErro
     return ApiError(Problem(status, slug, detail, extensions=dict(extra)))
 
 
-def plan_rank(plan_id: str) -> int:
-    """Return the tier of a plan id; plans outside the named tiers rank as free."""
-    return PLAN_ORDER.index(plan_id) if plan_id in PLAN_ORDER else 0
+def plan_rank(tier: str) -> int:
+    """Return the rank of a tier; a tier outside the named ones ranks as free."""
+    return PLAN_ORDER.index(tier) if tier in PLAN_ORDER else 0
 
 
-def require_plan(spec: DatasetSpec, plan_id: str) -> None:
-    """Raise a 403 unless ``plan_id`` is at least the dataset's ``min_plan``."""
-    if plan_rank(plan_id) < plan_rank(spec.min_plan):
+def require_plan(spec: DatasetSpec, tier: str) -> None:
+    """Raise a 403 unless ``tier`` is at least the dataset's ``min_plan``."""
+    if plan_rank(tier) < plan_rank(spec.min_plan):
         detail = f"Dataset {spec.name} needs the {spec.min_plan} plan or above."
         raise ApiError(
             Problem(
@@ -155,14 +155,20 @@ def coerce(value: str, data_type: str, name: str) -> Any:
         if data_type == "date":
             return date.fromisoformat(value)
         if data_type in _TIMESTAMP_TYPES:
-            moment = datetime.fromisoformat(value)
-            return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+            return as_timestamp(datetime.fromisoformat(value), data_type)
         if data_type == "boolean":
             return _boolean(value)
     except (ValueError, InvalidOperation) as error:
         msg = f"Filter {name} expects a {data_type} value, got {value!r}."
         raise invalid(msg) from error
     return value
+
+
+def as_timestamp(moment: datetime, data_type: str) -> datetime:
+    """Return ``moment`` as asyncpg needs it: aware for timestamptz, else naive UTC."""
+    if data_type == _TIMESTAMPTZ:
+        return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+    return moment.astimezone(UTC).replace(tzinfo=None) if moment.tzinfo else moment
 
 
 def _boolean(value: str) -> bool:
@@ -359,9 +365,11 @@ class RowStream:
         self._closed = False
 
     @classmethod
-    async def open(cls, pool: asyncpg.Pool, query: Query) -> "RowStream":
-        """Acquire a connection and open a cursor on ``query``."""
-        connection = await pool.acquire()
+    async def open(
+        cls, pool: asyncpg.Pool, query: Query, timeout: float | None = None
+    ) -> "RowStream":
+        """Acquire a connection, within ``timeout`` seconds, and open a cursor."""
+        connection = await pool.acquire(timeout=timeout)
         transaction = connection.transaction(readonly=True)
         try:
             await transaction.start()
@@ -402,8 +410,34 @@ class DatasetAccess:
     pool: asyncpg.Pool
     registry: DatasetRegistry
     sync_lag_seconds: float = 300.0
+    max_streams: int = 4
+    acquire_timeout_seconds: float = 5.0
+    retry_after_seconds: int = 1
+    _slots: asyncio.Semaphore = field(init=False)
     _types: dict[str, dict[str, str]] = field(default_factory=dict[str, dict[str, str]])
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+    def __post_init__(self) -> None:
+        """Create the slots that bound concurrent streams."""
+        self._slots = asyncio.Semaphore(self.max_streams)
+
+    def check_stream_capacity(self) -> None:
+        """Raise a 503 with ``Retry-After`` when every stream slot is taken."""
+        if self._slots.locked():
+            raise ApiError(
+                Problem(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    "streams-busy",
+                    "Too many streams are open; retry shortly.",
+                    headers=(("Retry-After", str(self.retry_after_seconds)),),
+                )
+            )
+
+    @asynccontextmanager
+    async def stream_slot(self) -> AsyncGenerator[None]:
+        """Hold one stream slot for the duration of the block."""
+        async with self._slots:
+            yield
 
     async def column_types(self, spec: DatasetSpec) -> dict[str, str]:
         """Return the SQL type of each column of a dataset's table, cached."""

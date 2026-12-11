@@ -55,16 +55,21 @@ class Stack:
             return await create_key(connection, name, plan)
 
     async def plan(
-        self, requests_per_second: float, burst: int, records: int | None = None
+        self,
+        requests_per_second: float,
+        burst: int,
+        records: int | None = None,
+        tier: str = "free",
     ) -> str:
         plan_id = f"p{uuid.uuid4().hex[:10]}"
         await self.pool.execute(
             "INSERT INTO billing.plans (id, name, requests_per_second, burst, "
-            "records_per_month) VALUES ($1, $1, $2, $3, $4)",
+            "records_per_month, tier) VALUES ($1, $1, $2, $3, $4, $5)",
             plan_id,
             requests_per_second,
             burst,
             records,
+            tier,
         )
         return plan_id
 

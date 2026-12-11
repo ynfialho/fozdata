@@ -23,6 +23,7 @@ from lume_api.core.query import (
     MAX_JSON_LIMIT,
     DatasetAccess,
     encode_json,
+    invalid,
     lookup_query,
     parse_filters,
     record_dict,
@@ -30,7 +31,7 @@ from lume_api.core.query import (
 )
 from lume_api.http.app import charge, principal_of
 from lume_api.http.openapi import filter_parameters, route_responses
-from lume_api.http.routes.datasets import JSON_TYPE, access_of
+from lume_api.http.routes.datasets import JSON_TYPE, access_of, within_quota
 
 HUB = "company"
 LOOKUP_RESERVED = frozenset({"limit"})
@@ -66,8 +67,9 @@ def conditional(request: Request, body: bytes) -> Response:
 async def _rows(
     request: Request, spec: DatasetSpec, cnpj: str, limit: int
 ) -> tuple[list[dict[str, object]], bool]:
-    require_plan(spec, principal_of(request).plan.plan_id)
+    require_plan(spec, principal_of(request).plan.tier)
     access: DatasetAccess = access_of(request)
+    limit = await within_quota(request, limit)
     conditions = parse_filters(
         spec,
         request.query_params.multi_items(),
@@ -107,6 +109,9 @@ def hub_handler(spec: DatasetSpec) -> Handler:
     """Return the handler of ``/v1/companies/{cnpj}``."""
 
     async def handler(request: Request, cnpj: str) -> Response:
+        if request.query_params:
+            msg = "This route takes no query parameters."
+            raise invalid(msg)
         rows, _ = await _rows(request, spec, cnpj, 1)
         if not rows:
             raise ApiError(

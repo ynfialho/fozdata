@@ -103,14 +103,16 @@ class LocalApi:
     async def close(self) -> None:
         """Revoke the key, clear this run's counters, close the connections."""
         services = self.app.state.services
-        await self.connections.pool.execute(
-            "UPDATE billing.api_keys SET revoked_at = now() WHERE id = $1",
-            self.key_id,
-        )
-        await services.meter.flush()
-        script = self.connections.redis.register_script(DELETE_PREFIX)
-        await script(args=[f"{self.prefix}*"])
-        await close_connections(self.connections, services.meter)
+        try:
+            await self.connections.pool.execute(
+                "UPDATE billing.api_keys SET revoked_at = now() WHERE id = $1",
+                self.key_id,
+            )
+            await services.meter.flush()
+            script = self.connections.redis.register_script(DELETE_PREFIX)
+            await script(args=[f"{self.prefix}*"])
+        finally:
+            await close_connections(self.connections, services.meter)
 
 
 async def _open(loop: asyncio.AbstractEventLoop) -> LocalApi:
@@ -119,18 +121,16 @@ async def _open(loop: asyncio.AbstractEventLoop) -> LocalApi:
     prefix = f"{base.redis_prefix}verify:{uuid.uuid4().hex[:12]}:"
     api = base.model_copy(update={"redis_prefix": prefix, "sync_lag_seconds": 0})
     connections = await open_connections(settings, api)
+    services = build_services(connections, settings, api)
     try:
-        async with connections.pool.acquire() as connection:
-            issued = await create_key(connection, ACCOUNT, PLAN, "test")
-        services = build_services(connections, settings, api)
         app = create_app(services, problem_base=api.problem_base)
         registry = load_registry()
         install_routes(app, registry)
         app.state.datasets = DatasetAccess(connections.pool, registry, 0)
+        async with connections.pool.acquire() as connection:
+            issued = await create_key(connection, ACCOUNT, PLAN, "test")
     except BaseException:
-        await close_connections(
-            connections, build_services(connections, settings, api).meter
-        )
+        await close_connections(connections, services.meter)
         raise
     return LocalApi(app, connections, issued.key, issued.key_id, prefix, loop)
 

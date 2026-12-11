@@ -18,15 +18,21 @@ from lume_cli.verify.schema import ApiRouteItem
 MS = 1000
 
 
-def records_of(body: Any) -> list[dict[str, Any]]:
-    """Return the records of a reply: its ``data`` list, or the reply itself."""
+def records_of(body: Any) -> list[dict[str, Any]] | None:
+    """Return the records of a reply, or None if ``data`` is not a list.
+
+    A reply with a ``data`` list holds those records; any other JSON object is
+    one record.
+    """
     if not isinstance(body, dict):
         return []
     document = cast("dict[str, Any]", body)
-    data = document.get("data")
-    if isinstance(data, list):
-        return [r for r in cast("list[Any]", data) if isinstance(r, dict)]
-    return [document]
+    if "data" not in document:
+        return [document]
+    data = document["data"]
+    if not isinstance(data, list):
+        return None
+    return [r for r in cast("list[Any]", data) if isinstance(r, dict)]
 
 
 def schema_problems(spec: DatasetSpec, records: list[dict[str, Any]]) -> list[str]:
@@ -67,12 +73,16 @@ def check(item: ApiRouteItem, context: Context) -> Outcome:
                 *reasons, "reply is not JSON", output=reply.body[:300].decode()
             )
         records = records_of(body)
+        if records is None:
+            return failed(*reasons, "data is not a list")
         if expect.min_records is not None and len(records) < expect.min_records:
             reasons.append(
                 f"{len(records)} records, expected at least {expect.min_records}"
             )
         if expect.response_schema:
             spec = load_registry().get(expect.response_schema)
+            if not records:
+                reasons.append(f"no records to check against {spec.name}")
             reasons.extend(schema_problems(spec, records))
     if reasons:
         return failed(*reasons, output=reply.body[:300].decode(errors="replace"))

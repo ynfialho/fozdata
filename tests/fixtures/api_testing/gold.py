@@ -88,12 +88,15 @@ class Gold:
 
 
 async def make_gold(
-    stack: Stack, lag: float = 0.0, registry: DatasetRegistry | None = None
+    stack: Stack,
+    lag: float = 0.0,
+    registry: DatasetRegistry | None = None,
+    streams: int = 4,
 ) -> Gold:
     registry = registry or load_registry()
     for spec in registry:
         await create_table(stack.pool, spec)
-    access = DatasetAccess(stack.pool, registry, lag)
+    access = DatasetAccess(stack.pool, registry, lag, max_streams=streams)
     install_dataset_routes(stack.app, registry)
     install_company_routes(stack.app, registry)
     stack.app.state.datasets = access

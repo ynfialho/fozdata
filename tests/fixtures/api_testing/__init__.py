@@ -10,7 +10,7 @@ import asyncio
 import json
 import os
 import uuid
-from collections.abc import Generator, Sequence
+from collections.abc import Awaitable, Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -113,6 +113,37 @@ async def call(
     headers: Sequence[tuple[str, str]] = (),
 ) -> Reply:
     """Call an ASGI app in this process, with ``key`` as a bearer token."""
+    return await _invoke(app, Target(path, key, method, headers), None)
+
+
+async def streamed(
+    app: ASGIApp,
+    path: str,
+    key: str,
+    headers: Sequence[tuple[str, str]],
+    on_body: Callable[[], Awaitable[None]],
+) -> Reply:
+    """Call an app, running ``on_body`` before each body message is accepted.
+
+    ``on_body`` can wait, to hold a stream open, or raise, to drop the client.
+    """
+    return await _invoke(app, Target(path, key, "GET", headers), on_body)
+
+
+@dataclass(frozen=True)
+class Target:
+    path: str
+    key: str | None
+    method: str
+    headers: Sequence[tuple[str, str]]
+
+
+async def _invoke(
+    app: ASGIApp,
+    target: Target,
+    on_body: Callable[[], Awaitable[None]] | None,
+) -> Reply:
+    path, key, method, headers = target.path, target.key, target.method, target.headers
     route, _, query = path.partition("?")
     sent = [*headers]
     if key is not None:
@@ -145,6 +176,8 @@ async def call(
         return {"type": "http.disconnect"}
 
     async def send(message: dict[str, Any]) -> None:
+        if on_body is not None and message["type"] == "http.response.body":
+            await on_body()
         messages.append(message)
 
     try:

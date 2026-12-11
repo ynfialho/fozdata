@@ -1,12 +1,14 @@
 """Acceptance tests of T14 over HTTP: dataset sync, filters, plans, metering."""
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from typing import Any
 
+import asyncpg
 import pytest
-from api_testing import Reply, call
+from api_testing import Reply, call, streamed
 from api_testing.gold import BUYER, SUPPLIER, Batch, Gold, make_gold
 from api_testing.stack import Stack
 from lume_api.core.query import NDJSON_TYPE
@@ -26,6 +28,9 @@ MIN_CHUNKS = 4
 FIRST_PAGE = 7
 SECOND_PAGE = 11
 LOOKUP_PAGE = 5
+QUOTA = 100
+QUOTA_LEFT = 5
+FIVE = 5
 
 
 @pytest.fixture
@@ -322,3 +327,126 @@ async def test_errors_are_problems_with_rate_headers(stack: Stack) -> None:
     assert reply.headers["content-type"] == "application/problem+json"
     unknown = await call(stack.app, "/v1/datasets/nope", key=(await stack.key()).key)
     assert unknown.status == HTTPStatus.NOT_FOUND
+
+
+async def test_a_page_never_goes_past_the_monthly_quota(stack: Stack) -> None:
+    gold = await make_gold(stack)
+    plan = await stack.plan(10, 10, records=QUOTA)
+    issued = await stack.key(plan)
+    await gold.insert_awards(200, LONG_AGO)
+    await stack.meter.add(issued.account_id, QUOTA - QUOTA_LEFT)
+    nd = await call(
+        stack.app, "/v1/datasets/awards?limit=50000", key=issued.key, headers=NDJSON
+    )
+    lines = [json.loads(line) for line in nd.body.splitlines()]
+    assert len(lines) - 1 == QUOTA_LEFT
+    assert lines[-1]["_meta"]["has_more"] is True
+    assert lines[-1]["_meta"]["next_cursor"]
+    assert await stack.meter.month_records(issued.account_id) == QUOTA
+    spent = await call(stack.app, "/v1/datasets/awards", key=issued.key)
+    assert spent.status == HTTPStatus.PAYMENT_REQUIRED
+
+
+async def test_json_pages_and_lookups_are_capped_by_the_quota_too(
+    stack: Stack,
+) -> None:
+    gold = await make_gold(stack)
+    plan = await stack.plan(10, 10, records=QUOTA)
+    issued = await stack.key(plan)
+    await gold.insert_awards(200, LONG_AGO)
+    await stack.meter.add(issued.account_id, QUOTA - QUOTA_LEFT)
+    body = (await call(stack.app, "/v1/datasets/awards", key=issued.key)).json()
+    assert len(body["data"]) == QUOTA_LEFT
+    assert body["has_more"] is True
+    assert await stack.meter.month_records(issued.account_id) == QUOTA
+    url = f"/v1/companies/{SUPPLIER}/awards?limit=50"
+    assert (await call(stack.app, url, key=issued.key)).status == (
+        HTTPStatus.PAYMENT_REQUIRED
+    )
+
+
+async def test_a_dedicated_plan_ranks_by_its_tier_not_its_id(stack: Stack) -> None:
+    spec = load_registry().get("awards")
+    strict = DatasetRegistry([spec.model_copy(update={"min_plan": "pro"})])
+    await make_gold(stack, registry=strict)
+    big = await stack.key(await stack.plan(10, 10, tier="scale"))
+    small = await stack.key(await stack.plan(10, 10, tier="essential"))
+    allowed = await call(stack.app, "/v1/datasets/awards", key=big.key)
+    assert allowed.status == HTTPStatus.OK
+    denied = await call(stack.app, "/v1/datasets/awards", key=small.key)
+    assert denied.status == HTTPStatus.FORBIDDEN
+
+
+async def test_seeded_plans_have_their_own_tier(stack: Stack) -> None:
+    rows = await stack.pool.fetch(
+        "SELECT id, tier FROM billing.plans WHERE id IN "
+        "('free', 'essential', 'pro', 'scale')"
+    )
+    assert {r["id"]: r["tier"] for r in rows} == {
+        "free": "free",
+        "essential": "essential",
+        "pro": "pro",
+        "scale": "scale",
+    }
+    with pytest.raises(asyncpg.CheckViolationError):
+        await stack.pool.execute(
+            "INSERT INTO billing.plans (id, name, requests_per_second, burst, tier) "
+            "VALUES ('bad', 'bad', 1, 1, 'gold')"
+        )
+
+
+async def test_open_streams_are_capped_and_the_slot_comes_back(stack: Stack) -> None:
+    gold = await make_gold(stack, streams=1)
+    issued = await stack.key()
+    await gold.insert_awards(5, LONG_AGO)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def hold() -> None:
+        started.set()
+        await release.wait()
+
+    first = asyncio.create_task(
+        streamed(stack.app, "/v1/datasets/awards", issued.key, NDJSON, hold)
+    )
+    await started.wait()
+    busy = await call(stack.app, "/v1/datasets/awards", key=issued.key, headers=NDJSON)
+    assert busy.status == HTTPStatus.SERVICE_UNAVAILABLE
+    assert busy.headers["retry-after"] == "1"
+    assert busy.json()["type"].endswith("streams-busy")
+    release.set()
+    assert (await first).status == HTTPStatus.OK
+    again = await call(stack.app, "/v1/datasets/awards", key=issued.key, headers=NDJSON)
+    assert again.status == HTTPStatus.OK
+
+
+async def test_a_client_that_disconnects_releases_everything(stack: Stack) -> None:
+    gold = await make_gold(stack, streams=1)
+    issued = await stack.key()
+    await gold.insert_awards(5, LONG_AGO)
+
+    async def drop() -> None:
+        raise ConnectionResetError
+
+    await streamed(stack.app, "/v1/datasets/awards", issued.key, NDJSON, drop)
+    assert stack.pool.get_size() == stack.pool.get_idle_size()
+    assert await stack.meter.month_records(issued.account_id) == FIVE
+    again = await call(stack.app, "/v1/datasets/awards", key=issued.key, headers=NDJSON)
+    assert again.status == HTTPStatus.OK
+
+
+async def test_a_naive_updated_since_is_utc(stack: Stack) -> None:
+    gold = await make_gold(stack)
+    issued = await stack.key()
+    await gold.insert_awards(1, LONG_AGO)
+    url = "/v1/datasets/awards?updated_since=2026-01-01T00:00:00"
+    assert len((await call(stack.app, url, key=issued.key)).json()["data"]) == 1
+    later = "/v1/datasets/awards?updated_since=2026-01-01T00:00:01"
+    assert (await call(stack.app, later, key=issued.key)).json()["data"] == []
+
+
+async def test_the_company_hub_takes_no_parameters(stack: Stack) -> None:
+    await make_gold(stack)
+    issued = await stack.key()
+    reply = await call(stack.app, f"/v1/companies/{SUPPLIER}?uf=SP", key=issued.key)
+    assert reply.status == HTTPStatus.UNPROCESSABLE_ENTITY

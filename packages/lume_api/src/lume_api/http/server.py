@@ -58,7 +58,12 @@ def create_app_from_settings() -> FastAPI:
         app.state.services = services
         app.state.connections = connections
         app.state.datasets = DatasetAccess(
-            connections.pool, registry, api.sync_lag_seconds
+            connections.pool,
+            registry,
+            api.sync_lag_seconds,
+            api.max_streams,
+            api.acquire_timeout_seconds,
+            api.stream_retry_after_seconds,
         )
         stop = asyncio.Event()
         flusher = asyncio.create_task(

@@ -112,7 +112,7 @@ async def test_migrations_are_idempotent_and_seed_the_plans(stack: Stack) -> Non
         assert await migrate(connection) == []
     rows = await stack.pool.fetch("SELECT id FROM billing.plans")
     assert {row["id"] for row in rows} >= SEEDED_PLANS
-    assert [m.version for m in migrations()] == ["0001_billing"]
+    assert [m.version for m in migrations()] == ["0001_billing", "0002_plan_tier"]
 
 
 async def test_create_key_refuses_unknown_plans_and_plan_mismatches(

@@ -8,15 +8,15 @@ line, then a last line ``{"_meta": {"next_cursor": ..., "has_more": ...,
 """
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Annotated
+from datetime import UTC, datetime
+from typing import Annotated, cast
 
-import asyncpg
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import Response, StreamingResponse
 from lume_datasets.registry import DatasetRegistry, DatasetSpec
+from starlette.types import Send
 
 from lume_api.core.query import (
     NDJSON_TYPE,
@@ -35,7 +35,8 @@ from lume_api.core.query import (
     sync_query,
     wants_ndjson,
 )
-from lume_api.http.app import charge, principal_of
+from lume_api.core.query import Query as SqlQuery
+from lume_api.http.app import charge, principal_of, services_of
 from lume_api.http.openapi import filter_parameters, route_responses
 
 SYNC_RESERVED = frozenset({"updated_since", "cursor", "limit"})
@@ -49,6 +50,23 @@ def access_of(request: Request) -> DatasetAccess:
     return access
 
 
+class ClosingStream(StreamingResponse):
+    """A streaming response that closes its body however sending ends.
+
+    A client that disconnects makes ``send`` fail or the task be cancelled; the
+    body generator would then wait for the garbage collector to release its
+    connection and stream slot.
+    """
+
+    async def stream_response(self, send: Send) -> None:
+        """Send the body, then close its generator, even if sending failed."""
+        try:
+            await super().stream_response(send)
+        finally:
+            body = cast("AsyncGenerator[bytes]", self.body_iterator)
+            await asyncio.shield(body.aclose())
+
+
 @dataclass(frozen=True)
 class Page:
     """A sync page being streamed: what it is, and where it started."""
@@ -59,36 +77,42 @@ class Page:
 
 
 async def _ndjson_lines(
-    request: Request, page: Page, stream: RowStream, first: list[asyncpg.Record]
+    request: Request, page: Page, access: DatasetAccess, query: SqlQuery
 ) -> AsyncIterator[bytes]:
     spec = page.spec
     sent = 0
     last = page.start
     try:
-        batch = first
-        while batch:
-            lines: list[bytes] = []
-            for record in batch:
-                last = position_of(record)
-                lines.append(encode_json(record_dict(spec, record, sync=True)) + b"\n")
-            sent += len(batch)
-            yield b"".join(lines)
-            batch = await stream.next_batch()
-        meta = {
-            "next_cursor": encode_cursor(last) if last else None,
-            "has_more": sent >= page.size,
-            "records": sent,
-        }
-        yield encode_json({"_meta": meta}) + b"\n"
+        async with access.stream_slot():
+            stream = await RowStream.open(
+                access.pool, query, access.acquire_timeout_seconds
+            )
+            try:
+                while batch := await stream.next_batch():
+                    lines: list[bytes] = []
+                    for record in batch:
+                        last = position_of(record)
+                        row = record_dict(spec, record, sync=True)
+                        lines.append(encode_json(row) + b"\n")
+                    sent += len(batch)
+                    yield b"".join(lines)
+                meta = {
+                    "next_cursor": encode_cursor(last) if last else None,
+                    "has_more": sent >= page.size,
+                    "records": sent,
+                }
+                yield encode_json({"_meta": meta}) + b"\n"
+            finally:
+                await asyncio.shield(stream.close())
     finally:
-        await asyncio.shield(_finish(request, stream, sent))
+        await asyncio.shield(charge(request, sent))
 
 
-async def _finish(request: Request, stream: RowStream, sent: int) -> None:
-    try:
-        await stream.close()
-    finally:
-        await charge(request, sent)
+async def within_quota(request: Request, size: int) -> int:
+    """Return ``size``, or what is left of the month's quota if that is less."""
+    usage = await services_of(request).meter.usage(principal_of(request))
+    remaining = usage.remaining
+    return size if remaining is None else max(1, min(size, remaining))
 
 
 def dataset_handler(spec: DatasetSpec) -> Handler:
@@ -100,10 +124,12 @@ def dataset_handler(spec: DatasetSpec) -> Handler:
         cursor: Annotated[str | None, Query()] = None,
         limit: Annotated[int | None, Query()] = None,
     ) -> Response:
-        require_plan(spec, principal_of(request).plan.plan_id)
+        require_plan(spec, principal_of(request).plan.tier)
         access = access_of(request)
         ndjson = wants_ndjson(request.headers.get("accept"))
-        size = page_limit(limit, ndjson=ndjson)
+        size = await within_quota(request, page_limit(limit, ndjson=ndjson))
+        if updated_since is not None and updated_since.tzinfo is None:
+            updated_since = updated_since.replace(tzinfo=UTC)
         position = decode_cursor(cursor) if cursor else None
         conditions = parse_filters(
             spec,
@@ -123,14 +149,9 @@ def dataset_handler(spec: DatasetSpec) -> Handler:
                 "has_more": len(rows) >= size,
             }
             return Response(encode_json(document), media_type=JSON_TYPE)
-        stream = await RowStream.open(access.pool, query)
-        try:
-            first = await stream.next_batch()
-        except BaseException:
-            await stream.close()
-            raise
-        body = _ndjson_lines(request, Page(spec, size, position), stream, first)
-        return StreamingResponse(body, media_type=NDJSON_TYPE)
+        access.check_stream_capacity()
+        body = _ndjson_lines(request, Page(spec, size, position), access, query)
+        return ClosingStream(body, media_type=NDJSON_TYPE)
 
     return handler
 
