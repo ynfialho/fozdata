@@ -12,9 +12,17 @@ partition. Any error of one partition, lake errors included, is reported as
 that partition's ``failed`` result and the run moves on. Nothing is ever
 deleted or overwritten.
 
-File datasets (``raw_format="file"``) are joined in memory and stored with one
-put, because LakeClient has no multipart upload yet. Streaming large files
-(such as monthly ZIP archives) to the lake is deferred to T11.
+File datasets (``raw_format="file"``) stream their chunks to the lake with
+``put_stream``, a multipart upload of fixed-size parts, so a file of several
+GB never sits in memory.
+
+"Today" comes from one clock per dataset: the system date in the source's
+declared timezone (``Source.timezone``, else the configured one), or
+``RunnerConfig.today`` when set (``--today`` and cassette replay
+fix it). The same day is handed to ``Dataset.partitions`` and anchors the
+lookback window, so a source never reads the system date itself. A lookback
+partition that ``RunnerConfig.replayable`` rejects (no cassette to replay) is
+skipped before it is claimed; requested partitions are always attempted.
 """
 
 import gzip
@@ -42,10 +50,14 @@ from lume_ingest.manifest import (
     begin,
     complete,
     fail,
+    iter_ndjson,
+    read_files,
 )
 from lume_ingest.registry import ordered_datasets
 
 ResultStatus = Literal["complete", "skipped", "failed", "blocked"]
+TodayFor = Callable[[Source, Dataset, date, date], date]
+NOT_REPLAYABLE = "lookback partition has nothing to replay"
 PART_SIZE = 50_000
 ORIGINAL_FILE = "original"
 ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -92,6 +104,7 @@ class PartitionResult:
     records: int | None
     duration_s: float
     error: str | None = None
+    note: str | None = None
 
     def log_record(self) -> dict[str, Any]:
         """Return the structured log line for this partition."""
@@ -106,6 +119,8 @@ class PartitionResult:
         }
         if self.error is not None:
             record["error"] = self.error
+        if self.note is not None:
+            record["note"] = self.note
         return record
 
 
@@ -118,14 +133,21 @@ def _no_context(_: Partition) -> AbstractContextManager[object]:
     return nullcontext()
 
 
+def _always(_: Partition) -> bool:
+    return True
+
+
 @dataclass(frozen=True)
 class RunnerConfig:
     """Collaborators and limits of a Runner, all replaceable in tests.
 
     ``around_partition`` wraps each partition's fetch or download, e.g. to
     replay HTTP from a cassette. ``on_result`` receives every partition result
-    as soon as it is known. ``timezone`` decides what "today" is for lookback
-    windows.
+    as soon as it is known. When ``today`` is None, "today" is the wall clock
+    in the source's declared timezone, or ``timezone`` if it declares none;
+    otherwise ``today(source, dataset, since, until)`` returns it for each
+    dataset run. ``replayable`` says whether a lookback
+    partition can run at all; one that cannot is skipped.
     """
 
     now: Callable[[], datetime] = utc_now
@@ -140,12 +162,29 @@ class RunnerConfig:
     )
     on_result: Callable[[PartitionResult], None] = log_result
     timezone: tzinfo = field(default_factory=lambda: ZoneInfo(DEFAULT_TIMEZONE))
+    today: TodayFor | None = None
+    replayable: Callable[[Partition], bool] = _always
 
     def __post_init__(self) -> None:
         """Reject a part size that could not hold a record."""
         if self.part_size < 1:
             msg = "part_size must be positive"
             raise ValueError(msg)
+
+
+def wall_today(config: RunnerConfig, source: Source) -> date:
+    """Return the system date in the source's timezone, else the config's."""
+    zone = config.timezone if source.timezone is None else ZoneInfo(source.timezone)
+    return config.now().astimezone(zone).date()
+
+
+def config_today(
+    config: RunnerConfig, source: Source, dataset: Dataset, since: date, until: date
+) -> date:
+    """Return the day a run of ``config`` treats as today for one dataset."""
+    if config.today is not None:
+        return config.today(source, dataset, since, until)
+    return wall_today(config, source)
 
 
 class UpstreamNotReadyError(Exception):
@@ -184,20 +223,12 @@ class LakeUpstreamReader:
 
     def _read(self, manifest: Manifest, upstream: Dataset) -> Iterator[dict[str, Any]]:
         files = () if manifest.last_complete is None else manifest.last_complete.files
-        for key in files:
-            data = self._lake.get_bytes(key)
-            if manifest.raw_format == "file":
-                yield from upstream.parse(io.BytesIO(data))
-            else:
-                yield from iter_ndjson_gzip(data)
+        return read_files(self._lake, files, manifest.raw_format, upstream.parse)
 
 
 def iter_ndjson_gzip(data: bytes) -> Iterator[dict[str, Any]]:
-    """Yield the records of one gzip-compressed NDJSON part."""
-    with gzip.GzipFile(fileobj=io.BytesIO(data), mode="rb") as stream:
-        for line in stream:
-            if line.strip():
-                yield json.loads(line)
+    """Yield the records of one gzip-compressed NDJSON part held in memory."""
+    return iter_ndjson(io.BytesIO(data))
 
 
 def encode_part(lines: Sequence[bytes]) -> bytes:
@@ -283,8 +314,9 @@ class Runner:
         force: bool,
         redone: set[tuple[str, str]],
     ) -> list[PartitionResult]:
-        requested = self._partitions(source, dataset, *span)
-        recent = self._lookback(source, dataset)
+        today = self.today(source, dataset, *span)
+        requested = self._partitions(source, dataset, span, today)
+        recent = self._lookback(source, dataset, today)
         planned = sorted({*requested, *recent}, key=lambda item: item.key)
         allowed = {
             upstream.name: upstream
@@ -302,27 +334,44 @@ class Runner:
                     for upstream in dataset.depends_on
                 )
                 forced = force or partition in recent or cascaded
-                result = self._run_partition(job, partition, forced)
+                if partition not in requested and not self._config.replayable(
+                    partition
+                ):
+                    result = PartitionResult(
+                        partition, "skipped", None, None, 0.0, note=NOT_REPLAYABLE
+                    )
+                else:
+                    result = self._run_partition(job, partition, forced)
                 self._config.on_result(result)
                 results.append(result)
         return results
 
+    def today(self, source: Source, dataset: Dataset, since: date, until: date) -> date:
+        """Return the day a dataset run treats as today."""
+        return config_today(self._config, source, dataset, since, until)
+
     def _partitions(
-        self, source: Source, dataset: Dataset, since: date, until: date
+        self,
+        source: Source,
+        dataset: Dataset,
+        span: tuple[date, date],
+        today: date,
     ) -> set[Partition]:
-        found = set(dataset.partitions(since, until))
+        found = set(dataset.partitions(*span, today))
         for partition in found:
             if (partition.source, partition.dataset) != (source.name, dataset.name):
                 msg = f"{source.name}.{dataset.name} returned partition {partition}"
                 raise ValueError(msg)
         return found
 
-    def _lookback(self, source: Source, dataset: Dataset) -> set[Partition]:
+    def _lookback(
+        self, source: Source, dataset: Dataset, today: date
+    ) -> set[Partition]:
         if dataset.lookback_days <= 0:
             return set()
-        today = self._config.now().astimezone(self._config.timezone).date()
         first = today - timedelta(days=dataset.lookback_days)
-        return self._partitions(source, dataset, first, today - timedelta(days=1))
+        span = (first, today - timedelta(days=1))
+        return self._partitions(source, dataset, span, today)
 
     def _run_partition(
         self, job: _Job, partition: Partition, forced: bool
@@ -394,7 +443,7 @@ class Runner:
             if target.raw_format == "file":
                 chunks = job.dataset.download(target.partition, job.http)
                 key = f"{prefix}{ORIGINAL_FILE}"
-                self._lake.put_bytes(key, b"".join(chunks))
+                self._lake.put_stream(key, chunks)
                 return _Written(None, (key,))
             records = job.dataset.fetch(target.partition, job.http, job.upstream)
             return self._write_parts(prefix, records)

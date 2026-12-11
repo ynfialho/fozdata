@@ -22,9 +22,34 @@ def test_source_is_registered() -> None:
     assert [d.name for d in sources["cgu_sanctions"].datasets] == ["ceis", "cnep"]
 
 
-def test_partition_is_the_download_day(dataset: Dataset) -> None:
-    partitions = list(dataset("ceis").partitions(date(2026, 12, 1), date(2026, 12, 10)))
-    assert partitions == [Partition("cgu_sanctions", "ceis", DAY)]
+def test_partition_is_the_clock_day(dataset: Dataset) -> None:
+    ceis = dataset("ceis")
+    since, until = date(2026, 12, 1), date(2026, 12, 10)
+    assert list(ceis.partitions(since, until, date(2026, 12, 10))) == [
+        Partition("cgu_sanctions", "ceis", DAY)
+    ]
+    assert list(ceis.partitions(since, until, date(2026, 12, 5))) == [
+        Partition("cgu_sanctions", "ceis", "2026-12-05")
+    ]
+
+
+def test_a_past_range_has_no_partition(dataset: Dataset) -> None:
+    ceis = dataset("ceis")
+    assert (
+        list(ceis.partitions(date(2026, 12, 1), date(2026, 12, 9), date(2026, 12, 10)))
+        == []
+    )
+    assert (
+        list(
+            ceis.partitions(date(2026, 12, 11), date(2026, 12, 12), date(2026, 12, 10))
+        )
+        == []
+    )
+
+
+def test_without_a_clock_every_day_is_listed(dataset: Dataset) -> None:
+    partitions = list(dataset("ceis").partitions(date(2026, 12, 9), date(2026, 12, 10)))
+    assert [p.key for p in partitions] == ["2026-12-09", DAY]
 
 
 def test_fetch_walks_every_page(

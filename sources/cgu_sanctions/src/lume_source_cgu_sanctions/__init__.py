@@ -12,6 +12,7 @@ class CguSanctions:
     name: str
     http_config: HttpConfig
     datasets: tuple[Dataset, ...]
+    timezone: str | None = "America/Sao_Paulo"
 
 
 source = CguSanctions("cgu_sanctions", build_http_config(), (Ceis(), Cnep()))

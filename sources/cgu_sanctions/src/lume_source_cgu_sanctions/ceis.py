@@ -5,7 +5,7 @@ from typing import IO, Any
 
 from lume_ingest.contract import HttpClient, HttpConfig, Partition, RawFormat
 
-from lume_source_cgu_sanctions.api import walk
+from lume_source_cgu_sanctions.api import snapshot_partitions, walk
 
 SOURCE = "cgu_sanctions"
 PATH = "/api-de-dados/ceis"
@@ -20,9 +20,11 @@ class Ceis:
     lookback_days: int = 0
     http_config: HttpConfig | None = None
 
-    def partitions(self, since: date, until: date) -> Iterable[Partition]:
-        """Return the download day, ``until``: the listing is a snapshot."""
-        return [Partition(SOURCE, self.name, until.isoformat())]
+    def partitions(
+        self, since: date, until: date, today: date | None = None
+    ) -> Iterable[Partition]:
+        """Return the snapshot of ``today`` when in range: the listing is current."""
+        return snapshot_partitions(SOURCE, self.name, since, until, today)
 
     def fetch(
         self, partition: Partition, http: HttpClient, upstream: object

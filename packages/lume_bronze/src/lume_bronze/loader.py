@@ -23,31 +23,29 @@ is the 1-based position of the record in the run, so gaps show where
 duplicates were dropped.
 
 File datasets are turned into records by the ``parse`` callable the caller
-supplies, which keeps this package free of the source contract.
+supplies, which keeps this package free of the source contract. Every file is
+streamed from the lake (``read_files``), never read whole into memory.
 """
 
-import gzip
 import hashlib
-import io
 import json
 import math
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import IO, Any, Literal, cast
+from typing import Any, Literal, cast
 from uuid import UUID
 
 import psycopg
 from lume_common.logging import get_logger
 from lume_common.types import Partition
-from lume_ingest.manifest import Lake, Manifest, ManifestStore
+from lume_ingest.manifest import Lake, Manifest, ManifestStore, Parser, read_files
 from psycopg import Connection, sql
 
 from lume_bronze.ddl import COLUMNS, ensure_table, table_identifier, table_name
 
 LoadStatus = Literal["loaded", "skipped", "failed"]
-Parser = Callable[[IO[bytes]], Iterator[dict[str, Any]]]
 
 logger = get_logger(__name__)
 
@@ -166,25 +164,13 @@ def payload_hash(payload: str) -> str:
     return hashlib.md5(payload.encode(), usedforsecurity=False).hexdigest()
 
 
-def _ndjson_records(data: bytes) -> Iterator[dict[str, Any]]:
-    with gzip.GzipFile(fileobj=io.BytesIO(data), mode="rb") as stream:
-        for line in stream:
-            if line.strip():
-                yield json.loads(line)
-
-
 def _records(
     lake: Lake, manifest: Manifest, files: tuple[str, ...], parse: Parser | None
 ) -> Iterator[dict[str, Any]]:
     if manifest.raw_format == "file" and parse is None:
         msg = f"{manifest.partition} is a file dataset and needs a parser"
         raise ValueError(msg)
-    for key in files:
-        data = lake.get_bytes(key)
-        if parse is not None and manifest.raw_format == "file":
-            yield from parse(io.BytesIO(data))
-        else:
-            yield from _ndjson_records(data)
+    return read_files(lake, files, manifest.raw_format, parse)
 
 
 class BronzeLoader:
