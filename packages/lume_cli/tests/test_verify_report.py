@@ -6,7 +6,13 @@ from pathlib import Path
 
 from lume_cli.verify.audit import RecordAudit
 from lume_cli.verify.context import FAILED, PASSED, Outcome, failed, skipped
-from lume_cli.verify.report import ItemReport, summary_table, write_reports
+from lume_cli.verify.report import (
+    ItemReport,
+    fence,
+    markdown,
+    summary_table,
+    write_reports,
+)
 from lume_cli.verify.schema import RecordExpect
 
 SCOPE = "fake.rows 2026-11-03..2026-11-03"
@@ -83,3 +89,11 @@ def test_summary_table_aligns_columns() -> None:
     ).splitlines()
     assert table[0] == "PASS   a          source_dataset     0.50s"
     assert table[1] == "FAIL   longer.id  source_dataset     0.50s  why"
+
+
+def test_fence_is_longer_than_any_backtick_run() -> None:
+    assert fence("plain") == "```"
+    assert fence("a ```` b ` c") == "`````"
+    output = "```\ninjected\n```"
+    text = markdown([report("x", failed("why", output=output))], WHEN)
+    assert f"````text\n{output}\n````" in text

@@ -1,6 +1,7 @@
 """The ``.verify/`` report: ``report.md`` for people, ``report.json`` for tools."""
 
 import json
+import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
@@ -12,6 +13,7 @@ from lume_cli.verify.context import FAILED, PASSED, SKIPPED, Outcome, Status
 REPORT_MD = "report.md"
 REPORT_JSON = "report.json"
 SCREENS = "screens"
+MIN_FENCE = 3
 LABELS: dict[Status, str] = {PASSED: "PASS", FAILED: "FAIL", SKIPPED: "SKIP"}
 
 
@@ -80,6 +82,12 @@ def summary_table(reports: Sequence[ItemReport]) -> str:
     return "\n".join(lines)
 
 
+def fence(text: str) -> str:
+    """Return a code fence longer than any run of backticks in text."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    return "`" * max(MIN_FENCE, longest + 1)
+
+
 def _escape(text: str) -> str:
     return text.replace("|", "\\|").replace("\n", " ")
 
@@ -110,9 +118,9 @@ def markdown(reports: Sequence[ItemReport], generated_at: datetime) -> str:
                 "",
                 "Command output (last lines):",
                 "",
-                "```text",
+                f"{fence(report.output)}text",
                 report.output,
-                "```",
+                fence(report.output),
             ]
     return "\n".join(lines) + "\n"
 

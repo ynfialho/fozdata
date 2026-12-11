@@ -9,18 +9,21 @@
 """
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 from click.testing import CliRunner, Result
-from fake_source import make_source
+from fake_source import FakeSource, RowsDataset, make_source
 from fake_source.clock import FakeClock
 from fake_source.database import connect_postgres
 from fake_source.lake import PrefixedLake
 from lume_bronze.loader import connect
 from lume_cli.main import build_cli
+from lume_common.types import Partition
 from lume_ingest.contract import Source
 from lume_ingest.registry import Registry
 from lume_ingest.runner import RunnerConfig
@@ -221,8 +224,57 @@ def test_errors_inside_an_item_fail_only_that_item(tmp_path: Path) -> None:
     result = verify(["--features", str(path)], tmp_path, lake=down)
     assert result.exit_code == EXIT_FAILED
     assert statuses(tmp_path) == {"source.fake.rows": "fail", "web.fake.home": "skip"}
-    reasons = report_of(tmp_path)["items"][0]["reasons"]
-    assert reasons == ["ConnectionError: lake is down"]
+    item = report_of(tmp_path)["items"][0]
+    assert item["reasons"] == ["`lume ingest fake rows --since 2026-11-03` exited 1"]
+    assert "ConnectionError: lake is down" in item["output"]
+
+
+def test_errors_after_the_command_fail_only_that_item(
+    lake: PrefixedLake, tmp_path: Path
+) -> None:
+    calls: list[int] = []
+
+    def fails_second_time() -> PrefixedLake:
+        calls.append(1)
+        if len(calls) > 1:
+            msg = "lake is down"
+            raise ConnectionError(msg)
+        return lake
+
+    path = write(
+        tmp_path,
+        "map.yaml",
+        "- id: source.fake.rows\n"
+        "  kind: source_dataset\n"
+        "  run: lume ingest fake rows --since 2026-11-03\n",
+    )
+    result = verify(["--features", str(path)], tmp_path, lake=fails_second_time)
+    assert result.exit_code == EXIT_FAILED
+    (item,) = report_of(tmp_path)["items"]
+    assert item["reasons"] == ["ConnectionError: lake is down"]
+
+
+@dataclass
+class InterruptedDataset(RowsDataset):
+    def partitions(self, since: date, until: date) -> Iterable[Partition]:
+        raise KeyboardInterrupt
+
+
+def test_ctrl_c_stops_the_whole_run(lake: PrefixedLake, tmp_path: Path) -> None:
+    source = FakeSource("fake", (InterruptedDataset("rows"),))
+    path = write(
+        tmp_path,
+        "map.yaml",
+        "- id: source.fake.rows\n"
+        "  kind: source_dataset\n"
+        "  run: lume ingest fake rows --since 2026-11-03\n"
+        "- id: web.fake.home\n  kind: page\n  url: /\n",
+    )
+    result = verify(["--features", str(path)], tmp_path, source, lambda: lake)
+    assert result.exit_code == EXIT_FAILED
+    assert "Aborted!" in result.output
+    assert "web.fake.home" not in result.output
+    assert not (tmp_path / "report.json").exists()
 
 
 def test_api_route_and_page_are_skipped_with_a_warning(tmp_path: Path) -> None:

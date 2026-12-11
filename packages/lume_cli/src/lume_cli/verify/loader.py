@@ -168,7 +168,9 @@ def _substitute(path: Path, root: Node, samples: dict[str, str]) -> list[Problem
 def load_samples(path: Path) -> dict[str, str]:
     """Return the samples of a ``samples.yaml``, or nothing when it is missing.
 
-    Samples are a flat mapping of names to scalars; every value becomes text.
+    Samples are a flat mapping of names to scalars. Each value is kept as
+    written, so ``00012345`` and ``yes`` stay text instead of a number or a
+    boolean.
     """
     if not path.is_file():
         return {}
@@ -185,7 +187,7 @@ def load_samples(path: Path) -> dict[str, str]:
             message = "each sample must map a name to a single value"
             problems.append(Problem(path, _line(key), message))
             continue
-        samples[str(key.value)] = str(_construct(value))
+        samples[str(key.value)] = str(value.value)
     if problems:
         raise FeatureMapError(problems)
     return samples

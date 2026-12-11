@@ -1,10 +1,12 @@
 """What executors share: the ``lume`` group, the registry and the stores."""
 
 import io
-from collections.abc import Callable, Sequence
-from contextlib import redirect_stderr, redirect_stdout
+import logging
+import traceback
+from collections.abc import Callable, Generator, Sequence
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import click
 from lume_ingest.manifest import Lake
@@ -51,7 +53,27 @@ def skipped(warning: str) -> Outcome:
     return Outcome(SKIPPED, warnings=(warning,))
 
 
-def _exit_code(code: object) -> int:
+@contextmanager
+def _logs_to(stream: io.StringIO) -> Generator[None]:
+    handlers = [
+        cast("logging.StreamHandler[Any]", handler)
+        for handler in logging.getLogger().handlers
+        if type(handler) is logging.StreamHandler
+    ]
+    previous = [handler.stream for handler in handlers]
+    for handler in handlers:
+        handler.setStream(stream)
+    try:
+        yield
+    finally:
+        for handler, old in zip(handlers, previous, strict=True):
+            handler.setStream(old)
+
+
+def _exit_code(error: click.exceptions.Exit | SystemExit) -> int:
+    if isinstance(error, click.exceptions.Exit):
+        return error.exit_code
+    code = error.code
     if code is None:
         return 0
     return code if isinstance(code, int) else 1
@@ -67,22 +89,34 @@ class Context:
     connection_factory: Callable[[], Connection[Any]]
 
     def run(self, argv: Sequence[str]) -> CommandResult:
-        """Run ``lume <argv>`` in this process, capturing its output."""
+        """Run ``lume <argv>`` in this process, capturing its output and logs.
+
+        A KeyboardInterrupt stops the caller instead of failing the command.
+        """
         buffer = io.StringIO()
-        code = 0
-        with redirect_stdout(buffer), redirect_stderr(buffer):
-            try:
-                self.cli.main(list(argv), prog_name="lume", standalone_mode=False)
-            except click.ClickException as error:
-                buffer.write(f"Error: {error.format_message()}\n")
-                code = error.exit_code
-            except click.exceptions.Exit as error:
-                code = error.exit_code
-            except click.Abort:
-                code = 1
-            except SystemExit as error:
-                code = _exit_code(error.code)
+        with redirect_stdout(buffer), redirect_stderr(buffer), _logs_to(buffer):
+            code = self._invoke(list(argv), buffer)
         return CommandResult(" ".join(["lume", *argv]), code, buffer.getvalue())
+
+    def _invoke(self, argv: list[str], buffer: io.StringIO) -> int:
+        try:
+            returned = self.cli.main(argv, prog_name="lume", standalone_mode=False)
+        except click.ClickException as error:
+            buffer.write(f"Error: {error.format_message()}\n")
+            return error.exit_code
+        except click.Abort as error:
+            cause = error.__cause__ or error.__context__
+            if isinstance(cause, KeyboardInterrupt):
+                raise cause from None
+            buffer.write("Aborted!\n")
+            return 1
+        except (click.exceptions.Exit, SystemExit) as error:
+            return _exit_code(error)
+        except Exception:
+            buffer.write(traceback.format_exc())
+            return 1
+        is_code = isinstance(returned, int) and not isinstance(returned, bool)
+        return returned if is_code else 0
 
     def run_all(self, commands: Sequence[Sequence[str]]) -> Outcome | None:
         """Run commands in order; return a failure at the first nonzero exit."""

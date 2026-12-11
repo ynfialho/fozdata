@@ -166,6 +166,24 @@ def test_samples_fill_placeholders(tmp_path: Path) -> None:
     assert source.argv[-1] == "2026-11-03"
 
 
+def test_samples_keep_the_text_as_written(tmp_path: Path) -> None:
+    write(tmp_path, "samples.yaml", "cnpj: 00012345\nflag: yes\nratio: 1.50\n")
+    assert load_samples(tmp_path / "samples.yaml") == {
+        "cnpj": "00012345",
+        "flag": "yes",
+        "ratio": "1.50",
+    }
+
+
+def test_api_request_must_be_one_method_and_path(tmp_path: Path) -> None:
+    item = "- id: api.a\n  kind: api_route\n  request: {request}\n"
+    good = write(tmp_path, "good.yaml", item.format(request="GET /v1/x?limit=10"))
+    assert len(load_maps([good])) == 1
+    for name, request in (("trailing.yaml", "'GET /x junk'"), ("lead.yaml", "x GET /")):
+        bad = write(tmp_path, name, item.format(request=request))
+        assert problems([bad])[0].startswith(f"{bad}:3: request: String should")
+
+
 def test_unknown_sample_points_at_its_line(tmp_path: Path) -> None:
     write(tmp_path, "samples.yaml", "day: 2026-11-03\n")
     path = write(
