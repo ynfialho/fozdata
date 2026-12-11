@@ -4,5 +4,6 @@
   "include": ["packages", "sources", "scripts", "tests"],
   "exclude": ["**/.venv", "**/__pycache__", "tests/test_rules/examples"],
   "venvPath": ".",
-  "venv": ".venv"
+  "venv": ".venv",
+  "extraPaths": ["tests/fixtures"]
 }
