@@ -1,7 +1,8 @@
 """Fail on ``#`` comments in Python files outside ``tests/``.
 
-Code explains itself through names, types and docstrings. Allowed comments:
-``# noqa`` and ``# type:`` pragmas, and a shebang on the first line.
+Code explains itself through names, types and docstrings. Allowed comments
+are pragmas only: ``# noqa``, ``# noqa: CODES`` and ``# type: ignore`` (with
+optional ``[rules]``), possibly chained, plus a shebang on the first line.
 
 Usage:
     check_no_comments.py [--root DIR] [FILE ...]
@@ -12,7 +13,9 @@ directories. Files given explicitly are always checked.
 """
 
 import argparse
+import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,7 +23,11 @@ import tokenize
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 
-ALLOWED_PREFIXES = ("# noqa", "# type:")
+PRAGMA = re.compile(
+    r"#\s*noqa(?::\s*[A-Z]+[0-9]+(?:\s*,\s*[A-Z]+[0-9]+)*)?"
+    r"|#\s*type:\s*ignore(?:\[[\w-]+(?:\s*,\s*[\w-]+)*\])?"
+)
+PRAGMA_SEPARATOR = re.compile(r"\s+(?=#)")
 SKIPPED_DIRS = frozenset(
     {
         ".git",
@@ -41,18 +48,29 @@ def is_allowed(comment: str, line: int) -> bool:
     """Return whether a comment token is one of the permitted forms."""
     if line == 1 and comment.startswith("#!"):
         return True
-    return comment.startswith(ALLOWED_PREFIXES)
+    parts = PRAGMA_SEPARATOR.split(comment.strip())
+    return all(PRAGMA.fullmatch(part) for part in parts)
+
+
+def read_source(path: Path) -> str:
+    """Decode a Python file strictly, honouring its encoding declaration.
+
+    tokenize replaces undecodable bytes silently, so decoding happens here.
+    """
+    data = path.read_bytes()
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
+    return data.decode(encoding)
 
 
 def find_comments(path: Path) -> Iterator[tuple[int, str]]:
     """Yield (line, text) for every disallowed comment in a Python file."""
-    with path.open("rb") as source:
-        for token in tokenize.tokenize(source.readline):
-            if token.type != tokenize.COMMENT:
-                continue
-            line = token.start[0]
-            if not is_allowed(token.string, line):
-                yield line, token.string
+    source = io.StringIO(read_source(path))
+    for token in tokenize.generate_tokens(source.readline):
+        if token.type != tokenize.COMMENT:
+            continue
+        line = token.start[0]
+        if not is_allowed(token.string, line):
+            yield line, token.string
 
 
 def git_python_files(root: Path) -> list[Path] | None:
@@ -98,6 +116,10 @@ def check(paths: Iterable[Path]) -> list[str]:
     for path in paths:
         try:
             found = list(find_comments(path))
+        except UnicodeDecodeError as error:
+            line = error.object[: error.start].count(b"\n") + 1
+            errors.append(f"{path}:{line}: cannot decode: {error.reason}")
+            continue
         except (SyntaxError, tokenize.TokenError) as error:
             errors.append(f"{path}: cannot tokenize: {error}")
             continue
@@ -120,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.write(error + "\n")
     if errors:
         sys.stderr.write(
-            f"{len(errors)} comment(s) found. Express intent with names, types or "
+            f"{len(errors)} problem(s) found. Express intent with names, types or "
             "docstrings instead.\n"
         )
         return 1

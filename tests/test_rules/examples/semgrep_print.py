@@ -2,4 +2,4 @@
 
 
 def report(count: int) -> None:
-    print(f"loaded {count} rows")
+    print(f"loaded {count} rows")  # expect

@@ -3,7 +3,8 @@
 The examples are excluded from the repository-wide checks. Here they are
 copied into a temporary tree, at a path the rule applies to, and the real
 configuration (.semgrep, .importlinter, scripts/check_no_comments.py) is run
-against them.
+against them. In semgrep examples, every line that must be reported ends with
+an ``expect`` marker comment, and no other line may be reported.
 """
 
 import configparser
@@ -15,7 +16,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -33,12 +34,20 @@ SEMGREP_CASES: dict[str, tuple[str, str]] = {
         "packages/lume_ingest/src/lume_ingest/fetch.py",
         "http-client-outside-lume-http",
     ),
+    "semgrep_http_client_stdlib.py": (
+        "packages/lume_bronze/src/lume_bronze/fetch.py",
+        "http-client-outside-lume-http",
+    ),
     "semgrep_lake_delete.py": (
         "packages/lume_lake/src/lume_lake/client.py",
         "delete-in-lume-lake",
     ),
     "semgrep_cpf_identifier.py": (
         "packages/lume_datasets/src/lume_datasets/fields.py",
+        "cpf-identifier",
+    ),
+    "semgrep_cpf_camel_case.py": (
+        "sources/pncp/src/lume_source_pncp/procurements.py",
         "cpf-identifier",
     ),
     "semgrep_cpf_column.sql": (
@@ -78,6 +87,14 @@ IMPORTLINTER_CASES: dict[str, tuple[str, str]] = {
         "lume_source_pncp/__init__.py",
         "sources-independent",
     ),
+    "importlinter_source_imports_ingest_root.py": (
+        "lume_source_pncp/__init__.py",
+        "sources-boundary",
+    ),
+    "importlinter_bronze_imports_ingest_root.py": (
+        "lume_bronze/__init__.py",
+        "bronze-boundary",
+    ),
     "importlinter_bronze_imports_runner.py": (
         "lume_bronze/__init__.py",
         "bronze-boundary",
@@ -95,7 +112,12 @@ IMPORTLINTER_CASES: dict[str, tuple[str, str]] = {
 
 COMMENT_CASES: dict[str, str] = {
     "comments_hash_comment.py": "packages/lume_common/src/lume_common/answer.py",
+    "comments_fake_pragma.py": "packages/lume_common/src/lume_common/pragma.py",
 }
+
+EXPECT_MARKER = re.compile(r"(#|--) expect$")
+SOURCE_PREFIX = "lume_source_"
+SOURCE_LIST_OPTIONS = ("source_modules", "forbidden_modules", "modules")
 
 IMPORTLINTER_STUB_SUBMODULES = (
     "lume_api/core/__init__.py",
@@ -131,6 +153,23 @@ class Contract:
     def modules(self, option: str) -> list[str]:
         """Return the module expressions listed under an option."""
         return self.options.get(option, "").split()
+
+    def listed_packages(self) -> dict[str, set[str]]:
+        """Return the top-level packages named by each module-list option.
+
+        For ignore_imports, the importing side of each ``a -> b`` is used.
+        """
+        listed = {
+            option: {module.split(".")[0] for module in self.modules(option)}
+            for option in SOURCE_LIST_OPTIONS
+        }
+        ignored = self.options.get("ignore_imports", "").splitlines()
+        listed["ignore_imports"] = {
+            line.split("->")[0].strip().split(".")[0]
+            for line in ignored
+            if "->" in line
+        }
+        return listed
 
     def source_packages(self) -> set[str]:
         """Return the top-level packages whose imports the contract restricts."""
@@ -173,6 +212,28 @@ def workspace_packages() -> set[str]:
     return found
 
 
+def unlisted_sources(contracts: list[Contract], packages: set[str]) -> list[str]:
+    """Return 'contract option: package' for each source missing from a list."""
+    sources = {package for package in packages if package.startswith(SOURCE_PREFIX)}
+    problems: list[str] = []
+    for contract in contracts:
+        for option, listed in contract.listed_packages().items():
+            if any(package.startswith(SOURCE_PREFIX) for package in listed):
+                problems.extend(
+                    f"{contract.contract_id} {option}: {package}"
+                    for package in sorted(sources - listed)
+                )
+    return problems
+
+
+def expected_lines(example: str) -> set[int]:
+    """Return the line numbers carrying an expect marker in an example."""
+    lines = (EXAMPLES / example).read_text().splitlines()
+    return {
+        number for number, text in enumerate(lines, 1) if EXPECT_MARKER.search(text)
+    }
+
+
 def place(example: str, root: Path, relative: str) -> Path:
     """Copy an example file to root/relative and return the new path."""
     target = root / relative
@@ -204,6 +265,21 @@ def test_every_workspace_package_is_a_root_package() -> None:
     assert not missing, f"add {sorted(missing)} to root_packages in .importlinter"
 
 
+def test_every_source_package_is_listed_wherever_sources_are() -> None:
+    _, contracts = read_importlinter()
+    problems = unlisted_sources(contracts, workspace_packages())
+    assert not problems, f"add the source packages to .importlinter: {problems}"
+
+
+def test_source_ratchet_catches_a_new_source() -> None:
+    _, contracts = read_importlinter()
+    problems = unlisted_sources(contracts, {"lume_common", "lume_source_new"})
+    assert "sources-boundary source_modules: lume_source_new" in problems
+    assert "sources-boundary ignore_imports: lume_source_new" in problems
+    assert "sources-independent modules: lume_source_new" in problems
+    assert "common-is-leaf forbidden_modules: lume_source_new" in problems
+
+
 def test_pending_contracts_are_activated_once_their_package_exists() -> None:
     _, contracts = read_importlinter()
     existing = workspace_packages()
@@ -220,7 +296,9 @@ def test_pending_contracts_are_activated_once_their_package_exists() -> None:
 
 
 @pytest.fixture(scope="module")
-def semgrep_findings(tmp_path_factory: pytest.TempPathFactory) -> dict[str, set[str]]:
+def semgrep_findings(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> dict[str, set[tuple[str, int]]]:
     root = tmp_path_factory.mktemp("semgrep")
     for example, (relative, _) in SEMGREP_CASES.items():
         place(example, root, relative)
@@ -231,21 +309,29 @@ def semgrep_findings(tmp_path_factory: pytest.TempPathFactory) -> dict[str, set[
         text=True,
         check=False,
     )
-    report = cast(dict[str, list[dict[str, str]]], json.loads(result.stdout))
+    if result.returncode != 0:
+        pytest.fail(f"semgrep exited {result.returncode}:\n{result.stderr}")
+    try:
+        report = cast(dict[str, list[dict[str, Any]]], json.loads(result.stdout))
+    except json.JSONDecodeError:
+        pytest.fail(f"semgrep printed no JSON report:\n{result.stdout}{result.stderr}")
     assert not report["errors"], report["errors"]
-    findings: dict[str, set[str]] = {}
+    findings: dict[str, set[tuple[str, int]]] = {}
     for finding in report["results"]:
-        rule = finding["check_id"].rsplit(".", 1)[-1]
-        findings.setdefault(finding["path"], set()).add(rule)
+        rule = cast(str, finding["check_id"]).rsplit(".", 1)[-1]
+        line = cast(int, finding["start"]["line"])
+        findings.setdefault(cast(str, finding["path"]), set()).add((rule, line))
     return findings
 
 
 @pytest.mark.parametrize("example", sorted(SEMGREP_CASES))
 def test_semgrep_rule_fails_on_example(
-    example: str, semgrep_findings: dict[str, set[str]]
+    example: str, semgrep_findings: dict[str, set[tuple[str, int]]]
 ) -> None:
     relative, rule = SEMGREP_CASES[example]
-    assert semgrep_findings.get(relative) == {rule}
+    found = semgrep_findings.get(relative, set())
+    assert {found_rule for found_rule, _ in found} == {rule}
+    assert {line for _, line in found} == expected_lines(example)
 
 
 def importlinter_tree(root: Path) -> Path:
@@ -321,13 +407,47 @@ def test_comment_check_fails_on_example(example: str, tmp_path: Path) -> None:
     assert "comment not allowed" in result.stderr
 
 
+def test_comment_check_reports_undecodable_files(tmp_path: Path) -> None:
+    broken = tmp_path / "packages" / "lume_common" / "broken.py"
+    broken.parent.mkdir(parents=True)
+    broken.write_bytes(b'x = 1\ny = "\xff"\n')
+    result = subprocess.run(
+        [sys.executable, str(CHECK_NO_COMMENTS), "--root", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1
+    assert f"{broken}:2: cannot decode" in result.stderr
+
+
+@pytest.mark.parametrize(
+    "comment",
+    ["# noqa reason", "# noqa: because", "# type: int", "# type: ignore why"],
+)
+def test_comment_check_rejects_text_after_pragmas(comment: str, tmp_path: Path) -> None:
+    module = tmp_path / "module.py"
+    module.write_text(f"x = 1  {comment}\n")
+    result = subprocess.run(
+        [sys.executable, str(CHECK_NO_COMMENTS), str(module)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 1, comment
+
+
 def test_comment_check_allows_pragmas_shebang_and_tests(tmp_path: Path) -> None:
     allowed = tmp_path / "packages" / "lume_common" / "allowed.py"
     allowed.parent.mkdir(parents=True)
     allowed.write_text(
         "#!/usr/bin/env python3\n"
         "import os  # noqa: F401\n"
+        "import re  # noqa\n"
+        "import io  # noqa: F401, E501\n"
         "value = 1  # type: ignore[assignment]\n"
+        "other = 2  # type: ignore\n"
+        "both = 3  # type: ignore[misc]  # noqa: E501\n"
         'text = "# not a comment"\n'
     )
     in_tests = tmp_path / "packages" / "lume_common" / "tests" / "test_x.py"

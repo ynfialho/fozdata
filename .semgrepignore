@@ -1,0 +1,13 @@
+# Replaces semgrep's built-in ignore list, which skips tests/. Rules must also
+# scan package tests and tests/cassettes; only the deliberate rule violations
+# exercised by tests/test_rules/test_rules.py are excluded.
+:include .gitignore
+.git/
+.venv/
+node_modules/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.import_linter_cache/
+.semgrep/
+tests/test_rules/examples/

@@ -13,8 +13,13 @@
 ;   - every contract (active or pending) is exercised against a violating
 ;     example in tests/test_rules/examples/.
 ;
-; Source packages are named lume_source_<source>; add new ones to the
-; "sources" lists below when they are created.
+; Source packages are named lume_source_<source>. A test fails until every
+; lume_source_* package in the workspace is listed wherever sources are listed
+; below (source_modules, forbidden_modules, modules and ignore_imports).
+;
+; sources-boundary and bronze-boundary forbid lume_ingest as a whole, root
+; package included, and re-allow only lume_ingest.contract and
+; lume_ingest.manifest through ignore_imports.
 
 [importlinter]
 root_packages =
@@ -97,7 +102,7 @@ forbidden_modules =
     lume_datasets
     lume_api
     lume_cli
-    lume_ingest.*
+    lume_ingest
 ignore_imports =
     lume_source_pncp -> lume_ingest.contract
     lume_source_pncp.** -> lume_ingest.contract
@@ -125,7 +130,7 @@ forbidden_modules =
     lume_datasets
     lume_api
     lume_cli
-    lume_ingest.*
+    lume_ingest
     lume_source_pncp
     lume_source_receita_cnpj
     lume_source_cgu_sanctions
