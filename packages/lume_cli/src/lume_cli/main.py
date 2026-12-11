@@ -28,6 +28,9 @@ from lume_ingest.runner import PartitionResult, Runner, RunnerConfig
 from lume_lake import LakeClient
 from psycopg import Connection, OperationalError
 
+from lume_cli.verify.command import verify_command
+from lume_cli.verify.context import Context
+
 RegistryLoader = Callable[[], Registry]
 LakeFactory = Callable[[], Lake]
 ConnectionFactory = Callable[[], Connection[Any]]
@@ -224,6 +227,8 @@ def build_cli(
             raise SystemExit(EXIT_UNHEALTHY)
 
     cli.add_command(_load_command(registry, names, lake_factory, connection_factory))
+    context = Context(cli, registry, lake_factory, connection_factory)
+    cli.add_command(verify_command(context))
 
     return cli
 

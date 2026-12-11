@@ -1,0 +1,345 @@
+"""Tests for ``lume verify`` with the fake source (T8 acceptance items).
+
+- ``lume verify --kind source_dataset`` passes on the fake source:
+  test_verify_source_dataset_passes_on_the_fake_source.
+- A wrong expectation exits 1 and the report says which item and why:
+  test_wrong_expectation_exits_1_and_the_report_says_why.
+- Invalid YAML fails with a message pointing at the line:
+  test_invalid_yaml_exits_2_pointing_at_the_line.
+"""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+from click.testing import CliRunner, Result
+from fake_source import make_source
+from fake_source.clock import FakeClock
+from fake_source.database import connect_postgres
+from fake_source.lake import PrefixedLake
+from lume_bronze.loader import connect
+from lume_cli.main import build_cli
+from lume_ingest.contract import Source
+from lume_ingest.registry import Registry
+from lume_ingest.runner import RunnerConfig
+from psycopg import Connection
+
+REPO = Path(__file__).resolve().parents[3]
+FAKE_MAP = REPO / "features" / "fake.yaml"
+EXIT_FAILED = 1
+EXIT_INVALID = 2
+DOWN = "postgresql://nobody@127.0.0.1:1/none?connect_timeout=2"
+
+
+def no_lake() -> PrefixedLake:
+    raise AssertionError
+
+
+def no_database() -> Connection[Any]:
+    raise AssertionError
+
+
+def verify(
+    args: list[str],
+    report_dir: Path,
+    source: Source | None = None,
+    lake: Callable[[], PrefixedLake] = no_lake,
+    database: Callable[[], Connection[Any]] = no_database,
+) -> Result:
+    fake = source or make_source()
+    clock = FakeClock()
+    config = RunnerConfig(
+        now=clock.now, monotonic=clock.monotonic, random_bits=clock.random_bits
+    )
+    cli = build_cli(
+        load=lambda: Registry(sources={fake.name: fake}),
+        lake_factory=lake,
+        config=config,
+        connection_factory=database,
+    )
+    return CliRunner().invoke(cli, ["verify", *args, "--report-dir", str(report_dir)])
+
+
+def report_of(folder: Path) -> dict[str, Any]:
+    return json.loads((folder / "report.json").read_text())
+
+
+def statuses(folder: Path) -> dict[str, str]:
+    return {item["id"]: item["status"] for item in report_of(folder)["items"]}
+
+
+def write(folder: Path, name: str, text: str) -> Path:
+    path = folder / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_verify_source_dataset_passes_on_the_fake_source(
+    lake: PrefixedLake, tmp_path: Path
+) -> None:
+    args = ["--kind", "source_dataset", "--features", str(FAKE_MAP)]
+    result = verify(args, tmp_path, lake=lambda: lake)
+    assert result.exit_code == 0, result.output
+    assert statuses(tmp_path) == {
+        "source.fake.rows": "pass",
+        "source.fake.files": "pass",
+    }
+    assert "2 passed, 0 failed, 0 skipped." in result.output
+    assert '"status": "complete"' not in result.output
+    assert (tmp_path / "report.md").is_file()
+    assert (tmp_path / "screens").is_dir()
+
+
+def test_wrong_expectation_exits_1_and_the_report_says_why(
+    lake: PrefixedLake, tmp_path: Path
+) -> None:
+    path = write(
+        tmp_path,
+        "wrong.yaml",
+        "- id: source.fake.rows\n"
+        "  kind: source_dataset\n"
+        "  run: lume ingest fake rows --since 2026-11-03\n"
+        "  expect: {min_records: 3, unique: [id], not_null: [id]}\n"
+        "- id: source.fake.rows_wrong\n"
+        "  kind: source_dataset\n"
+        "  run: lume ingest fake rows --since 2026-11-03 --until 2026-11-04\n"
+        "  expect:\n"
+        "    min_records: 999\n"
+        "    unique: [id]\n"
+        "    not_null: [missing]\n",
+    )
+    out = tmp_path / "out"
+    result = verify(["--features", str(path)], out, lake=lambda: lake)
+    assert result.exit_code == EXIT_FAILED, result.output
+    assert statuses(out) == {
+        "source.fake.rows": "pass",
+        "source.fake.rows_wrong": "fail",
+    }
+    scope = "fake.rows 2026-11-03..2026-11-04"
+    markdown = (out / "report.md").read_text()
+    assert f"## FAIL `source.fake.rows_wrong` ({path}:5)" in markdown
+    assert f"- min_records: expected at least 999, got 6 ({scope})" in markdown
+    assert f"- unique id: 3 repeated record(s), e.g. [0] ({scope})" in markdown
+    assert (
+        f"- not_null missing: 6 record(s) missing or null, first is record 1 ({scope})"
+    ) in markdown
+    assert "FAIL   source.fake.rows_wrong" in result.output
+
+
+def test_invalid_yaml_exits_2_pointing_at_the_line(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        "broken.yaml",
+        "- id: source.fake.rows\n  kind: source_dataset\n  run: 'unclosed\n",
+    )
+    write(tmp_path, "report.md", "stale")
+    write(tmp_path, "report.json", "{}")
+    result = verify(["--features", str(path)], tmp_path)
+    assert result.exit_code == EXIT_INVALID
+    assert f"Error: {path}:4: invalid YAML" in result.output
+    assert not (tmp_path / "report.md").exists()
+    assert not (tmp_path / "report.json").exists()
+
+
+def test_unknown_expect_key_exits_2_pointing_at_the_line(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        "typo.yaml",
+        "- id: source.fake.rows\n"
+        "  kind: source_dataset\n"
+        "  run: lume ingest fake rows --since 2026-11-03\n"
+        "  expect:\n"
+        "    min_record: 1\n",
+    )
+    result = verify(["--features", str(path)], tmp_path)
+    assert result.exit_code == EXIT_INVALID
+    assert f"{path}:5: expect.min_record: unknown key" in result.output
+
+
+def test_failing_command_fails_the_item_with_its_output(
+    lake: PrefixedLake, tmp_path: Path
+) -> None:
+    path = write(
+        tmp_path,
+        "map.yaml",
+        "- id: source.fake.nothing\n"
+        "  kind: source_dataset\n"
+        "  run: lume ingest fake nothing --since 2026-11-03\n"
+        "- id: source.fake.later\n"
+        "  kind: source_dataset\n"
+        "  run: lume ingest fake rows --since 2026-11-04 --until 2026-11-03\n",
+    )
+    result = verify(["--features", str(path)], tmp_path, lake=lambda: lake)
+    assert result.exit_code == EXIT_FAILED
+    items = report_of(tmp_path)["items"]
+    assert items[0]["reasons"] == [
+        "`lume ingest fake nothing --since 2026-11-03` exited 2"
+    ]
+    assert "has no datasets ['nothing']" in items[0]["output"]
+    assert items[1]["reasons"][0].endswith("exited 2")
+    assert "--until must not be before --since" in items[1]["output"]
+
+
+def test_partition_without_a_complete_run_fails(
+    lake: PrefixedLake, tmp_path: Path
+) -> None:
+    path = write(
+        tmp_path,
+        "map.yaml",
+        "- id: source.fake.rows\n"
+        "  kind: source_dataset\n"
+        "  run: lume ingest fake rows --since 2026-11-03\n",
+    )
+
+    def fresh_each_time() -> PrefixedLake:
+        return PrefixedLake(lake.inner)
+
+    result = verify(["--features", str(path)], tmp_path, lake=fresh_each_time)
+    assert result.exit_code == EXIT_FAILED
+    (item,) = report_of(tmp_path)["items"]
+    assert item["reasons"] == [
+        "partition 2026-11-03 has no complete run (fake.rows 2026-11-03..2026-11-03)",
+        "min_records: expected at least 1, got 0 (fake.rows 2026-11-03..2026-11-03)",
+    ]
+
+
+def test_errors_inside_an_item_fail_only_that_item(tmp_path: Path) -> None:
+    def down() -> PrefixedLake:
+        msg = "lake is down"
+        raise ConnectionError(msg)
+
+    path = write(
+        tmp_path,
+        "map.yaml",
+        "- id: source.fake.rows\n"
+        "  kind: source_dataset\n"
+        "  run: lume ingest fake rows --since 2026-11-03\n"
+        "- id: web.fake.home\n  kind: page\n  url: /\n",
+    )
+    result = verify(["--features", str(path)], tmp_path, lake=down)
+    assert result.exit_code == EXIT_FAILED
+    assert statuses(tmp_path) == {"source.fake.rows": "fail", "web.fake.home": "skip"}
+    reasons = report_of(tmp_path)["items"][0]["reasons"]
+    assert reasons == ["ConnectionError: lake is down"]
+
+
+def test_api_route_and_page_are_skipped_with_a_warning(tmp_path: Path) -> None:
+    args = ["--features", str(FAKE_MAP), "--kind", "api_route"]
+    result = verify(args, tmp_path)
+    assert result.exit_code == 0, result.output
+    assert "SKIP   api.fake.health" in result.output
+    result = verify(["--features", str(FAKE_MAP), "--id", "web.fake.home"], tmp_path)
+    assert result.exit_code == 0, result.output
+    (item,) = report_of(tmp_path)["items"]
+    assert item["warnings"] == ["page checks arrive with T16; / not opened"]
+
+
+def test_unknown_id_is_a_usage_error(tmp_path: Path) -> None:
+    result = verify(["--features", str(FAKE_MAP), "--id", "nope"], tmp_path)
+    assert result.exit_code == EXIT_INVALID
+    assert "no feature items with id nope" in result.output
+
+
+def test_no_items_for_a_kind_says_so_and_exits_1(tmp_path: Path) -> None:
+    path = write(tmp_path, "pages.yaml", "- id: web.a\n  kind: page\n  url: /\n")
+    result = verify(["--features", str(path), "--kind", "bronze_table"], tmp_path)
+    assert result.exit_code == EXIT_FAILED
+    assert (
+        f"No feature items of kind bronze_table in {path}. Nothing was verified."
+    ) in result.output
+
+
+def test_default_features_skip_the_test_only_map(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder = tmp_path / "features"
+    folder.mkdir()
+    write(folder, "fake.yaml", FAKE_MAP.read_text())
+    nested = tmp_path / "a" / "b"
+    nested.mkdir(parents=True)
+    monkeypatch.chdir(nested)
+    result = verify([], tmp_path / "out")
+    assert result.exit_code == EXIT_FAILED
+    assert "No feature maps in" in result.output
+    assert "fake.yaml" in result.output
+
+
+def test_without_a_features_folder_asks_for_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    result = verify([], tmp_path / "out")
+    assert result.exit_code == EXIT_INVALID
+    assert "pass --features" in result.output
+
+
+def test_bronze_item_of_the_fake_map_passes(
+    lake: PrefixedLake, tmp_path: Path, source: str
+) -> None:
+    renamed = FAKE_MAP.read_text().replace("fake", source)
+    fake_map = write(tmp_path, "fake.yaml", renamed)
+    args = ["--features", str(fake_map), "--kind", "bronze_table"]
+    out = tmp_path / "out"
+    result = verify(args, out, make_source(source), lambda: lake, connect_postgres)
+    assert result.exit_code == 0, result.output
+    assert statuses(out) == {f"bronze.{source}.rows": "pass"}
+
+
+def test_bronze_table_misses_are_explained(
+    lake: PrefixedLake, tmp_path: Path, source: str
+) -> None:
+    write(tmp_path, "samples.yaml", f"source: {source}\n")
+    path = write(
+        tmp_path,
+        "bronze.yaml",
+        "- id: bronze.fake.rows\n"
+        "  kind: bronze_table\n"
+        "  source: '{sample.source}'\n"
+        "  dataset: rows\n"
+        "  run:\n"
+        "    - lume ingest {sample.source} rows --since 2026-11-03 --until 2026-11-04\n"
+        "    - lume load {sample.source} rows --since 2026-11-03 --until 2026-11-04\n"
+        "  expect:\n"
+        "    min_records: 7\n"
+        "    unique: [id, [id, day]]\n"
+        "    not_null: [day, missing]\n"
+        "- id: bronze.fake.files\n"
+        "  kind: bronze_table\n"
+        "  source: '{sample.source}'\n"
+        "  dataset: files\n",
+    )
+    out = tmp_path / "out"
+    result = verify(
+        ["--features", str(path)],
+        out,
+        make_source(source),
+        lambda: lake,
+        connect_postgres,
+    )
+    assert result.exit_code == EXIT_FAILED, result.output
+    table = f"bronze.{source}__rows"
+    rows, files = report_of(out)["items"]
+    assert rows["reasons"] == [
+        f"min_records: expected at least 7, got 6 ({table})",
+        f"unique id: 3 repeated row(s), e.g. [0] ({table})",
+        f"not_null missing: 6 row(s) missing or null ({table})",
+    ]
+    assert files["reasons"] == [f"table bronze.{source}__files does not exist"]
+
+
+def test_bronze_item_fails_when_postgres_is_down(tmp_path: Path) -> None:
+    def down() -> Connection[Any]:
+        return connect(DOWN)
+
+    path = write(
+        tmp_path,
+        "map.yaml",
+        "- id: bronze.fake.rows\n  kind: bronze_table\n  source: fake\n"
+        "  dataset: rows\n",
+    )
+    result = verify(["--features", str(path)], tmp_path, database=down)
+    assert result.exit_code == EXIT_FAILED
+    (item,) = report_of(tmp_path)["items"]
+    assert item["reasons"][0].startswith("cannot connect to Postgres")

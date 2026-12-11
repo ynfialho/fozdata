@@ -19,21 +19,58 @@ for the same reason, stop and report the reason.
 
 ## 2. Behavior proof
 
-`lume verify` reads `features/*.yaml`, runs each item, writes screenshots and a
-report under `.verify/` (git-ignored) and exits non-zero on any failure.
+`lume verify` reads `features/*.yaml`, runs each item, writes a report under
+`.verify/` (git-ignored: `report.md`, `report.json`, `screens/`) and prints a
+PASS/FAIL/SKIP table.
 
 ```sh
 lume verify --id <feature id>        # the items your task added or touched
-lume verify --kind <kind>            # source_dataset | api_route | page
+lume verify --kind <kind>            # source_dataset | bronze_table | api_route | page
 lume verify                          # everything, before a strong-task PR
+lume verify --features <file|dir>    # other maps; repeatable
 ```
+
+Exit codes: 0 when every item passed or was skipped; 1 when an item failed or
+nothing matched the selection; 2 when a feature map is invalid (the message
+gives `file:line`) or an option is wrong, such as an unknown `--id`.
 
 Find the IDs your task touches with `git diff main...HEAD -- features/`.
 A new source, dataset, API route or page must add its own feature map item in
 the same PR.
 
-Until `lume verify` exists (task T8), skip this step and write
-"not applicable: lume verify not implemented yet" in the PR body.
+### Feature map items
+
+Each file is a YAML list. Unknown keys are errors, including inside `expect`.
+
+```yaml
+- id: source.<source>.<dataset>
+  kind: source_dataset
+  run: lume ingest <source> <dataset> --since 2026-11-03 --cassette
+  expect: {min_records: 1, unique: [<key>], not_null: [<key>, <field>]}
+- id: bronze.<source>.<dataset>
+  kind: bronze_table
+  source: <source>
+  dataset: <dataset>
+  run:                                # optional: one command or a list
+    - lume ingest <source> <dataset> --since 2026-11-03 --cassette
+    - lume load <source> <dataset> --since 2026-11-03
+  expect: {min_records: 1, unique: [[<key>, <part>]], not_null: [<key>]}
+```
+
+- `source_dataset` runs `run` in-process (it must be
+  `lume ingest SOURCE DATASET ...`), then audits the records of the last
+  complete run of every partition between `--since` and `--until` in the lake.
+- `bronze_table` runs its `lume ingest`/`lume load` commands, then audits the
+  whole table `bronze.<source>__<dataset>`, reading fields from `payload`.
+- `expect` (both kinds): `min_records` (default 1) is the least number of
+  records or rows; each `unique` entry is a field, unique on its own, or a list
+  of fields, unique together; `not_null` fields must be present and not null.
+  Fields are top-level keys; a missing field counts as null.
+- `api_route` and `page` are accepted and skipped with a warning until T14 and
+  T16.
+- `{sample.<name>}` in any string comes from `samples.yaml` in the same folder.
+- `features/fake.yaml` is test-only: its source is registered only by the test
+  suite, so default discovery skips it. Tests pass it with `--features`.
 
 ## 3. Report
 
