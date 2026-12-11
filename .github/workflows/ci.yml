@@ -20,8 +20,8 @@ jobs:
           enable-cache: true
       - name: Install Python and dependencies
         run: uv sync --locked
-      - name: Start MinIO and Postgres for the integration tests
-        run: docker compose up -d --wait minio postgres
+      - name: Start MinIO, Postgres and Valkey for the integration tests
+        run: docker compose up -d --wait minio postgres valkey
       - name: Install gitleaks
         run: |
           version=8.21.2

@@ -27,6 +27,7 @@
 
 [importlinter]
 root_packages =
+    lume_api
     lume_bronze
     lume_cli
     lume_common
@@ -168,7 +169,7 @@ forbidden_modules =
     lume_source_receita_cnpj
     lume_source_cgu_sanctions
 
-[pending:contract:api-boundary]
+[importlinter:contract:api-boundary]
 name = lume_api imports only common, datasets and lake
 type = forbidden
 source_modules =
@@ -182,7 +183,7 @@ forbidden_modules =
     lume_source_receita_cnpj
     lume_source_cgu_sanctions
 
-[pending:contract:api-core-framework-free]
+[importlinter:contract:api-core-framework-free]
 name = lume_api.core does not import fastapi or starlette
 type = forbidden
 source_modules =

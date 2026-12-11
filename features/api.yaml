@@ -1,0 +1,7 @@
+# API routes. api_route items are skipped by `lume verify` until its executor
+# arrives with T14; the behaviour of these routes is proven by the tests in
+# packages/lume_api/tests/ in the meantime.
+- id: api.me
+  kind: api_route
+  request: GET /v1/me
+  expect: {status: 200, max_ms: 300}

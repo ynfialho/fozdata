@@ -29,6 +29,7 @@ from lume_lake import LakeClient
 from psycopg import Connection, OperationalError
 
 from lume_cli.ingest_options import CASSETTE_DIR, IngestOptions, cassette_path
+from lume_cli.keys import DsnFactory, dsn_from_settings, keys_command
 from lume_cli.transform import transform_command
 from lume_cli.verify.command import verify_command
 from lume_cli.verify.context import Context
@@ -139,6 +140,7 @@ def build_cli(
     lake_factory: LakeFactory = lake_from_settings,
     config: RunnerConfig | None = None,
     connection_factory: ConnectionFactory = connection_from_settings,
+    dsn_factory: DsnFactory = dsn_from_settings,
 ) -> click.Group:
     """Build the ``lume`` command group over the registered sources.
 
@@ -220,6 +222,7 @@ def build_cli(
     context = Context(cli, registry, lake_factory, connection_factory, base)
     cli.add_command(verify_command(context))
     cli.add_command(transform_command())
+    cli.add_command(keys_command(dsn_factory))
 
     return cli
 
