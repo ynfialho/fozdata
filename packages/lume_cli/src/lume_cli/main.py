@@ -26,7 +26,7 @@ from lume_ingest.registry import (
 )
 from lume_ingest.runner import PartitionResult, Runner, RunnerConfig
 from lume_lake import LakeClient
-from psycopg import Connection
+from psycopg import Connection, OperationalError
 
 RegistryLoader = Callable[[], Registry]
 LakeFactory = Callable[[], Lake]
@@ -257,9 +257,13 @@ def _load_command(
         if last < first:
             msg = "--until must not be before --since"
             raise click.UsageError(msg)
-        results = _load_partitions(
-            lake_factory(), connection_factory(), selected, first, last
-        )
+        try:
+            connection = connection_factory()
+        except OperationalError as error:
+            reason = str(error).strip().splitlines()[0] if str(error).strip() else ""
+            msg = f"cannot connect to Postgres: {reason}"
+            raise click.ClickException(msg) from error
+        results = _load_partitions(lake_factory(), connection, selected, first, last)
         if any(result.status == "failed" for result in results):
             raise SystemExit(EXIT_UNHEALTHY)
 

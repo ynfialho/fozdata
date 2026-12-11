@@ -10,7 +10,7 @@ import pytest
 from lume_common.settings import Settings
 from psycopg import Connection, OperationalError, sql
 
-LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 BRONZE = "bronze"
 
 

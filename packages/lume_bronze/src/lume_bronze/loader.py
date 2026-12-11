@@ -1,15 +1,26 @@
 """Loads the last complete run of a lake partition into its bronze table.
 
 The loader knows nothing about any source. For each partition it reads the
-manifest, takes ``last_complete`` (so a rerun in progress or a failed rerun
-never hides good data), reads the stored records and replaces that partition's
-rows in one transaction: ``DELETE`` of the ``partition_key`` plus a ``COPY``.
-Loading twice therefore leaves the same rows.
+manifest at the dataset's ``schema_version``, takes ``last_complete`` (so a
+rerun in progress or a failed rerun never hides good data), reads the stored
+records and replaces that partition's rows in one transaction under an
+advisory lock on (table, partition_key): ``DELETE`` of the ``partition_key``
+whatever its schema version, then rows staged with ``COPY`` into a temporary
+table and inserted with duplicates removed. Loading twice, or two loads at
+once, therefore leave the same rows. A range load replaces only the
+partitions it loads; rows of other partitions are never touched.
+
+Records are made JSON-safe before they are stored. ``\\u0000`` is removed from
+strings and keys (``jsonb`` rejects it), NaN and infinite floats become null,
+dates and datetimes become ISO strings, Decimal and UUID become strings, and
+any other type fails the partition naming the type. The counts of cleaned
+values are logged and returned.
 
 Records that serialize to the same canonical JSON (sorted keys, no spaces)
-within a partition are loaded once; ``payload_hash`` is the md5 of that text
-and the number dropped is logged and returned. ``record_no`` is the 1-based
-position of the record in the run, so gaps show where duplicates were dropped.
+within a partition are loaded once, keeping the first; ``payload_hash`` is the
+md5 of that text and the number dropped is logged and returned. ``record_no``
+is the 1-based position of the record in the run, so gaps show where
+duplicates were dropped.
 
 File datasets are turned into records by the ``parse`` callable the caller
 supplies, which keeps this package free of the source contract.
@@ -19,9 +30,13 @@ import gzip
 import hashlib
 import io
 import json
+import math
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from typing import IO, Any, Literal
+from datetime import date
+from decimal import Decimal
+from typing import IO, Any, Literal, cast
+from uuid import UUID
 
 import psycopg
 from lume_common.logging import get_logger
@@ -29,7 +44,7 @@ from lume_common.types import Partition
 from lume_ingest.manifest import Lake, Manifest, ManifestStore
 from psycopg import Connection, sql
 
-from lume_bronze.ddl import COLUMNS, ensure_table, table_identifier
+from lume_bronze.ddl import COLUMNS, ensure_table, table_identifier, table_name
 
 LoadStatus = Literal["loaded", "skipped", "failed"]
 Parser = Callable[[IO[bytes]], Iterator[dict[str, Any]]]
@@ -51,6 +66,8 @@ class LoadResult:
     run_id: str | None = None
     records: int = 0
     dropped: int = 0
+    nul_removed: int = 0
+    non_finite: int = 0
     error: str | None = None
 
     def log_record(self) -> dict[str, Any]:
@@ -62,6 +79,8 @@ class LoadResult:
             "run_id": self.run_id,
             "records": self.records,
             "dropped_duplicates": self.dropped,
+            "nul_removed": self.nul_removed,
+            "non_finite_to_null": self.non_finite,
             "status": self.status,
         }
         if self.error is not None:
@@ -71,13 +90,75 @@ class LoadResult:
 
 @dataclass
 class _Counts:
+    staged: int = 0
     kept: int = 0
     dropped: int = 0
+    nul_removed: int = 0
+    non_finite: int = 0
 
 
-def canonical_json(record: dict[str, Any]) -> str:
-    """Return the JSON text stored as payload, stable for equal records."""
-    return json.dumps(record, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+NUL = "\x00"
+STAGE = sql.Identifier("bronze_stage")
+
+
+def _clean_text(text: str, counts: _Counts) -> str:
+    if NUL in text:
+        counts.nul_removed += text.count(NUL)
+        return text.replace(NUL, "")
+    return text
+
+
+def _clean_scalar(value: Any, counts: _Counts) -> Any:
+    if value is None or isinstance(value, bool | int):
+        return value
+    if isinstance(value, str):
+        return _clean_text(value, counts)
+    if isinstance(value, float):
+        if math.isfinite(value):
+            return value
+        counts.non_finite += 1
+        return None
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Decimal | UUID):
+        return _clean_text(str(value), counts)
+    msg = f"cannot store a value of type {type(value).__name__} as JSON"
+    raise TypeError(msg)
+
+
+def _clean(value: Any, counts: _Counts) -> Any:
+    if isinstance(value, dict):
+        mapping = cast("dict[Any, Any]", value)
+        return {
+            _clean_key(key, counts): _clean(item, counts)
+            for key, item in mapping.items()
+        }
+    if isinstance(value, list | tuple):
+        sequence = cast("list[Any]", value)
+        return [_clean(item, counts) for item in sequence]
+    return _clean_scalar(value, counts)
+
+
+def _clean_key(key: Any, counts: _Counts) -> str:
+    if not isinstance(key, str):
+        msg = f"cannot use a key of type {type(key).__name__} in a JSON object"
+        raise TypeError(msg)
+    return _clean_text(key, counts)
+
+
+def canonical_json(record: dict[str, Any], counts: _Counts | None = None) -> str:
+    """Return the JSON text stored as payload, stable for equal records.
+
+    Raises TypeError for values that have no defined JSON form.
+    """
+    tally = counts or _Counts()
+    return json.dumps(
+        _clean(record, tally),
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
 
 
 def payload_hash(payload: str) -> str:
@@ -126,7 +207,11 @@ class BronzeLoader:
         try:
             manifest = self._store.latest(partition, schema_version)
             if manifest is None or manifest.last_complete is None:
-                logger.warning("%s has no complete run; skipped", partition)
+                logger.warning(
+                    "%s has no complete run at schema_version %d; skipped",
+                    partition,
+                    schema_version,
+                )
                 return LoadResult(partition, "skipped")
             return self._load(manifest, manifest.last_complete.files, parse)
         except Exception as error:
@@ -146,41 +231,77 @@ class BronzeLoader:
         table = table_identifier(partition.source, partition.dataset)
         records = _records(self._lake, manifest, files, parse)
         ensure_table(self._connection, partition.source, partition.dataset)
+        lock = table_name(partition.source, partition.dataset)
         with self._connection.transaction(), self._connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+                (lock, partition.key),
+            )
             cursor.execute(
                 sql.SQL("DELETE FROM {} WHERE partition_key = %s").format(table),
                 (partition.key,),
             )
-            counts = self._copy(cursor, table, partition, run.run_id, records)
+            counts = self._stage(cursor, records)
+            counts.kept = self._insert(
+                cursor, table, partition, run.run_id, manifest.schema_version
+            )
+            counts.dropped = counts.staged - counts.kept
         logger.info(
-            "%s loaded run %s: %d records, %d duplicates dropped",
+            "%s loaded run %s: %d records, %d duplicates dropped, "
+            "%d NUL characters removed, %d non-finite numbers set to null",
             partition,
             run.run_id,
             counts.kept,
             counts.dropped,
+            counts.nul_removed,
+            counts.non_finite,
         )
-        return LoadResult(partition, "loaded", run.run_id, counts.kept, counts.dropped)
+        return LoadResult(
+            partition,
+            "loaded",
+            run.run_id,
+            counts.kept,
+            counts.dropped,
+            counts.nul_removed,
+            counts.non_finite,
+        )
 
-    def _copy(
+    def _stage(
+        self, cursor: psycopg.Cursor[Any], records: Iterator[dict[str, Any]]
+    ) -> _Counts:
+        cursor.execute(
+            sql.SQL(
+                "CREATE TEMPORARY TABLE {} (record_no integer, payload text, "
+                "payload_hash text) ON COMMIT DROP"
+            ).format(STAGE)
+        )
+        counts = _Counts()
+        statement = sql.SQL(
+            "COPY {} (record_no, payload, payload_hash) FROM STDIN"
+        ).format(STAGE)
+        with cursor.copy(statement) as copy:
+            for number, record in enumerate(records, start=1):
+                payload = canonical_json(record, counts)
+                copy.write_row((number, payload, payload_hash(payload)))
+                counts.staged += 1
+        return counts
+
+    def _insert(
         self,
         cursor: psycopg.Cursor[Any],
         table: sql.Identifier,
         partition: Partition,
         run_id: str,
-        records: Iterator[dict[str, Any]],
-    ) -> _Counts:
+        schema_version: int,
+    ) -> int:
         columns = sql.SQL(", ").join(sql.Identifier(name) for name in COLUMNS)
-        statement = sql.SQL("COPY {} ({}) FROM STDIN").format(table, columns)
-        counts = _Counts()
-        seen: set[str] = set()
-        with cursor.copy(statement) as copy:
-            for number, record in enumerate(records, start=1):
-                payload = canonical_json(record)
-                digest = payload_hash(payload)
-                if digest in seen:
-                    counts.dropped += 1
-                    continue
-                seen.add(digest)
-                copy.write_row((partition.key, run_id, number, payload, digest))
-                counts.kept += 1
-        return counts
+        cursor.execute(
+            sql.SQL(
+                "INSERT INTO {} ({}) SELECT %s, %s, %s, record_no, "
+                "payload::jsonb, payload_hash FROM (SELECT DISTINCT ON "
+                "(payload_hash) record_no, payload, payload_hash FROM {} "
+                "ORDER BY payload_hash, record_no) AS unique_records"
+            ).format(table, columns, STAGE),
+            (partition.key, run_id, schema_version),
+        )
+        return cursor.rowcount

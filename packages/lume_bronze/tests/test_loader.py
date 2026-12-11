@@ -2,10 +2,15 @@
 
 import hashlib
 import logging
+import threading
 import time
-from collections.abc import Callable, Sequence
-from datetime import date
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import pytest
 from fake_source import (
@@ -15,6 +20,7 @@ from fake_source import (
     RowsDataset,
 )
 from fake_source.clock import FakeClock
+from fake_source.database import connect_postgres
 from fake_source.lake import PrefixedLake
 from lume_bronze.ddl import table_identifier, table_name
 from lume_bronze.loader import BronzeLoader, LoadResult, canonical_json
@@ -31,6 +37,12 @@ SECOND = date(2026, 11, 4)
 MAX_LOAD_SECONDS = 30.0
 PERF_ROWS = 100_000
 ROWS = 3
+NUL_COUNT = 3
+NON_FINITE = 3
+CONCURRENT_ROWS = 3000
+WORKERS = 2
+LOCK_WAIT_SECONDS = 0.5
+LOAD_TIMEOUT_SECONDS = 10
 DROPPED = 2
 BIG = 5
 
@@ -119,6 +131,7 @@ def test_rows_have_the_documented_shape(
     assert columns == {
         "partition_key": "text",
         "run_id": "text",
+        "schema_version": "integer",
         "loaded_at": "timestamp with time zone",
         "record_no": "integer",
         "payload": "jsonb",
@@ -294,6 +307,196 @@ def test_failure_while_loading_rolls_the_partition_back(
     assert result.status == "failed"
     assert "bad file" in str(result.error)
     assert count(db, source, "files") == ROWS
+
+
+def test_nul_characters_are_removed_and_counted(
+    lake: PrefixedLake,
+    ingest: Ingest,
+    db: Connection[Any],
+    source: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    record = {"a\u0000b": "x\u0000y", "list": ["\u0000", "ok"]}
+    dataset = ListDataset("items", [record], source=source)
+    ingest(source, dataset)
+    with caplog.at_level(logging.INFO, logger="lume_bronze"):
+        result = load(lake, db, source, dataset)
+    assert result.status == "loaded"
+    assert result.nul_removed == NUL_COUNT
+    assert table(db, source, "items")[0][3] == {"ab": "xy", "list": ["", "ok"]}
+    assert "3 NUL characters removed" in caplog.text
+
+
+def test_non_finite_numbers_become_null_and_are_counted(
+    lake: PrefixedLake,
+    ingest: Ingest,
+    db: Connection[Any],
+    source: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    record = {"a": float("nan"), "b": float("inf"), "c": -float("inf"), "d": 1.5}
+    dataset = ListDataset("items", [record], source=source)
+    ingest(source, dataset)
+    with caplog.at_level(logging.INFO, logger="lume_bronze"):
+        result = load(lake, db, source, dataset)
+    assert result.non_finite == NON_FINITE
+    assert table(db, source, "items")[0][3] == {
+        "a": None,
+        "b": None,
+        "c": None,
+        "d": 1.5,
+    }
+    assert "3 non-finite numbers set to null" in caplog.text
+
+
+def test_canonical_json_rejects_non_finite_floats_it_did_not_convert() -> None:
+    assert canonical_json({"a": float("nan")}) == '{"a":null}'
+
+
+def test_parsed_dates_decimals_and_uuids_become_strings(
+    lake: PrefixedLake, ingest: Ingest, db: Connection[Any], source: str
+) -> None:
+    dataset = CsvFileDataset("files", source=source)
+    ingest(source, dataset)
+    identifier = UUID("12345678-1234-5678-1234-567812345678")
+
+    def parse(raw: Any) -> Iterator[dict[str, Any]]:
+        yield {
+            "d": date(2026, 11, 3),
+            "t": datetime(2026, 11, 3, 4, 5, 6, tzinfo=UTC),
+            "m": Decimal("1.50"),
+            "u": identifier,
+            "n": (1, None, True),
+        }
+
+    result = BronzeLoader(lake, db).load_partition(
+        Partition(source, "files", DAY), 1, parse
+    )
+    assert result.status == "loaded"
+    assert table(db, source, "files")[0][3] == {
+        "d": "2026-11-03",
+        "t": "2026-11-03T04:05:06+00:00",
+        "m": "1.50",
+        "u": str(identifier),
+        "n": [1, None, True],
+    }
+
+
+def test_unsupported_value_types_fail_the_partition_naming_the_type(
+    lake: PrefixedLake, ingest: Ingest, db: Connection[Any], source: str
+) -> None:
+    dataset = CsvFileDataset("files", source=source)
+    ingest(source, dataset)
+    cases: list[tuple[object, str]] = [
+        (object(), "object"),
+        ({1, 2}, "set"),
+        (b"raw", "bytes"),
+    ]
+    for value, type_name in cases:
+
+        def parse(raw: Any, value: object = value) -> Iterator[dict[str, Any]]:
+            yield {"v": value}
+
+        result = BronzeLoader(lake, db).load_partition(
+            Partition(source, "files", DAY), 1, parse
+        )
+        assert result.status == "failed"
+        assert f"type {type_name}" in str(result.error)
+
+
+def test_non_string_keys_fail_the_partition(
+    lake: PrefixedLake, ingest: Ingest, db: Connection[Any], source: str
+) -> None:
+    dataset = CsvFileDataset("files", source=source)
+    ingest(source, dataset)
+
+    def parse(raw: Any) -> Iterator[dict[str, Any]]:
+        bad: dict[Any, Any] = {1: "x"}
+        yield bad
+
+    result = BronzeLoader(lake, db).load_partition(
+        Partition(source, "files", DAY), 1, parse
+    )
+    assert result.status == "failed"
+    assert "key of type int" in str(result.error)
+
+
+def test_concurrent_loads_of_one_partition_leave_one_copy(
+    lake: PrefixedLake, ingest: Ingest, db: Connection[Any], source: str
+) -> None:
+    dataset = RowsDataset("rows", source=source, rows=CONCURRENT_ROWS)
+    ingest(source, dataset)
+    load(lake, db, source, dataset)
+    barrier = threading.Barrier(WORKERS)
+
+    def work() -> LoadResult:
+        connection = connect_postgres()
+        with connection:
+            barrier.wait()
+            return load(lake, connection, source, dataset)
+
+    with ThreadPoolExecutor(WORKERS) as pool:
+        results = [
+            future.result() for future in [pool.submit(work) for _ in range(WORKERS)]
+        ]
+    assert {result.status for result in results} == {"loaded"}
+    assert count(db, source, "rows") == CONCURRENT_ROWS
+
+
+def test_load_waits_for_the_partition_lock(
+    lake: PrefixedLake, ingest: Ingest, db: Connection[Any], source: str
+) -> None:
+    dataset = RowsDataset("rows", source=source, rows=ROWS)
+    ingest(source, dataset)
+    load(lake, db, source, dataset)
+    holder = connect_postgres()
+    with holder, ThreadPoolExecutor(1) as pool:
+        with holder.transaction():
+            holder.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+                (table_name(source, "rows"), DAY),
+            )
+            blocked = pool.submit(load, lake, connect_postgres(), source, dataset)
+            with pytest.raises(FutureTimeoutError):
+                blocked.result(timeout=LOCK_WAIT_SECONDS)
+        assert blocked.result(timeout=LOAD_TIMEOUT_SECONDS).status == "loaded"
+    assert count(db, source, "rows") == ROWS
+
+
+def test_reloading_replaces_the_partition_across_schema_versions(
+    lake: PrefixedLake, ingest: Ingest, db: Connection[Any], source: str
+) -> None:
+    first = RowsDataset("rows", source=source, rows=2, schema_version=1)
+    second = RowsDataset("rows", source=source, rows=ROWS, schema_version=2)
+    ingest(source, first)
+    ingest(source, second)
+    load(lake, db, source, first)
+    assert {row[0] for row in db.execute(version_query(source)).fetchall()} == {1}
+    load(lake, db, source, second)
+    versions = db.execute(version_query(source)).fetchall()
+    assert [tuple(row) for row in versions] == [(2, ROWS)]
+
+
+def version_query(source: str) -> sql.Composed:
+    return sql.SQL(
+        "SELECT schema_version, count(*) FROM {} GROUP BY schema_version"
+    ).format(table_identifier(source, "rows"))
+
+
+def test_skip_warning_names_the_schema_version(
+    lake: PrefixedLake,
+    ingest: Ingest,
+    db: Connection[Any],
+    source: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    dataset = RowsDataset("rows", source=source, schema_version=1)
+    ingest(source, dataset)
+    newer = RowsDataset("rows", source=source, schema_version=2)
+    with caplog.at_level(logging.WARNING, logger="lume_bronze"):
+        result = load(lake, db, source, newer)
+    assert result.status == "skipped"
+    assert "no complete run at schema_version 2" in caplog.text
 
 
 @pytest.mark.performance

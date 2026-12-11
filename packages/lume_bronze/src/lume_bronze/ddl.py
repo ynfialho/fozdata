@@ -11,7 +11,14 @@ from typing import Any
 from psycopg import Connection, sql
 
 SCHEMA = "bronze"
-COLUMNS = ("partition_key", "run_id", "record_no", "payload", "payload_hash")
+COLUMNS = (
+    "partition_key",
+    "run_id",
+    "schema_version",
+    "record_no",
+    "payload",
+    "payload_hash",
+)
 MAX_TABLE_LENGTH = 54
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
 _LOCK_NAMESPACE = "lume_bronze_ddl"
@@ -54,6 +61,7 @@ def ensure_table(connection: Connection[Any], source: str, dataset: str) -> None
                 "CREATE TABLE IF NOT EXISTS {} ("
                 "partition_key text NOT NULL, "
                 "run_id text NOT NULL, "
+                "schema_version integer NOT NULL, "
                 "loaded_at timestamptz NOT NULL DEFAULT now(), "
                 "record_no integer NOT NULL, "
                 "payload jsonb NOT NULL, "

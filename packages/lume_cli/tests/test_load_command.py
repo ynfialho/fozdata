@@ -9,6 +9,7 @@ from fake_source.clock import FakeClock
 from fake_source.database import connect_postgres
 from fake_source.lake import PrefixedLake
 from lume_bronze.ddl import table_identifier
+from lume_bronze.loader import connect
 from lume_cli.main import build_cli
 from lume_ingest.contract import Source
 from lume_ingest.registry import Registry
@@ -20,6 +21,7 @@ NEXT_DAY = "2026-11-04"
 EXIT_USAGE = 2
 EXIT_UNHEALTHY = 1
 ROWS = 4
+DOWN = "postgresql://nobody@127.0.0.1:1/none?connect_timeout=2"
 
 
 def invoke(
@@ -129,3 +131,18 @@ def test_load_rejects_unknown_dataset_and_reversed_range(
     )
     assert reversed_range.exit_code == EXIT_USAGE
     assert "--until must not be before --since" in reversed_range.output
+
+
+def test_load_with_postgres_down_exits_with_a_one_line_error(
+    lake: PrefixedLake, clock: FakeClock, source: str
+) -> None:
+    cli = build_cli(
+        load=lambda: Registry(sources={source: make(source)}),
+        lake_factory=lambda: lake,
+        connection_factory=lambda: connect(DOWN),
+    )
+    result = CliRunner().invoke(cli, ["load", source, "rows", "--since", DAY])
+    assert result.exit_code == EXIT_UNHEALTHY
+    assert result.output.startswith("Error: cannot connect to Postgres:")
+    assert len(result.output.strip().splitlines()) == 1
+    assert "Traceback" not in result.output
