@@ -1,0 +1,56 @@
+# CGU sanctions feature map. Records are the raw Portal da Transparencia
+# payload, so fields use its names; silver maps them to sanction_id and
+# supplier_cnpj. 2026-12-10 is the day of the SYNTHETIC cassettes in
+# tests/cassettes/cgu_sanctions/ (no API key was available to record real ones).
+- id: source.cgu_sanctions.ceis
+  kind: source_dataset
+  run: lume ingest cgu_sanctions ceis --since 2026-12-10 --until 2026-12-10 --cassette
+  expect:
+    min_records: 52
+    unique: [id]
+    not_null:
+      - id
+      - sancionado
+      - dataInicioSancao
+      - tipoSancao
+- id: bronze.cgu_sanctions.ceis
+  kind: bronze_table
+  source: cgu_sanctions
+  dataset: ceis
+  run:
+    - lume ingest cgu_sanctions ceis --since 2026-12-10 --until 2026-12-10 --cassette
+    - lume load cgu_sanctions ceis --since 2026-12-10 --until 2026-12-10
+  expect:
+    min_records: 52
+    unique: [id]
+    not_null:
+      - id
+      - sancionado
+      - dataInicioSancao
+      - tipoSancao
+- id: source.cgu_sanctions.cnep
+  kind: source_dataset
+  run: lume ingest cgu_sanctions cnep --since 2026-12-10 --until 2026-12-10 --cassette
+  expect:
+    min_records: 40
+    unique: [id]
+    not_null:
+      - id
+      - sancionado
+      - dataInicioSancao
+      - tipoSancao
+- id: bronze.cgu_sanctions.cnep
+  kind: bronze_table
+  source: cgu_sanctions
+  dataset: cnep
+  run:
+    - lume ingest cgu_sanctions cnep --since 2026-12-10 --until 2026-12-10 --cassette
+    - lume load cgu_sanctions cnep --since 2026-12-10 --until 2026-12-10
+  expect:
+    min_records: 40
+    unique: [id]
+    not_null:
+      - id
+      - sancionado
+      - dataInicioSancao
+      - tipoSancao

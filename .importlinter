@@ -33,7 +33,9 @@ root_packages =
     lume_http
     lume_ingest
     lume_lake
+    lume_source_cgu_sanctions
     lume_source_pncp
+    lume_source_receita_cnpj
 include_external_packages = True
 
 [importlinter:contract:common-is-leaf]
@@ -104,27 +106,6 @@ name = sources import only common, http and the ingest contract
 type = forbidden
 source_modules =
     lume_source_pncp
-forbidden_modules =
-    lume_lake
-    lume_bronze
-    lume_datasets
-    lume_api
-    lume_cli
-    lume_ingest
-ignore_imports =
-    lume_source_pncp -> lume_ingest.contract
-    lume_source_pncp.** -> lume_ingest.contract
-    lume_source_receita_cnpj -> lume_ingest.contract
-    lume_source_receita_cnpj.** -> lume_ingest.contract
-    lume_source_cgu_sanctions -> lume_ingest.contract
-    lume_source_cgu_sanctions.** -> lume_ingest.contract
-unmatched_ignore_imports_alerting = none
-
-[pending:contract:sources-boundary]
-name = sources import only common, http and the ingest contract
-type = forbidden
-source_modules =
-    lume_source_pncp
     lume_source_receita_cnpj
     lume_source_cgu_sanctions
 forbidden_modules =
@@ -144,12 +125,6 @@ ignore_imports =
 unmatched_ignore_imports_alerting = none
 
 [importlinter:contract:sources-independent]
-name = sources do not import each other
-type = independence
-modules =
-    lume_source_pncp
-
-[pending:contract:sources-independent]
 name = sources do not import each other
 type = independence
 modules =

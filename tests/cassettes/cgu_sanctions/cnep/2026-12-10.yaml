@@ -1,0 +1,616 @@
+# SYNTHETIC cassette: hand-built from the documented response shape (no API key was available). Re-record with a real LUME_CGU_API_KEY.
+interactions:
+- request:
+    body: null
+    headers: {}
+    method: GET
+    uri: https://api.portaldatransparencia.gov.br/api-de-dados/cnep?pagina=1
+  response:
+    body:
+      string: '[{"id": 51000, "dataReferencia": "09/12/2026", "dataInicioSancao":
+        "01/01/2025", "dataFimSancao": "01/01/2027", "dataPublicacaoSancao": "01/01/2025",
+        "dataTransitadoJulgado": null, "dataOrigemInformacao": "09/12/2026", "tipoSancao":
+        {"descricaoResumida": "Impedimento", "descricaoPortal": "Impedimento de licitar
+        e contratar"}, "fonteSancao": {"nomeExibicao": "Orgao Sintetico", "telefoneContato":
+        null, "enderecoContato": null}, "fundamentacao": [{"codigo": "LEI-0", "descricao":
+        "Fundamentacao sintetica"}], "orgaoSancionador": {"nome": "Orgao Sancionador
+        Sintetico", "siglaUf": "DF", "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado":
+        {"nome": "EMPRESA SINTETICA 000 LTDA", "codigoFormatado": "13.959.500/0001-05"},
+        "pessoa": {"id": 9000, "cnpjFormatado": "13.959.500/0001-05", "nome": "EMPRESA
+        SINTETICA 000 LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 000 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000000/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1000,00"},
+        {"id": 51001, "dataReferencia": "09/12/2026", "dataInicioSancao": "02/02/2025",
+        "dataFimSancao": "02/02/2027", "dataPublicacaoSancao": "02/02/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 001 LTDA", "codigoFormatado": "13.967.419/0001-69"}, "pessoa": {"id":
+        9001, "cnpjFormatado": "13.967.419/0001-69", "nome": "EMPRESA SINTETICA 001
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 001 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000001/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1037,00"},
+        {"id": 51002, "dataReferencia": "09/12/2026", "dataInicioSancao": "03/03/2025",
+        "dataFimSancao": "03/03/2027", "dataPublicacaoSancao": "03/03/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 002 LTDA", "codigoFormatado": "13.975.338/0001-00"}, "pessoa": {"id":
+        9002, "cnpjFormatado": "13.975.338/0001-00", "nome": "EMPRESA SINTETICA 002
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 002 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000002/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1074,00"},
+        {"id": 51003, "dataReferencia": "09/12/2026", "dataInicioSancao": "04/04/2025",
+        "dataFimSancao": "04/04/2027", "dataPublicacaoSancao": "04/04/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 003 LTDA", "codigoFormatado": "13.983.257/0001-52"}, "pessoa": {"id":
+        9003, "cnpjFormatado": "13.983.257/0001-52", "nome": "EMPRESA SINTETICA 003
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 003 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000003/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1111,00"},
+        {"id": 51004, "dataReferencia": "09/12/2026", "dataInicioSancao": "05/05/2025",
+        "dataFimSancao": "05/05/2027", "dataPublicacaoSancao": "05/05/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 004 LTDA", "codigoFormatado": "13.991.176/0001-02"}, "pessoa": {"id":
+        9004, "cnpjFormatado": "13.991.176/0001-02", "nome": "EMPRESA SINTETICA 004
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 004 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000004/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1148,00"},
+        {"id": 51005, "dataReferencia": "09/12/2026", "dataInicioSancao": "06/06/2025",
+        "dataFimSancao": "06/06/2027", "dataPublicacaoSancao": "06/06/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 005 LTDA", "codigoFormatado": "13.999.095/0001-40"}, "pessoa": {"id":
+        9005, "cnpjFormatado": "13.999.095/0001-40", "nome": "EMPRESA SINTETICA 005
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 005 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000005/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1185,00"},
+        {"id": 51006, "dataReferencia": "09/12/2026", "dataInicioSancao": "07/07/2025",
+        "dataFimSancao": "07/07/2027", "dataPublicacaoSancao": "07/07/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 006 LTDA", "codigoFormatado": "14.007.014/0001-41"}, "pessoa": {"id":
+        9006, "cnpjFormatado": "14.007.014/0001-41", "nome": "EMPRESA SINTETICA 006
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 006 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000006/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1222,00"},
+        {"id": 51007, "dataReferencia": "09/12/2026", "dataInicioSancao": "08/08/2025",
+        "dataFimSancao": "08/08/2027", "dataPublicacaoSancao": "08/08/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 007 LTDA", "codigoFormatado": "14.014.933/0001-42"}, "pessoa": {"id":
+        9007, "cnpjFormatado": "14.014.933/0001-42", "nome": "EMPRESA SINTETICA 007
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 007 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000007/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1259,00"},
+        {"id": 51008, "dataReferencia": "09/12/2026", "dataInicioSancao": "09/09/2025",
+        "dataFimSancao": "09/09/2027", "dataPublicacaoSancao": "09/09/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 008 LTDA", "codigoFormatado": "14.022.852/0001-94"}, "pessoa": {"id":
+        9008, "cnpjFormatado": "14.022.852/0001-94", "nome": "EMPRESA SINTETICA 008
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 008 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000008/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1296,00"},
+        {"id": 51009, "dataReferencia": "09/12/2026", "dataInicioSancao": "10/10/2025",
+        "dataFimSancao": "10/10/2027", "dataPublicacaoSancao": "10/10/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 009 LTDA", "codigoFormatado": "14.030.771/0001-36"}, "pessoa": {"id":
+        9009, "cnpjFormatado": "14.030.771/0001-36", "nome": "EMPRESA SINTETICA 009
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 009 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000009/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1333,00"},
+        {"id": 51010, "dataReferencia": "09/12/2026", "dataInicioSancao": "11/11/2025",
+        "dataFimSancao": "11/11/2027", "dataPublicacaoSancao": "11/11/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 010 LTDA", "codigoFormatado": "14.038.690/0001-82"}, "pessoa": {"id":
+        9010, "cnpjFormatado": "14.038.690/0001-82", "nome": "EMPRESA SINTETICA 010
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 010 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000010/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1370,00"},
+        {"id": 51011, "dataReferencia": "09/12/2026", "dataInicioSancao": "12/12/2025",
+        "dataFimSancao": "12/12/2027", "dataPublicacaoSancao": "12/12/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 011 LTDA", "codigoFormatado": "14.046.609/0001-06"}, "pessoa": {"id":
+        9011, "cnpjFormatado": "14.046.609/0001-06", "nome": "EMPRESA SINTETICA 011
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 011 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000011/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1407,00"},
+        {"id": 51012, "dataReferencia": "09/12/2026", "dataInicioSancao": "13/01/2025",
+        "dataFimSancao": "13/01/2027", "dataPublicacaoSancao": "13/01/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 012 LTDA", "codigoFormatado": "14.054.528/0001-58"}, "pessoa": {"id":
+        9012, "cnpjFormatado": "14.054.528/0001-58", "nome": "EMPRESA SINTETICA 012
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 012 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000012/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1444,00"},
+        {"id": 51013, "dataReferencia": "09/12/2026", "dataInicioSancao": "14/02/2025",
+        "dataFimSancao": "14/02/2027", "dataPublicacaoSancao": "14/02/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 013 LTDA", "codigoFormatado": "14.062.447/0001-08"}, "pessoa": {"id":
+        9013, "cnpjFormatado": "14.062.447/0001-08", "nome": "EMPRESA SINTETICA 013
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 013 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000013/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1481,00"},
+        {"id": 51014, "dataReferencia": "09/12/2026", "dataInicioSancao": "15/03/2025",
+        "dataFimSancao": "15/03/2027", "dataPublicacaoSancao": "15/03/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 014 LTDA", "codigoFormatado": "14.070.366/0001-41"}, "pessoa": {"id":
+        9014, "cnpjFormatado": "14.070.366/0001-41", "nome": "EMPRESA SINTETICA 014
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 014 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000014/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1518,00"}]'
+    headers:
+      Content-Type:
+      - application/json;charset=UTF-8
+    status:
+      code: 200
+      message: OK
+- request:
+    body: null
+    headers: {}
+    method: GET
+    uri: https://api.portaldatransparencia.gov.br/api-de-dados/cnep?pagina=2
+  response:
+    body:
+      string: '[{"id": 51015, "dataReferencia": "09/12/2026", "dataInicioSancao":
+        "16/04/2025", "dataFimSancao": "16/04/2027", "dataPublicacaoSancao": "16/04/2025",
+        "dataTransitadoJulgado": null, "dataOrigemInformacao": "09/12/2026", "tipoSancao":
+        {"descricaoResumida": "Impedimento", "descricaoPortal": "Impedimento de licitar
+        e contratar"}, "fonteSancao": {"nomeExibicao": "Orgao Sintetico", "telefoneContato":
+        null, "enderecoContato": null}, "fundamentacao": [{"codigo": "LEI-0", "descricao":
+        "Fundamentacao sintetica"}], "orgaoSancionador": {"nome": "Orgao Sancionador
+        Sintetico", "siglaUf": "DF", "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado":
+        {"nome": "EMPRESA SINTETICA 015 LTDA", "codigoFormatado": "14.078.285/0001-98"},
+        "pessoa": {"id": 9015, "cnpjFormatado": "14.078.285/0001-98", "nome": "EMPRESA
+        SINTETICA 015 LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 015 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000015/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1555,00"},
+        {"id": 51016, "dataReferencia": "09/12/2026", "dataInicioSancao": "17/05/2025",
+        "dataFimSancao": "17/05/2027", "dataPublicacaoSancao": "17/05/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 016 LTDA", "codigoFormatado": "14.086.204/0001-00"}, "pessoa": {"id":
+        9016, "cnpjFormatado": "14.086.204/0001-00", "nome": "EMPRESA SINTETICA 016
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 016 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000016/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1592,00"},
+        {"id": 51017, "dataReferencia": "09/12/2026", "dataInicioSancao": "18/06/2025",
+        "dataFimSancao": "18/06/2027", "dataPublicacaoSancao": "18/06/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 017 LTDA", "codigoFormatado": "14.094.123/0001-43"}, "pessoa": {"id":
+        9017, "cnpjFormatado": "14.094.123/0001-43", "nome": "EMPRESA SINTETICA 017
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 017 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000017/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1629,00"},
+        {"id": 51018, "dataReferencia": "09/12/2026", "dataInicioSancao": "19/07/2025",
+        "dataFimSancao": "19/07/2027", "dataPublicacaoSancao": "19/07/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 018 LTDA", "codigoFormatado": "14.102.042/0001-48"}, "pessoa": {"id":
+        9018, "cnpjFormatado": "14.102.042/0001-48", "nome": "EMPRESA SINTETICA 018
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 018 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000018/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1666,00"},
+        {"id": 51019, "dataReferencia": "09/12/2026", "dataInicioSancao": "20/08/2025",
+        "dataFimSancao": "20/08/2027", "dataPublicacaoSancao": "20/08/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 019 LTDA", "codigoFormatado": "14.109.961/0001-43"}, "pessoa": {"id":
+        9019, "cnpjFormatado": "14.109.961/0001-43", "nome": "EMPRESA SINTETICA 019
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 019 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000019/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1703,00"},
+        {"id": 51020, "dataReferencia": "09/12/2026", "dataInicioSancao": "21/09/2025",
+        "dataFimSancao": "21/09/2027", "dataPublicacaoSancao": "21/09/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 020 LTDA", "codigoFormatado": "14.117.880/0001-95"}, "pessoa": {"id":
+        9020, "cnpjFormatado": "14.117.880/0001-95", "nome": "EMPRESA SINTETICA 020
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 020 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000020/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1740,00"},
+        {"id": 51021, "dataReferencia": "09/12/2026", "dataInicioSancao": "22/10/2025",
+        "dataFimSancao": "22/10/2027", "dataPublicacaoSancao": "22/10/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 021 LTDA", "codigoFormatado": "14.125.799/0001-57"}, "pessoa": {"id":
+        9021, "cnpjFormatado": "14.125.799/0001-57", "nome": "EMPRESA SINTETICA 021
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 021 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000021/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1777,00"},
+        {"id": 51022, "dataReferencia": "09/12/2026", "dataInicioSancao": "23/11/2025",
+        "dataFimSancao": "23/11/2027", "dataPublicacaoSancao": "23/11/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 022 LTDA", "codigoFormatado": "14.133.718/0001-60"}, "pessoa": {"id":
+        9022, "cnpjFormatado": "14.133.718/0001-60", "nome": "EMPRESA SINTETICA 022
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 022 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000022/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1814,00"},
+        {"id": 51023, "dataReferencia": "09/12/2026", "dataInicioSancao": "24/12/2025",
+        "dataFimSancao": "24/12/2027", "dataPublicacaoSancao": "24/12/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 023 LTDA", "codigoFormatado": "14.141.637/0001-02"}, "pessoa": {"id":
+        9023, "cnpjFormatado": "14.141.637/0001-02", "nome": "EMPRESA SINTETICA 023
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 023 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000023/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1851,00"},
+        {"id": 51024, "dataReferencia": "09/12/2026", "dataInicioSancao": "25/01/2025",
+        "dataFimSancao": "25/01/2027", "dataPublicacaoSancao": "25/01/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 024 LTDA", "codigoFormatado": "14.149.556/0001-59"}, "pessoa": {"id":
+        9024, "cnpjFormatado": "14.149.556/0001-59", "nome": "EMPRESA SINTETICA 024
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 024 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000024/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1888,00"},
+        {"id": 51025, "dataReferencia": "09/12/2026", "dataInicioSancao": "26/02/2025",
+        "dataFimSancao": "26/02/2027", "dataPublicacaoSancao": "26/02/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 025 LTDA", "codigoFormatado": "14.157.475/0001-09"}, "pessoa": {"id":
+        9025, "cnpjFormatado": "14.157.475/0001-09", "nome": "EMPRESA SINTETICA 025
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 025 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000025/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1925,00"},
+        {"id": 51026, "dataReferencia": "09/12/2026", "dataInicioSancao": "27/03/2025",
+        "dataFimSancao": "27/03/2027", "dataPublicacaoSancao": "27/03/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 026 LTDA", "codigoFormatado": "14.165.394/0001-42"}, "pessoa": {"id":
+        9026, "cnpjFormatado": "14.165.394/0001-42", "nome": "EMPRESA SINTETICA 026
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 026 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000026/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1962,00"},
+        {"id": 51027, "dataReferencia": "09/12/2026", "dataInicioSancao": "28/04/2025",
+        "dataFimSancao": "28/04/2027", "dataPublicacaoSancao": "28/04/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 027 LTDA", "codigoFormatado": "14.173.313/0001-56"}, "pessoa": {"id":
+        9027, "cnpjFormatado": "14.173.313/0001-56", "nome": "EMPRESA SINTETICA 027
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 027 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000027/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "1999,00"},
+        {"id": 51028, "dataReferencia": "09/12/2026", "dataInicioSancao": "01/05/2025",
+        "dataFimSancao": "01/05/2027", "dataPublicacaoSancao": "01/05/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 028 LTDA", "codigoFormatado": "14.181.232/0001-06"}, "pessoa": {"id":
+        9028, "cnpjFormatado": "14.181.232/0001-06", "nome": "EMPRESA SINTETICA 028
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 028 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000028/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "2036,00"},
+        {"id": 51029, "dataReferencia": "09/12/2026", "dataInicioSancao": "02/06/2025",
+        "dataFimSancao": "02/06/2027", "dataPublicacaoSancao": "02/06/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 029 LTDA", "codigoFormatado": "14.189.151/0001-44"}, "pessoa": {"id":
+        9029, "cnpjFormatado": "14.189.151/0001-44", "nome": "EMPRESA SINTETICA 029
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 029 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000029/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "2073,00"}]'
+    headers:
+      Content-Type:
+      - application/json;charset=UTF-8
+    status:
+      code: 200
+      message: OK
+- request:
+    body: null
+    headers: {}
+    method: GET
+    uri: https://api.portaldatransparencia.gov.br/api-de-dados/cnep?pagina=3
+  response:
+    body:
+      string: '[{"id": 51030, "dataReferencia": "09/12/2026", "dataInicioSancao":
+        "03/07/2025", "dataFimSancao": "03/07/2027", "dataPublicacaoSancao": "03/07/2025",
+        "dataTransitadoJulgado": null, "dataOrigemInformacao": "09/12/2026", "tipoSancao":
+        {"descricaoResumida": "Impedimento", "descricaoPortal": "Impedimento de licitar
+        e contratar"}, "fonteSancao": {"nomeExibicao": "Orgao Sintetico", "telefoneContato":
+        null, "enderecoContato": null}, "fundamentacao": [{"codigo": "LEI-0", "descricao":
+        "Fundamentacao sintetica"}], "orgaoSancionador": {"nome": "Orgao Sancionador
+        Sintetico", "siglaUf": "DF", "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado":
+        {"nome": "EMPRESA SINTETICA 030 LTDA", "codigoFormatado": "14.197.070/0001-96"},
+        "pessoa": {"id": 9030, "cnpjFormatado": "14.197.070/0001-96", "nome": "EMPRESA
+        SINTETICA 030 LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 030 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000030/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "2110,00"},
+        {"id": 51031, "dataReferencia": "09/12/2026", "dataInicioSancao": "04/08/2025",
+        "dataFimSancao": "04/08/2027", "dataPublicacaoSancao": "04/08/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 031 LTDA", "codigoFormatado": "14.204.989/0001-60"}, "pessoa": {"id":
+        9031, "cnpjFormatado": "14.204.989/0001-60", "nome": "EMPRESA SINTETICA 031
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 031 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000031/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "2147,00"},
+        {"id": 51032, "dataReferencia": "09/12/2026", "dataInicioSancao": "05/09/2025",
+        "dataFimSancao": "05/09/2027", "dataPublicacaoSancao": "05/09/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 032 LTDA", "codigoFormatado": "14.212.908/0001-73"}, "pessoa": {"id":
+        9032, "cnpjFormatado": "14.212.908/0001-73", "nome": "EMPRESA SINTETICA 032
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 032 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000032/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "2184,00"},
+        {"id": 51033, "dataReferencia": "09/12/2026", "dataInicioSancao": "06/10/2025",
+        "dataFimSancao": "06/10/2027", "dataPublicacaoSancao": "06/10/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 033 LTDA", "codigoFormatado": "14.220.827/0001-15"}, "pessoa": {"id":
+        9033, "cnpjFormatado": "14.220.827/0001-15", "nome": "EMPRESA SINTETICA 033
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 033 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000033/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "2221,00"},
+        {"id": 51034, "dataReferencia": "09/12/2026", "dataInicioSancao": "07/11/2025",
+        "dataFimSancao": "07/11/2027", "dataPublicacaoSancao": "07/11/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 034 LTDA", "codigoFormatado": "14.228.746/0001-61"}, "pessoa": {"id":
+        9034, "cnpjFormatado": "14.228.746/0001-61", "nome": "EMPRESA SINTETICA 034
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 034 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000034/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "2258,00"},
+        {"id": 51035, "dataReferencia": "09/12/2026", "dataInicioSancao": "08/12/2025",
+        "dataFimSancao": "08/12/2027", "dataPublicacaoSancao": "08/12/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 035 LTDA", "codigoFormatado": "14.236.665/0001-03"}, "pessoa": {"id":
+        9035, "cnpjFormatado": "14.236.665/0001-03", "nome": "EMPRESA SINTETICA 035
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 035 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000035/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "2295,00"},
+        {"id": 51036, "dataReferencia": "09/12/2026", "dataInicioSancao": "09/01/2025",
+        "dataFimSancao": "09/01/2027", "dataPublicacaoSancao": "09/01/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 036 LTDA", "codigoFormatado": "14.244.584/0001-55"}, "pessoa": {"id":
+        9036, "cnpjFormatado": "14.244.584/0001-55", "nome": "EMPRESA SINTETICA 036
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 036 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000036/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "2332,00"},
+        {"id": 51037, "dataReferencia": "09/12/2026", "dataInicioSancao": "10/02/2025",
+        "dataFimSancao": "10/02/2027", "dataPublicacaoSancao": "10/02/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 037 LTDA", "codigoFormatado": "14.252.503/0001-69"}, "pessoa": {"id":
+        9037, "cnpjFormatado": "14.252.503/0001-69", "nome": "EMPRESA SINTETICA 037
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 037 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000037/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "2369,00"},
+        {"id": 51038, "dataReferencia": "09/12/2026", "dataInicioSancao": "11/03/2025",
+        "dataFimSancao": "11/03/2027", "dataPublicacaoSancao": "11/03/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 038 LTDA", "codigoFormatado": "14.260.422/0001-00"}, "pessoa": {"id":
+        9038, "cnpjFormatado": "14.260.422/0001-00", "nome": "EMPRESA SINTETICA 038
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 038 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000038/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "2406,00"},
+        {"id": 51039, "dataReferencia": "09/12/2026", "dataInicioSancao": "12/04/2025",
+        "dataFimSancao": "12/04/2027", "dataPublicacaoSancao": "12/04/2025", "dataTransitadoJulgado":
+        null, "dataOrigemInformacao": "09/12/2026", "tipoSancao": {"descricaoResumida":
+        "Impedimento", "descricaoPortal": "Impedimento de licitar e contratar"}, "fonteSancao":
+        {"nomeExibicao": "Orgao Sintetico", "telefoneContato": null, "enderecoContato":
+        null}, "fundamentacao": [{"codigo": "LEI-0", "descricao": "Fundamentacao sintetica"}],
+        "orgaoSancionador": {"nome": "Orgao Sancionador Sintetico", "siglaUf": "DF",
+        "poder": "EXECUTIVO", "esfera": "FEDERAL"}, "sancionado": {"nome": "EMPRESA
+        SINTETICA 039 LTDA", "codigoFormatado": "14.268.341/0001-57"}, "pessoa": {"id":
+        9039, "cnpjFormatado": "14.268.341/0001-57", "nome": "EMPRESA SINTETICA 039
+        LTDA", "razaoSocialReceita": "EMPRESA SINTETICA 039 LTDA", "nomeFantasiaReceita":
+        null, "tipo": "Pessoa Juridica"}, "textoPublicacao": "Texto sintetico", "linkPublicacao":
+        null, "detalhamentoPublicacao": null, "numeroProcesso": "00000039/2025", "abrangenciaDefinidaDecisaoJudicial":
+        null, "informacoesAdicionaisDoOrgaoSancionador": null, "valorMulta": "2443,00"}]'
+    headers:
+      Content-Type:
+      - application/json;charset=UTF-8
+    status:
+      code: 200
+      message: OK
+- request:
+    body: null
+    headers: {}
+    method: GET
+    uri: https://api.portaldatransparencia.gov.br/api-de-dados/cnep?pagina=4
+  response:
+    body:
+      string: '[]'
+    headers:
+      Content-Type:
+      - application/json;charset=UTF-8
+    status:
+      code: 200
+      message: OK
+version: 1

@@ -22,7 +22,9 @@ members = [
     "lume-http",
     "lume-ingest",
     "lume-lake",
+    "lume-source-cgu-sanctions",
     "lume-source-pncp",
+    "lume-source-receita-cnpj",
     "lumescope",
 ]
 
@@ -811,9 +813,45 @@ requires-dist = [
 ]
 
 [[package]]
+name = "lume-source-cgu-sanctions"
+version = "0.0.0"
+source = { editable = "sources/cgu_sanctions" }
+dependencies = [
+    { name = "lume-common" },
+    { name = "lume-http" },
+    { name = "lume-ingest" },
+    { name = "pydantic-settings" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "lume-common", editable = "packages/lume_common" },
+    { name = "lume-http", editable = "packages/lume_http" },
+    { name = "lume-ingest", editable = "packages/lume_ingest" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
+]
+
+[[package]]
 name = "lume-source-pncp"
 version = "0.0.0"
 source = { editable = "sources/pncp" }
+dependencies = [
+    { name = "lume-common" },
+    { name = "lume-http" },
+    { name = "lume-ingest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "lume-common", editable = "packages/lume_common" },
+    { name = "lume-http", editable = "packages/lume_http" },
+    { name = "lume-ingest", editable = "packages/lume_ingest" },
+]
+
+[[package]]
+name = "lume-source-receita-cnpj"
+version = "0.0.0"
+source = { editable = "sources/receita_cnpj" }
 dependencies = [
     { name = "lume-common" },
     { name = "lume-http" },
@@ -838,7 +876,9 @@ dependencies = [
     { name = "lume-http" },
     { name = "lume-ingest" },
     { name = "lume-lake" },
+    { name = "lume-source-cgu-sanctions" },
     { name = "lume-source-pncp" },
+    { name = "lume-source-receita-cnpj" },
 ]
 
 [package.dev-dependencies]
@@ -865,7 +905,9 @@ requires-dist = [
     { name = "lume-http", editable = "packages/lume_http" },
     { name = "lume-ingest", editable = "packages/lume_ingest" },
     { name = "lume-lake", editable = "packages/lume_lake" },
+    { name = "lume-source-cgu-sanctions", editable = "sources/cgu_sanctions" },
     { name = "lume-source-pncp", editable = "sources/pncp" },
+    { name = "lume-source-receita-cnpj", editable = "sources/receita_cnpj" },
 ]
 
 [package.metadata.requires-dev]
