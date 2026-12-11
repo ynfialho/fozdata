@@ -8,6 +8,7 @@ dependencies = [
     "lume-api",
     "lume-bronze",
     "lume-common",
+    "lume-datasets",
     "lume-ingest",
     "lume-lake",
     "pydantic>=2.9",
@@ -29,5 +30,6 @@ packages = ["src/lume_cli"]
 lume-api = { workspace = true }
 lume-bronze = { workspace = true }
 lume-common = { workspace = true }
+lume-datasets = { workspace = true }
 lume-ingest = { workspace = true }
 lume-lake = { workspace = true }

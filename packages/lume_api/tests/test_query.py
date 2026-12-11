@@ -1,0 +1,124 @@
+"""Unit tests of the query builder and the OpenAPI document; no database."""
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from lume_api.core.errors import ApiError
+from lume_api.core.query import (
+    Cursor,
+    SyncWindow,
+    coerce,
+    decode_cursor,
+    encode_cursor,
+    lookup_query,
+    page_limit,
+    parse_filters,
+    plan_rank,
+    require_plan,
+    sync_query,
+    wants_ndjson,
+)
+from lume_api.http.server import openapi_text
+from lume_datasets.registry import load_registry
+
+REGISTRY = load_registry()
+AWARDS = REGISTRY.get("awards")
+MOMENT = datetime(2026, 12, 6, 12, 30, 15, 123456, tzinfo=UTC)
+OPENAPI = Path(__file__).resolve().parents[3] / "api" / "openapi.json"
+HTTP_BAD_REQUEST = 400
+HTTP_UNPROCESSABLE = 422
+HTTP_FORBIDDEN = 403
+NDJSON_MAX = 50_000
+JSON_MAX = 1000
+DEFAULT = 100
+PAGE = 10
+
+
+def test_cursor_round_trips_with_microseconds_and_is_opaque() -> None:
+    token = encode_cursor(Cursor(MOMENT, 42))
+    assert "|" not in token
+    assert "=" not in token
+    assert decode_cursor(token) == Cursor(MOMENT, 42)
+
+
+@pytest.mark.parametrize("token", ["", "!!", "bm90LWEtY3Vyc29y", "MjAyNi0wMS0wMXwx"])
+def test_bad_cursors_are_400(token: str) -> None:
+    with pytest.raises(ApiError) as caught:
+        decode_cursor(token)
+    assert caught.value.problem.status == HTTP_BAD_REQUEST
+
+
+def test_sync_sql_pages_by_cursor_and_never_by_offset() -> None:
+    window = SyncWindow(PAGE, 300.0, Cursor(MOMENT, 7), MOMENT)
+    conditions = parse_filters(
+        AWARDS, [("uf", "SP")], {"uf": "text"}, frozenset({"cursor"})
+    )
+    query = sync_query(AWARDS, window, conditions)
+    assert "offset" not in query.sql.lower()
+    assert "(updated_at, row_id) > ($3, $4)" in query.sql
+    assert "ORDER BY updated_at, row_id LIMIT" in query.sql
+    assert query.args[-1] == PAGE
+    assert "internal_note" not in query.sql
+
+
+def test_lookup_sql_hides_tombstones_and_asks_one_extra_row() -> None:
+    query = lookup_query(
+        AWARDS, columns=["supplier_cnpj", "buyer_cnpj"], value="x", limit=5
+    )
+    assert "deleted_at" in query.sql
+    assert '"supplier_cnpj" = $1 OR "buyer_cnpj" = $1' in query.sql
+    assert query.args == ("x", 6)
+
+
+def test_only_registered_filters_are_accepted() -> None:
+    reserved = frozenset({"limit"})
+    for name in ["description", "row_id", "deleted_at", "uf__in"]:
+        with pytest.raises(ApiError) as caught:
+            parse_filters(AWARDS, [(name, "x")], {}, reserved)
+        assert caught.value.problem.status == HTTP_UNPROCESSABLE
+    parsed = parse_filters(AWARDS, [("awarded_at__lte", "2026-01-01")], {}, reserved)
+    assert parsed[0].operator == "<="
+
+
+def test_plan_order_and_unknown_plans() -> None:
+    assert plan_rank("free") < plan_rank("essential") < plan_rank("scale")
+    assert plan_rank("custom-plan") == plan_rank("free")
+    pro = AWARDS.model_copy(update={"min_plan": "pro"})
+    require_plan(pro, "scale")
+    with pytest.raises(ApiError) as caught:
+        require_plan(pro, "essential")
+    assert caught.value.problem.status == HTTP_FORBIDDEN
+
+
+def test_formats_and_limits() -> None:
+    assert wants_ndjson("application/x-ndjson")
+    assert wants_ndjson("text/html, application/x-ndjson;q=0.9")
+    assert not wants_ndjson("application/json")
+    assert page_limit(None, ndjson=False) == DEFAULT
+    assert page_limit(NDJSON_MAX, ndjson=True) == NDJSON_MAX
+    with pytest.raises(ApiError):
+        page_limit(JSON_MAX + 1, ndjson=False)
+
+
+def test_openapi_file_is_current_and_has_a_schema_per_dataset() -> None:
+    assert OPENAPI.read_text("utf-8") == openapi_text()
+    document = json.loads(OPENAPI.read_text("utf-8"))
+    schemas = document["components"]["schemas"]
+    for spec in REGISTRY:
+        name = "".join(part.title() for part in spec.name.split("_"))
+        assert set(schemas[f"{name}Record"]["properties"]) >= set(spec.fields)
+        assert f"/v1/datasets/{spec.name}" in document["paths"]
+    assert "Problem" in schemas
+    assert document["security"] == [{"bearerAuth": []}]
+
+
+def test_timestamps_follow_the_column_type() -> None:
+    aware = datetime(2026, 1, 1, 12, tzinfo=UTC)
+    naive = datetime(2026, 1, 1, 12)
+    assert coerce("2026-01-01T12:00:00", "timestamp with time zone", "f") == aware
+    assert coerce("2026-01-01T12:00:00", "timestamp without time zone", "f") == naive
+    offset = "2026-01-01T09:00:00-03:00"
+    assert coerce(offset, "timestamp without time zone", "f") == naive
+    assert coerce(offset, "timestamp with time zone", "f") == aware

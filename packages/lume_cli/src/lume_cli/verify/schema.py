@@ -138,10 +138,16 @@ class ApiRouteExpect(_Strict):
     status: int = 200
     max_ms: int | None = Field(default=None, gt=0)
     response_schema: str | None = Field(default=None, alias="schema")
+    min_records: int | None = Field(default=None, ge=0)
 
 
 class ApiRouteItem(_Item):
-    """Call an API route. Checked from T14 on; skipped until then."""
+    """Call an API route as a key of the scale plan and check the reply.
+
+    ``schema`` names a registry dataset: every record must carry its fields
+    and no field outside them (and the sync columns). ``min_records`` is the
+    least number of records in ``data``.
+    """
 
     kind: Literal["api_route"]
     request: Annotated[str, StringConstraints(pattern=_REQUEST.pattern)]

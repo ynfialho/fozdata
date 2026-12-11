@@ -1,7 +1,41 @@
-# API routes. api_route items are skipped by `lume verify` until its executor
-# arrives with T14; the behaviour of these routes is proven by the tests in
-# packages/lume_api/tests/ in the meantime.
+# API routes. `lume verify` calls them in process, as a key of the scale plan
+# (see lume_cli.verify.local_api), over the gold tables `lume transform` built.
+# `schema` names a registry dataset: each record must carry its fields and
+# nothing outside them. The company lookup routes need a sample CNPJ and are
+# covered by packages/lume_api/tests until samples.yaml has one.
 - id: api.me
   kind: api_route
   request: GET /v1/me
   expect: {status: 200, max_ms: 300}
+- id: api.datasets.company
+  kind: api_route
+  request: GET /v1/datasets/company?limit=10
+  expect: {status: 200, max_ms: 300, schema: company, min_records: 1}
+- id: api.datasets.procurements
+  kind: api_route
+  request: GET /v1/datasets/procurements?limit=10
+  expect: {status: 200, max_ms: 300, schema: procurements, min_records: 1}
+- id: api.datasets.procurement_items
+  kind: api_route
+  request: GET /v1/datasets/procurement_items?limit=10
+  expect: {status: 200, max_ms: 300, schema: procurement_items, min_records: 1}
+- id: api.datasets.awards
+  kind: api_route
+  request: GET /v1/datasets/awards?limit=10
+  expect: {status: 200, max_ms: 300, schema: awards, min_records: 1}
+- id: api.datasets.contracts
+  kind: api_route
+  request: GET /v1/datasets/contracts?limit=10
+  expect: {status: 200, max_ms: 300, schema: contracts, min_records: 1}
+- id: api.datasets.sanctions
+  kind: api_route
+  request: GET /v1/datasets/sanctions?limit=10
+  expect: {status: 200, max_ms: 300, schema: sanctions, min_records: 1}
+- id: api.datasets.unknown
+  kind: api_route
+  request: GET /v1/datasets/not_a_dataset
+  expect: {status: 404}
+- id: api.datasets.unknown_filter
+  kind: api_route
+  request: GET /v1/datasets/awards?internal_note=x
+  expect: {status: 422}

@@ -22,7 +22,8 @@ from fake_source.clock import FakeClock
 from fake_source.database import connect_postgres
 from fake_source.lake import PrefixedLake
 from lume_bronze.loader import connect
-from lume_cli.main import build_cli
+from lume_cli.main import Providers, build_cli
+from lume_cli.verify.context import ApiReply
 from lume_common.types import Partition
 from lume_ingest.contract import Source
 from lume_ingest.registry import Registry
@@ -281,11 +282,35 @@ def test_ctrl_c_stops_the_whole_run(lake: PrefixedLake, tmp_path: Path) -> None:
     assert not (tmp_path / "report.json").exists()
 
 
-def test_api_route_and_page_are_skipped_with_a_warning(tmp_path: Path) -> None:
+class FakeApi:
+    def __init__(self, reply: ApiReply) -> None:
+        self.reply = reply
+        self.calls: list[str] = []
+
+    def __call__(self) -> "FakeApi":
+        return self
+
+    def __enter__(self) -> "FakeApi":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def request(self, method: str, target: str) -> ApiReply:
+        self.calls.append(f"{method} {target}")
+        return self.reply
+
+
+def test_api_route_is_called_and_page_is_skipped_with_a_warning(
+    tmp_path: Path,
+) -> None:
+    api = FakeApi(ApiReply(200, b"{}", 0.01))
     args = ["--features", str(FAKE_MAP), "--kind", "api_route"]
-    result = verify(args, tmp_path)
+    cli = build_cli(load=lambda: Registry(sources={}), providers=Providers(api=api))
+    result = CliRunner().invoke(cli, ["verify", *args, "--report-dir", str(tmp_path)])
     assert result.exit_code == 0, result.output
-    assert "SKIP   api.fake.health" in result.output
+    assert "PASS   api.fake.health" in result.output
+    assert api.calls == ["GET /v1/health"]
     result = verify(["--features", str(FAKE_MAP), "--id", "web.fake.home"], tmp_path)
     assert result.exit_code == 0, result.output
     (item,) = report_of(tmp_path)["items"]

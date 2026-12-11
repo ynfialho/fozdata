@@ -16,7 +16,8 @@ from lume_api.core.auth import KeyIssueError, PlanLimits, create_key
 from lume_api.core.limits import RedisLimiter
 from lume_api.core.metering import Meter, MeterConfig
 from lume_api.http import app as app_module
-from lume_api.http.app import create_app_from_settings, flush_forever, open_connections
+from lume_api.http.app import flush_forever, open_connections
+from lume_api.http.server import create_app_from_settings
 from lume_api.migrations import LOCK_ID, Migration, migrate, migrations
 from lume_api.settings import ApiSettings
 from lume_common.settings import Settings
@@ -111,7 +112,7 @@ async def test_migrations_are_idempotent_and_seed_the_plans(stack: Stack) -> Non
         assert await migrate(connection) == []
     rows = await stack.pool.fetch("SELECT id FROM billing.plans")
     assert {row["id"] for row in rows} >= SEEDED_PLANS
-    assert [m.version for m in migrations()] == ["0001_billing"]
+    assert [m.version for m in migrations()] == ["0001_billing", "0002_plan_tier"]
 
 
 async def test_create_key_refuses_unknown_plans_and_plan_mismatches(

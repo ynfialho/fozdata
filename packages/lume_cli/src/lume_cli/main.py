@@ -4,7 +4,7 @@ import importlib
 import json
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
@@ -32,7 +32,8 @@ from lume_cli.ingest_options import CASSETTE_DIR, IngestOptions, cassette_path
 from lume_cli.keys import DsnFactory, dsn_from_settings, keys_command
 from lume_cli.transform import transform_command
 from lume_cli.verify.command import verify_command
-from lume_cli.verify.context import Context
+from lume_cli.verify.context import ApiFactory, Context
+from lume_cli.verify.local_api import local_api
 
 RegistryLoader = Callable[[], Registry]
 LakeFactory = Callable[[], Lake]
@@ -135,12 +136,20 @@ def _chosen(registry: Registry, source: str) -> Source:
     return registry.sources[source]
 
 
+@dataclass(frozen=True)
+class Providers:
+    """Where the commands that reach other services get them from."""
+
+    dsn: DsnFactory = dsn_from_settings
+    api: ApiFactory = local_api
+
+
 def build_cli(
     load: RegistryLoader = load_registry,
     lake_factory: LakeFactory = lake_from_settings,
     config: RunnerConfig | None = None,
     connection_factory: ConnectionFactory = connection_from_settings,
-    dsn_factory: DsnFactory = dsn_from_settings,
+    providers: Providers | None = None,
 ) -> click.Group:
     """Build the ``lume`` command group over the registered sources.
 
@@ -148,6 +157,7 @@ def build_cli(
     and refused with a clear message, instead of breaking the whole command.
     """
     registry = load()
+    provided = providers or Providers()
     names = sorted({*registry.sources, *registry.broken})
     base = config or RunnerConfig()
 
@@ -219,10 +229,12 @@ def build_cli(
             raise SystemExit(EXIT_UNHEALTHY)
 
     cli.add_command(_load_command(registry, names, lake_factory, connection_factory))
-    context = Context(cli, registry, lake_factory, connection_factory, base)
+    context = Context(
+        cli, registry, lake_factory, connection_factory, base, provided.api
+    )
     cli.add_command(verify_command(context))
     cli.add_command(transform_command())
-    cli.add_command(keys_command(dsn_factory))
+    cli.add_command(keys_command(provided.dsn))
 
     return cli
 

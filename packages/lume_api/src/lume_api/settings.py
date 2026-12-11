@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from typing import Self, cast
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from lume_api.core.auth import MAX_CACHE_SECONDS
@@ -24,6 +24,17 @@ class ApiSettings(BaseSettings):
     problem_base: str = DEFAULT_PROBLEM_BASE
     pool_min_size: int = Field(default=1, ge=0)
     pool_max_size: int = Field(default=10, ge=1)
+    sync_lag_seconds: float = Field(default=300, ge=0)
+    max_streams: int = Field(default=4, ge=1)
+    acquire_timeout_seconds: float = Field(default=5, gt=0)
+    stream_retry_after_seconds: int = Field(default=1, ge=1)
+
+    @model_validator(mode="after")
+    def _streams_leave_room_in_the_pool(self) -> Self:
+        if self.max_streams >= self.pool_max_size:
+            msg = "max_streams must be below pool_max_size"
+            raise ValueError(msg)
+        return self
 
     @classmethod
     def load(cls, env_file: str | None = ".env") -> Self:
