@@ -16,15 +16,19 @@ from urllib.parse import urlsplit, urlunsplit
 import psycopg
 import pytest
 from click.testing import CliRunner
+from fake_source import FakeSource, RowsDataset
 from fake_source.database import connect_postgres, database_url
 from lume_bronze.ddl import ensure_table, table_identifier
+from lume_bronze.loader import connect
 from lume_cli.main import build_cli
 from lume_cli.transform import (
     QUIET_ENV,
+    connection_url,
     dbt_arguments,
     dbt_environment,
     dbt_executable,
     default_project_dir,
+    ensure_bronze_tables,
     run_dbt,
     transform_command,
 )
@@ -35,6 +39,7 @@ from lume_datasets.registry import (
     DatasetSpec,
     load_registry,
 )
+from lume_ingest.contract import Source
 from lume_ingest.registry import Registry
 from psycopg import Connection, sql
 
@@ -44,6 +49,8 @@ SAMPLE = Path(__file__).resolve().parent / "bronze_sample.ndjson"
 DECODED_AT_SIGN = "s@cret"
 URL = "postgresql://lume:s%40cret@db.local:6543/lake"
 EXIT_USAGE = 2
+NEVER_LOADED_TABLES = ("never_loaded__rows", "never_loaded__more")
+DOWN = "postgresql://nobody@127.0.0.1:1/none?connect_timeout=2"
 
 
 class FakeDbt:
@@ -58,6 +65,40 @@ class FakeDbt:
 
 def settings_for(url: str) -> Settings:
     return Settings.model_validate({"database_url": url})
+
+
+def nothing_registered() -> Registry:
+    return Registry(sources={})
+
+
+def registered(*sources: Source) -> Registry:
+    return Registry(sources={source.name: source for source in sources})
+
+
+def fake_source(name: str) -> FakeSource:
+    return FakeSource(
+        name,
+        (RowsDataset("rows", source=name), RowsDataset("more", source=name)),
+    )
+
+
+def tables_in_bronze(url: str, names: Sequence[str]) -> set[str]:
+    with psycopg.connect(url) as connection:
+        rows = connection.execute(
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema = 'bronze' AND table_name = ANY(%s)",
+            (list(names),),
+        ).fetchall()
+    return {str(name) for (name,) in rows}
+
+
+def count_rows(url: str, source: str, dataset: str) -> int:
+    with psycopg.connect(url) as connection:
+        row = connection.execute(
+            sql.SQL("SELECT count(*) FROM {}").format(table_identifier(source, dataset))
+        ).fetchone()
+    assert row is not None
+    return int(row[0])
 
 
 def test_environment_splits_the_database_url() -> None:
@@ -132,7 +173,7 @@ def test_dbt_is_installed_beside_python() -> None:
 
 def test_command_runs_dbt_build_with_the_derived_environment() -> None:
     fake = FakeDbt()
-    command = transform_command(fake, lambda: settings_for(URL))
+    command = transform_command(fake, lambda: settings_for(URL), nothing_registered)
     result = CliRunner().invoke(
         command, ["--project-dir", str(PROJECT), "--select", "gold"]
     )
@@ -144,16 +185,127 @@ def test_command_runs_dbt_build_with_the_derived_environment() -> None:
 
 
 def test_command_exits_with_the_dbt_code() -> None:
-    command = transform_command(FakeDbt(code=1), lambda: settings_for(URL))
+    command = transform_command(
+        FakeDbt(code=1), lambda: settings_for(URL), nothing_registered
+    )
     result = CliRunner().invoke(command, ["--project-dir", str(PROJECT)])
     assert result.exit_code == 1
 
 
 def test_command_refuses_a_bad_url() -> None:
-    command = transform_command(FakeDbt(), lambda: settings_for("mysql://x@y/z"))
+    command = transform_command(
+        FakeDbt(), lambda: settings_for("mysql://x@y/z"), nothing_registered
+    )
     result = CliRunner().invoke(command, ["--project-dir", str(PROJECT)])
     assert result.exit_code == EXIT_USAGE
     assert "LUME_DATABASE_URL" in result.output
+
+
+def test_registered_dataset_without_bronze_gets_an_empty_table_before_dbt(
+    scratch_database: str,
+) -> None:
+    seen: list[set[str]] = []
+
+    def runner(arguments: Sequence[str], environment: Mapping[str, str]) -> int:
+        seen.append(tables_in_bronze(scratch_database, NEVER_LOADED_TABLES))
+        return 0
+
+    command = transform_command(
+        runner,
+        lambda: settings_for(scratch_database),
+        lambda: registered(fake_source("never_loaded")),
+    )
+    result = CliRunner().invoke(command, ["--project-dir", str(PROJECT)])
+    assert result.exit_code == 0, result.output
+    assert seen == [{"never_loaded__rows", "never_loaded__more"}]
+    assert count_rows(scratch_database, "never_loaded", "rows") == 0
+    assert count_rows(scratch_database, "never_loaded", "more") == 0
+
+
+def test_existing_bronze_tables_keep_their_rows(scratch_database: str) -> None:
+    with psycopg.connect(scratch_database, autocommit=True) as connection:
+        insert(connection, "loaded__rows", "2026-11-03", {"id": 1})
+    command = transform_command(
+        FakeDbt(),
+        lambda: settings_for(scratch_database),
+        lambda: registered(fake_source("loaded")),
+    )
+    result = CliRunner().invoke(command, ["--project-dir", str(PROJECT)])
+    assert result.exit_code == 0, result.output
+    assert count_rows(scratch_database, "loaded", "rows") == 1
+    assert count_rows(scratch_database, "loaded", "more") == 0
+
+
+def test_no_connection_opens_when_nothing_is_registered() -> None:
+    ensure_bronze_tables(nothing_registered(), DOWN, connect)
+
+
+def test_unreachable_postgres_stops_before_dbt() -> None:
+    fake = FakeDbt()
+    command = transform_command(
+        fake, lambda: settings_for(DOWN), lambda: registered(fake_source("anything"))
+    )
+    result = CliRunner().invoke(command, ["--project-dir", str(PROJECT)])
+    assert result.exit_code == 1
+    assert result.output.startswith("Error: cannot connect to Postgres:")
+    assert not fake.calls
+
+
+def test_invalid_names_and_broken_sources_warn_without_stopping(
+    scratch_database: str,
+) -> None:
+    fake = FakeDbt()
+    command = transform_command(
+        fake,
+        lambda: settings_for(scratch_database),
+        lambda: Registry(
+            sources={
+                "fine": fake_source("fine"),
+                "x" * 60: fake_source("x" * 60),
+            },
+            broken={"gone": "ImportError: no module"},
+        ),
+    )
+    result = CliRunner().invoke(command, ["--project-dir", str(PROJECT)])
+    assert result.exit_code == 0, result.output
+    assert "skipping broken source 'gone': ImportError: no module" in result.output
+    assert f"skipping {'x' * 60}/rows" in result.output
+    assert tables_in_bronze(scratch_database, ["fine__rows", "fine__more"]) == {
+        "fine__rows",
+        "fine__more",
+    }
+    assert len(fake.calls) == 1
+
+
+def test_a_table_that_cannot_be_created_names_itself_and_stops_before_dbt(
+    scratch_database: str,
+) -> None:
+
+    def read_only(url: str) -> Connection[Any]:
+        connection = connect(scratch_database)
+        connection.execute("SET default_transaction_read_only = on")
+        return connection
+
+    fake = FakeDbt()
+    command = transform_command(
+        fake,
+        lambda: settings_for(scratch_database),
+        lambda: registered(fake_source("blocked")),
+        read_only,
+    )
+    result = CliRunner().invoke(command, ["--project-dir", str(PROJECT)])
+    assert result.exit_code == 1
+    assert result.output.startswith("Error: cannot create bronze table blocked__rows:")
+    assert not fake.calls
+
+
+def test_the_pre_dbt_connection_uses_the_dbt_defaults() -> None:
+    plain = connection_url(URL, dbt_environment(URL))
+    assert urlsplit(plain).query == "sslmode=prefer&connect_timeout=10"
+    tuned = f"{URL}?sslmode=require&connect_timeout=3"
+    assert urlsplit(connection_url(tuned, dbt_environment(tuned))).query == (
+        "sslmode=require&connect_timeout=3"
+    )
 
 
 def test_lume_lists_the_transform_command() -> None:
