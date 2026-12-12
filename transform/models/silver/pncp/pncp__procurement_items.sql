@@ -11,7 +11,8 @@ select
     (latest.payload ->> 'numeroItem')::integer as item_no,
     {{ without_person_id("latest.payload ->> 'descricao'") }} as description,
     latest.payload ->> 'materialOuServicoNome' as item_kind,
-    latest.payload ->> 'unidadeMedida' as unit,
+    {{ without_person_id("latest.payload ->> 'unidadeMedida'") }}
+        as unit,
     (latest.payload ->> 'quantidade')::numeric as quantity,
     (latest.payload ->> 'valorUnitarioEstimado')::numeric as estimated_unit_price,
     (latest.payload ->> 'valorTotal')::numeric as estimated_total_value,
@@ -19,7 +20,8 @@ select
     latest.payload ->> 'situacaoCompraItemNome' as status_name,
     latest.payload ->> 'tipoBeneficioNome' as benefit_name,
     latest.payload ->> 'ncmNbsCodigo' as ncm_nbs_code,
-    latest.payload ->> 'catalogoCodigoItem' as catalog_item_code,
+    {{ without_valid_person_id("latest.payload ->> 'catalogoCodigoItem'") }}
+        as catalog_item_code,
     (latest.payload ->> 'temResultado')::boolean as has_result,
     {{ local_timestamp("latest.payload ->> 'dataAtualizacao'") }}
         as source_updated_at,

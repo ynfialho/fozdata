@@ -14,6 +14,7 @@
 -- depends_on: {{ ref('sanctions') }}
 {% set models = person_id_models() %}
 {% set dependencies = person_id_test_dependencies() %}
+{% set selected = person_id_selected_models() %}
 
 with columns as (
     select
@@ -28,13 +29,15 @@ expected as (
     select
         null::text as table_schema,
         null::text as table_name,
-        false as is_dependency
+        false as is_dependency,
+        false as is_selected
     {%- for node in models.values() %}
         union all
         select
             '{{ node.schema }}' as table_schema,
             '{{ node.alias }}' as table_name,
-            {{ node.unique_id in dependencies }} as is_dependency
+            {{ node.unique_id in dependencies }} as is_dependency,
+            {{ node.unique_id in selected }} as is_selected
     {%- endfor %}
 ),
 
@@ -53,10 +56,10 @@ select
     expected.table_schema,
     expected.table_name,
     null as column_name,
-    'model is not built yet' as problem
+    'model is selected but not built' as problem
 from expected
 where
-    expected.table_schema is not null
+    expected.is_selected
     and not exists (
         select 1
         from columns

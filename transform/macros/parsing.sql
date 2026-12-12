@@ -34,17 +34,63 @@
 {%- endmacro %}
 
 {% macro without_person_id(expression) -%}
-    nullif(
-        trim(
-            regexp_replace(
-                {{ expression }},
-                '[\s/,;:-]*(?<![0-9])({{ person_id_digits() }})(?![0-9])[\s/,;:-]*',
-                ' ',
-                'g'
+    case
+        when {{ has_person_id(expression) }}
+            then nullif(
+                trim(
+                    regexp_replace(
+                        {{ expression }},
+                        '[\s/,;:-]*(?<![0-9])({{ person_id_digits() }})(?![0-9])[\s/,;:-]*',
+                        ' ',
+                        'g'
+                    )
+                ),
+                ''
             )
-        ),
-        ''
+        else {{ expression }}
+    end
+{%- endmacro %}
+
+{% macro has_person_id_check_digits(digits) -%}
+    (
+        {{ digits }} ~ '^[0-9]{11}$'
+        and {{ digits }} !~ '^([0-9])\1{10}$'
+        and (
+            select sum(substr({{ digits }}, position, 1)::integer * (11 - position))
+            * 10 % 11 % 10
+            from generate_series(1, 9) as position
+        ) = substr({{ digits }}, 10, 1)::integer
+        and (
+            select sum(substr({{ digits }}, position, 1)::integer * (12 - position))
+            * 10 % 11 % 10
+            from generate_series(1, 10) as position
+        ) = substr({{ digits }}, 11, 1)::integer
     )
+{%- endmacro %}
+
+{% macro has_valid_person_id(expression) -%}
+    coalesce(
+        (
+            select bool_or({{ has_person_id_check_digits('found.digits') }})
+            from (
+                select regexp_replace(found_match[1], '[^0-9]', '', 'g') as digits
+                from regexp_matches(
+                    {{ expression }},
+                    '(?<![0-9])({{ person_id_digits() }})(?![0-9])',
+                    'g'
+                ) as found_match
+            ) as found
+        ),
+        false
+    )
+{%- endmacro %}
+
+{% macro without_valid_person_id(expression) -%}
+    case
+        when {{ has_valid_person_id(expression) }}
+            then {{ without_person_id(expression) }}
+        else {{ expression }}
+    end
 {%- endmacro %}
 
 {% macro compact_date(expression) -%}
@@ -89,6 +135,13 @@
     {{ return([]) }}
 {%- endmacro %}
 
+{% macro person_id_selected_models() -%}
+    {%- if selected_resources is defined -%}
+        {{ return(selected_resources) }}
+    {%- endif -%}
+    {{ return([]) }}
+{%- endmacro %}
+
 {% macro person_id_covered_columns() -%}
     {%- set models = person_id_models() -%}
     {%- set covered = [] -%}
@@ -106,6 +159,8 @@
             {%- if node.resource_type == 'test'
                 and node.test_metadata
                 and node.test_metadata.name == 'no_person_id'
+                and node.config.enabled
+                and (node.config.severity | lower) == 'error'
                 and node.attached_node in models -%}
                 {%- set parent = models[node.attached_node] -%}
                 {%- do covered.append(
@@ -120,7 +175,7 @@
 {% macro quoted_list(values) -%}
     {%- set quoted = ["''"] -%}
     {%- for value in values -%}
-        {%- do quoted.append("'" ~ value ~ "'") -%}
+        {%- do quoted.append("'" ~ (value | replace("'", "''")) ~ "'") -%}
     {%- endfor -%}
     {{ quoted | join(', ') }}
 {%- endmacro %}
@@ -136,7 +191,11 @@
         columns.column_name
     from {{ columns_relation }} as columns
     where
-        columns.data_type in ('text', 'character varying', 'character')
+        columns.data_type not in (
+            'smallint', 'integer', 'bigint', 'numeric', 'real', 'double precision',
+            'boolean', 'date', 'timestamp without time zone',
+            'timestamp with time zone', 'uuid'
+        )
         and concat_ws('.', columns.table_schema, columns.table_name)
         in ({{ quoted_list(tables) }})
         and concat_ws(

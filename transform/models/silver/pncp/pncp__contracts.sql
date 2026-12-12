@@ -26,9 +26,9 @@ select
     end as supplier_name,
     latest.payload #>> '{tipoContrato,nome}' as contract_type,
     latest.payload #>> '{categoriaProcesso,nome}' as category_name,
-    {{ without_person_id("latest.payload ->> 'numeroContratoEmpenho'") }}
+    {{ without_valid_person_id("latest.payload ->> 'numeroContratoEmpenho'") }}
         as contract_number,
-    {{ without_person_id("latest.payload ->> 'processo'") }} as process_number,
+    {{ without_valid_person_id("latest.payload ->> 'processo'") }} as process_number,
     {{ without_person_id("latest.payload ->> 'objetoContrato'") }}
         as object_description,
     (latest.payload ->> 'valorInicial')::numeric as initial_value,

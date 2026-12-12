@@ -20,6 +20,12 @@ with columns as (
     select
         'silver' as table_schema,
         'pncp__contracts' as table_name,
+        'unlisted_json' as column_name,
+        'jsonb' as data_type
+    union all
+    select
+        'silver' as table_schema,
+        'pncp__contracts' as table_name,
         'unlisted_number' as column_name,
         'numeric' as data_type
     union all
@@ -32,6 +38,8 @@ with columns as (
 
 expected as (
     select 'unlisted_text' as column_name
+    union all
+    select 'unlisted_json' as column_name
 ),
 
 found as (

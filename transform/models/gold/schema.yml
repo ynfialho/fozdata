@@ -42,24 +42,29 @@ models:
         data_tests:
           - no_person_id
       - name: legal_nature_code
-        data_tests:
-          - no_person_id
+        config:
+          meta:
+            person_id_exempt: Four-digit Receita legal nature code.
       - name: size_code
-        data_tests:
-          - no_person_id
+        config:
+          meta:
+            person_id_exempt: Two-digit Receita company size code.
       - name: registration_status_code
-        data_tests:
-          - no_person_id
+        config:
+          meta:
+            person_id_exempt: Two-digit Receita registration status code.
       - name: main_cnae
-        data_tests:
-          - no_person_id
+        config:
+          meta:
+            person_id_exempt: Seven-digit CNAE activity code.
       - name: uf
         config:
           meta:
             person_id_exempt: Two-letter state code.
       - name: receita_municipality_code
-        data_tests:
-          - no_person_id
+        config:
+          meta:
+            person_id_exempt: Four-digit Receita municipality code.
       - name: cnpj_root
         config:
           meta:
@@ -117,7 +122,9 @@ models:
           - no_person_id
       - name: buyer_unit_code
         data_tests:
-          - no_person_id
+          - no_person_id:
+              arguments:
+                checksum: true
       - name: buyer_unit_name
         data_tests:
           - no_person_id
@@ -126,14 +133,19 @@ models:
           meta:
             person_id_exempt: Two-letter state code.
       - name: municipality_ibge
-        data_tests:
-          - no_person_id
+        config:
+          meta:
+            person_id_exempt: Seven-digit IBGE municipality code.
       - name: procurement_number
         data_tests:
-          - no_person_id
+          - no_person_id:
+              arguments:
+                checksum: true
       - name: process_number
         data_tests:
-          - no_person_id
+          - no_person_id:
+              arguments:
+                checksum: true
       - name: modality_name
         config:
           meta:
@@ -239,11 +251,14 @@ models:
           meta:
             person_id_exempt: Closed domain value of the source (enumeration name).
       - name: ncm_nbs_code
-        data_tests:
-          - no_person_id
+        config:
+          meta:
+            person_id_exempt: NCM (8 digits) or NBS (9 digits) goods or service code.
       - name: catalog_item_code
         data_tests:
-          - no_person_id
+          - no_person_id:
+              arguments:
+                checksum: true
       - name: row_hash
         config:
           meta:
@@ -401,8 +416,9 @@ models:
           meta:
             person_id_exempt: Two-letter state code.
       - name: municipality_ibge
-        data_tests:
-          - no_person_id
+        config:
+          meta:
+            person_id_exempt: Seven-digit IBGE municipality code.
       - name: contract_type
         config:
           meta:
@@ -413,10 +429,14 @@ models:
             person_id_exempt: Closed domain value of the source (enumeration name).
       - name: contract_number
         data_tests:
-          - no_person_id
+          - no_person_id:
+              arguments:
+                checksum: true
       - name: process_number
         data_tests:
-          - no_person_id
+          - no_person_id:
+              arguments:
+                checksum: true
       - name: object_description
         data_tests:
           - no_person_id
@@ -491,7 +511,9 @@ models:
             person_id_exempt: Two-letter state code.
       - name: process_number
         data_tests:
-          - no_person_id
+          - no_person_id:
+              arguments:
+                checksum: true
       - name: row_hash
         config:
           meta:
