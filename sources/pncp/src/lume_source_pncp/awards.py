@@ -4,15 +4,20 @@ PNCP serves results per item, so the partition reads the day's
 ``procurement_items`` partition from the lake through the upstream reader and
 asks for the results of every item that has them (``temResultado``), never the
 listing API. That partition covers the same procurements as the day's
-``procurements`` partition. A supplier that is a natural person has its
-identifier and name set to null before the record is stored.
+``procurements`` partition. An item whose results answer 403, 404 or 410 is
+skipped without a retry and counted per status; the partition logs the counts
+when it ends. Any other error fails the partition. A supplier that is a natural
+person has its identifier and name set to null before the record is stored.
 """
 
+import logging
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import IO, Any
 
+from lume_http import HttpStatusError
 from lume_ingest.contract import (
     HttpClient,
     HttpConfig,
@@ -26,7 +31,7 @@ from lume_source_pncp.api import (
     is_item_number,
     mask_natural_person,
     parse_control_number,
-    read_array_if_present,
+    read_array,
 )
 from lume_source_pncp.procurement_items import (
     ITEM_NUMBER,
@@ -34,6 +39,9 @@ from lume_source_pncp.procurement_items import (
 )
 from lume_source_pncp.procurements import SOURCE, closed_days
 
+logger = logging.getLogger(__name__)
+
+SKIPPED_STATUSES = frozenset({403, 404, 410})
 ITEMS = "procurement_items"
 HAS_RESULT = "temResultado"
 RESULT_NUMBER = "sequencialResultado"
@@ -69,32 +77,50 @@ class Awards:
         self, partition: Partition, http: HttpClient, upstream: UpstreamReader
     ) -> Iterator[dict[str, Any]]:
         """Yield the raw results of every item that has them."""
-        for item in upstream.records(ITEMS, partition.key):
-            if item.get(HAS_RESULT) is not True:
-                continue
-            ref = parse_control_number(item.get(PROCUREMENT_KEY))
-            number = item.get(ITEM_NUMBER)
-            if not is_item_number(number):
-                msg = f"item without {ITEM_NUMBER} in {ref.control_number}"
-                raise UnexpectedPayloadError(msg)
-            seen: set[object] = set()
-            for result in read_array_if_present(
-                http, f"{ref.path}/itens/{number}/resultados"
-            ):
-                key = result.get(RESULT_NUMBER)
-                if key in seen:
+        skipped: Counter[int] = Counter()
+        try:
+            for item in upstream.records(ITEMS, partition.key):
+                if item.get(HAS_RESULT) is not True:
                     continue
-                seen.add(key)
-                masked = mask_natural_person(
-                    result, "tipoPessoa", "niFornecedor", "nomeRazaoSocialFornecedor"
+                ref = parse_control_number(item.get(PROCUREMENT_KEY))
+                number = item.get(ITEM_NUMBER)
+                if not is_item_number(number):
+                    msg = f"item without {ITEM_NUMBER} in {ref.control_number}"
+                    raise UnexpectedPayloadError(msg)
+                try:
+                    results = read_array(http, f"{ref.path}/itens/{number}/resultados")
+                except HttpStatusError as error:
+                    if error.status not in SKIPPED_STATUSES:
+                        raise
+                    skipped[error.status] += 1
+                    continue
+                seen: set[object] = set()
+                for result in results:
+                    key = result.get(RESULT_NUMBER)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    masked = mask_natural_person(
+                        result,
+                        "tipoPessoa",
+                        "niFornecedor",
+                        "nomeRazaoSocialFornecedor",
+                    )
+                    yield {
+                        **masked,
+                        PROCUREMENT_KEY: agreed(
+                            masked, PROCUREMENT_KEY, ref.control_number
+                        ),
+                        ITEM_NUMBER: agreed(masked, ITEM_NUMBER, number),
+                    }
+        finally:
+            if skipped:
+                logger.warning(
+                    "awards %s skipped %d items without results by HTTP status: %s",
+                    partition.key,
+                    skipped.total(),
+                    dict(sorted(skipped.items())),
                 )
-                yield {
-                    **masked,
-                    PROCUREMENT_KEY: agreed(
-                        masked, PROCUREMENT_KEY, ref.control_number
-                    ),
-                    ITEM_NUMBER: agreed(masked, ITEM_NUMBER, number),
-                }
 
     def download(self, partition: Partition, http: HttpClient) -> Iterator[bytes]:
         """Not used: this dataset is NDJSON."""

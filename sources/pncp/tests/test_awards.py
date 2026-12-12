@@ -1,5 +1,6 @@
 """PNCP awards against the recorded cassette of 2026-12-06."""
 
+import logging
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from datetime import date
@@ -8,7 +9,7 @@ from typing import Any
 import pytest
 import respx
 from lume_common.types import Partition
-from lume_http import HttpClient, HttpStatusError
+from lume_http import HttpClient, HttpError
 from lume_source_pncp.api import BASE_URL, UnexpectedPayloadError
 from lume_source_pncp.awards import Awards
 from lume_source_pncp.procurement_items import PROCUREMENT_KEY, ProcurementItems
@@ -151,19 +152,52 @@ def test_malformed_awarded_item_is_an_error(
         fetch(http, bad)
 
 
-@pytest.mark.parametrize("status", [404, 410])
-def test_gone_results_are_no_records(
+@pytest.mark.parametrize("status", [403, 404, 410])
+def test_skipped_statuses_are_no_records(
+    status: int, respx_mock: respx.MockRouter, http: HttpClient
+) -> None:
+    route = respx_mock.get(RESULTS).respond(status)
+    assert fetch(http, item()) == []
+    assert route.call_count == 1
+
+
+def test_one_forbidden_item_does_not_fail_the_day(
+    respx_mock: respx.MockRouter,
+    http: HttpClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    forbidden = respx_mock.get(RESULTS).respond(403)
+    other = RESULTS.replace("/itens/3/", "/itens/4/")
+    gone = RESULTS.replace("/itens/3/", "/itens/5/")
+    respx_mock.get(other).respond(200, json=[{"sequencialResultado": 1}])
+    respx_mock.get(gone).respond(404)
+    with caplog.at_level(logging.WARNING):
+        awards = fetch(http, item(3), item(4), item(5))
+    assert awards == [
+        {"sequencialResultado": 1, PROCUREMENT_KEY: CONTROL, "numeroItem": 4}
+    ]
+    assert forbidden.call_count == 1
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("skipped 2 items" in m and "{403: 1, 404: 1}" in m for m in messages)
+
+
+def test_no_warning_when_nothing_is_skipped(
+    respx_mock: respx.MockRouter,
+    http: HttpClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    respx_mock.get(RESULTS).respond(200, json=[{"sequencialResultado": 1}])
+    with caplog.at_level(logging.WARNING):
+        fetch(http, item())
+    assert not [r for r in caplog.records if "skipped" in r.getMessage()]
+
+
+@pytest.mark.parametrize("status", [429, 500])
+def test_other_errors_still_fail(
     status: int, respx_mock: respx.MockRouter, http: HttpClient
 ) -> None:
     respx_mock.get(RESULTS).respond(status)
-    assert fetch(http, item()) == []
-
-
-def test_other_errors_still_fail(
-    respx_mock: respx.MockRouter, http: HttpClient
-) -> None:
-    respx_mock.get(RESULTS).respond(403)
-    with pytest.raises(HttpStatusError):
+    with pytest.raises(HttpError):
         fetch(http, item())
 
 
