@@ -48,38 +48,60 @@ def at(hour: int) -> float:
 
 
 class FakeLume:
-    def __init__(
-        self,
-        start: float,
-        failing: frozenset[str] = frozenset(),
-        queue_status: str = "complete",
-    ) -> None:
+    def __init__(self, start: float, failing: frozenset[str] = frozenset()) -> None:
         self.now = start
         self.calls: list[str] = []
         self.failing = failing
-        self.queue_status = queue_status
 
     def clock(self) -> float:
         return self.now
 
-    def run(self, args: Sequence[str], capture: bool) -> tuple[int, str]:
+    def run(self, args: Sequence[str]) -> int:
         call = " ".join(args[1:])
         self.calls.append(call)
-        if args[1] == "ingest" and capture:
+        if args[1] == "ingest" and "--until" not in args:
             self.now += DAY_SECONDS
-        failed = any(call.startswith(prefix) for prefix in self.failing)
-        status = "failed" if failed else self.queue_status
-        output = f'{{"partition": "{args[-1]}", "status": "{status}"}}\n'
-        return (1 if failed else 0), (output if capture else "")
+        return 1 if any(call.startswith(prefix) for prefix in self.failing) else 0
+
+
+class FakeMarkers:
+    def __init__(self, marked: dict[str, set[str]] | None = None) -> None:
+        self.marked = marked or {}
+        self.reads = 0
+
+    def loaded(self, item: Any) -> set[str]:
+        self.reads += 1
+        return set(self.marked.get(item.dataset, set()))
+
+    def mark(self, item: Any, day: str) -> None:
+        self.marked.setdefault(item.dataset, set()).add(day)
+
+
+class FakeLake:
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {"raw/acme/items/x": b""}
+
+    def list(self, prefix: str) -> list[str]:
+        return sorted(key for key in self.objects if key.startswith(prefix))
+
+    def put_bytes(self, key: str, data: bytes) -> None:
+        self.objects[key] = data
 
 
 def make(
     fake: FakeLume,
     datasets: Sequence[str] = (),
     environment: dict[str, str] | None = None,
+    markers: FakeMarkers | None = None,
 ) -> Any:
     config = job.Config.from_environment({**ENVIRONMENT, **(environment or {})})
-    return job.Pipeline(config, fake.run, fake.clock, lambda: list(datasets))
+    return job.Pipeline(
+        config,
+        fake.run,
+        fake.clock,
+        lambda: list(datasets),
+        markers if markers is not None else FakeMarkers(),
+    )
 
 
 def run(pipeline: Any) -> int:
@@ -95,9 +117,7 @@ def test_other_hours_skip_the_daily_part() -> None:
     assert fake.calls[0] == "ingest acme items --since 2026-12-08"
 
 
-def test_daily_hour_runs_the_daily_part_then_the_queue(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
+def test_daily_hour_runs_the_daily_part_then_the_queue() -> None:
     fake = FakeLume(at(DAILY_HOUR))
     assert run(make(fake, datasets=["readings"])) == 0
     window = "--since 2026-12-04 --until 2026-12-10"
@@ -120,7 +140,6 @@ def test_daily_hour_runs_the_daily_part_then_the_queue(
         "ingest acme results --since 2026-12-08",
         "load acme results --since 2026-12-08",
     ]
-    assert '"partition": "2026-12-08"' in capsys.readouterr().out
 
 
 def test_failed_daily_step_still_transforms_and_exits_1() -> None:
@@ -159,14 +178,72 @@ def test_failed_day_stops_the_queue_and_exits_1() -> None:
     assert run(make(fake, environment={"LUME_JOBS_TIME_BUDGET_SECONDS": "1e9"})) == 1
     assert fake.calls[-1] == "ingest acme results --since 2026-12-08"
     assert "load acme results --since 2026-12-08" not in fake.calls
+    assert "ingest acme items --since 2026-12-09" not in fake.calls
 
 
-def test_skipped_day_is_not_loaded_again() -> None:
-    fake = FakeLume(at(DAILY_HOUR + 1), queue_status="skipped")
-    environment = {"LUME_JOBS_TIME_BUDGET_SECONDS": "1e9"}
-    assert run(make(fake, environment=environment)) == 0
-    assert not [call for call in fake.calls if call.startswith("load")]
-    assert fake.calls[-1] == "ingest acme results --since 2026-12-10"
+UNLIMITED = {"LUME_JOBS_TIME_BUDGET_SECONDS": "1e9"}
+
+
+def test_loaded_day_is_marked_and_not_run_again() -> None:
+    markers = FakeMarkers()
+    assert (
+        run(make(FakeLume(at(DAILY_HOUR + 1)), environment=UNLIMITED, markers=markers))
+        == 0
+    )
+    days = {"2026-12-08", "2026-12-09", "2026-12-10"}
+    assert markers.marked == {"items": days, "results": days}
+    again = FakeLume(at(DAILY_HOUR + 2))
+    assert run(make(again, environment=UNLIMITED, markers=markers)) == 0
+    assert again.calls == []
+
+
+def test_queue_resumes_at_the_first_unmarked_item() -> None:
+    markers = FakeMarkers(
+        {"items": {"2026-12-08", "2026-12-09"}, "results": {"2026-12-08"}}
+    )
+    fake = FakeLume(at(DAILY_HOUR + 1))
+    assert run(make(fake, environment=UNLIMITED, markers=markers)) == 0
+    assert fake.calls[:2] == [
+        "ingest acme results --since 2026-12-09",
+        "load acme results --since 2026-12-09",
+    ]
+    assert markers.reads == len(markers.marked)
+
+
+def test_failed_load_leaves_no_marker_and_stops_the_queue() -> None:
+    markers = FakeMarkers()
+    fake = FakeLume(
+        at(DAILY_HOUR + 1), failing=frozenset({"load acme items --since 2026-12-08"})
+    )
+    assert run(make(fake, environment=UNLIMITED, markers=markers)) == 1
+    assert fake.calls[-1] == "load acme items --since 2026-12-08"
+    assert markers.marked == {}
+
+
+def test_lake_markers_list_and_write_under_their_prefix() -> None:
+    lake = FakeLake()
+    markers = job.LakeMarkers(lambda: lake)
+    item = job.Item("acme", "items")
+    assert markers.loaded(item) == set()
+    markers.mark(item, "2026-12-08")
+    assert lake.objects["state/pipeline/queue/acme/items/2026-12-08"] == b"loaded"
+    assert markers.loaded(item) == {"2026-12-08"}
+    assert markers.loaded(job.Item("acme", "results")) == set()
+
+
+@pytest.mark.parametrize(
+    ("variable", "value", "message"),
+    [
+        ("LUME_JOBS_DAILY_HOUR", "24", "between 0 and 23"),
+        ("LUME_JOBS_DAILY_HOUR", "-1", "between 0 and 23"),
+        ("LUME_JOBS_LOOKBACK_DAYS", "0", "at least 1"),
+    ],
+)
+def test_out_of_range_settings_are_refused(
+    variable: str, value: str, message: str
+) -> None:
+    with pytest.raises(ValueError, match=f"{variable} must be {message}"):
+        job.Config.from_environment({**ENVIRONMENT, variable: value})
 
 
 def test_queue_without_a_start_day_fails() -> None:
@@ -194,7 +271,7 @@ def test_real_registry_has_no_redistributable_dataset_yet() -> None:
 def test_main_runs_lume_from_path(tmp_path: Path) -> None:
     fake = tmp_path / "lume"
     fake.write_text(
-        '#!/bin/sh\necho "lume $*" >> "$FAKE_LOG"\necho \'{"status": "complete"}\'\n',
+        '#!/bin/sh\necho "lume $*" >> "$FAKE_LOG"\n',
         encoding="utf-8",
     )
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
@@ -209,7 +286,7 @@ def test_main_runs_lume_from_path(tmp_path: Path) -> None:
             "LUME_JOBS_QUEUE": "acme:items",
             "LUME_JOBS_QUEUE_SINCE": "2026-01-01",
             "LUME_JOBS_TIME_BUDGET_SECONDS": "0",
-            "LUME_JOBS_DAILY_HOUR": "99",
+            "LUME_JOBS_DAILY_HOUR": str((datetime.now(UTC).hour + 12) % 24),
         },
         capture_output=True,
         text=True,

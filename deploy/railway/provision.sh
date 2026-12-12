@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Provision one Lumescope environment on Railway from deploy/railway/environment.toml.
-# Usage: deploy/railway/provision.sh [--dry-run] <environment>
+# Usage: deploy/railway/provision.sh [--dry-run] [--secrets-stdin] <environment>
 #
 # Idempotent: creates the environment, the databases, the bucket and the app
 # services that are missing, renames services listed under
@@ -8,8 +8,9 @@
 # their latest deployment and cron schedule, keeps the service), and sets every
 # variable whose raw value differs. It never deletes a service, volume or bucket.
 # Secrets are set only when missing in Railway; their values come from an
-# environment variable of the same name or from KEY=VALUE lines on stdin, and
-# are never printed. With --dry-run it prints what it would
+# environment variable of the same name or, with --secrets-stdin, from
+# KEY=VALUE lines on stdin, and are never printed. Stdin is read only with that
+# flag. With --dry-run it prints what it would
 # change and changes nothing. Exits 3 when a secret has no value to set.
 set -euo pipefail
 
@@ -17,17 +18,20 @@ here="$(cd "$(dirname "$0")" && pwd)"
 manifest="${LUME_RAILWAY_MANIFEST:-$here/environment.toml}"
 
 dry_run=0
+secrets_stdin=0
 environment=""
+usage="usage: $0 [--dry-run] [--secrets-stdin] <environment>"
 for argument in "$@"; do
   case "$argument" in
     --dry-run) dry_run=1 ;;
+    --secrets-stdin) secrets_stdin=1 ;;
     -*)
-      echo "usage: $0 [--dry-run] <environment>" >&2
+      echo "$usage" >&2
       exit 2
       ;;
     *)
       if [[ -n "$environment" ]]; then
-        echo "usage: $0 [--dry-run] <environment>" >&2
+        echo "$usage" >&2
         exit 2
       fi
       environment="$argument"
@@ -35,7 +39,7 @@ for argument in "$@"; do
   esac
 done
 if [[ ! "$environment" =~ ^[a-z][a-z0-9-]*$ ]]; then
-  echo "usage: $0 [--dry-run] <environment>" >&2
+  echo "$usage" >&2
   exit 2
 fi
 
@@ -76,7 +80,7 @@ PY
 )"
 
 stdin_lines=""
-if [[ ! -t 0 ]]; then
+if [[ "$secrets_stdin" -eq 1 ]]; then
   stdin_lines="$(cat)"
 fi
 
@@ -253,7 +257,7 @@ while IFS=$'\t' read -r kind service key value; do
     secret="$(stdin_secret "$key")"
   fi
   if [[ -z "$secret" ]]; then
-    echo "missing secret $service $key: pass it as an environment variable or KEY=VALUE on stdin" >&2
+    echo "missing secret $service $key: pass it as an environment variable or as KEY=VALUE on stdin with --secrets-stdin" >&2
     missing=1
     continue
   fi

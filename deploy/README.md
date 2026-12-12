@@ -54,11 +54,16 @@ default). It runs these steps in order:
 **Queue:** in every run. It is for datasets that cannot keep up with one day per
 day.
 
-- It goes day by day from `LUME_JOBS_QUEUE_SINCE` to yesterday and runs
-  `lume ingest` for each `source:dataset` in `LUME_JOBS_QUEUE`.
-- It loads a day only when that ingest completed it. A load replaces the
-  partition's rows, so reloading earlier days would keep growing and would
-  churn rows for sync clients.
+- It goes day by day from `LUME_JOBS_QUEUE_SINCE` to yesterday. For each
+  `source:dataset` in `LUME_JOBS_QUEUE` without a marker for that day, it runs
+  `lume ingest` and then `lume load`. The load runs whether the ingest fetched
+  the day or skipped it as already complete, so a day whose load failed, or
+  whose run was killed between the two steps, is loaded on the next run.
+- A successful load writes the marker
+  `state/pipeline/queue/<source>/<dataset>/<day>` to the lake. Days and items
+  with a marker are never ingested or loaded again by the queue, so each run
+  resumes where the last one stopped. A load replaces the partition's rows, so
+  reloading earlier days would churn rows for sync clients.
 - It stops at the first failed or blocked day. The next run retries that day.
 - It never starts a new day once `LUME_JOBS_TIME_BUDGET_SECONDS` (3000 by
   default) have passed since the run began. A day already started is finished.
@@ -78,9 +83,8 @@ It is one service for two reasons:
 - **Plan limits:** `api`, `pipeline`, Postgres and Redis fit the trial's five
   services, with one to spare. The bucket is not a service.
 
-**Recovery:** if a queue load fails on a day still in the lookback window, the
-next daily part loads it. For an older day, run
-`lume load <source> <dataset> --since <day>` by hand.
+**Recovery:** a queue day with a failed load has no marker, so the next run
+loads it again. Within the lookback window the daily part also reloads it.
 
 **One writer per partition:** `pncp:procurements` belongs to `LUME_JOBS_DAILY`
 only. If a procurements day fails and falls out of the lookback window, the
@@ -108,7 +112,7 @@ take tens of GB.
 - per-environment overrides. Prod adds Receita CNPJ to `LUME_JOBS_DAILY`; dev
   does not.
 
-`deploy/railway/provision.sh [--dry-run] <environment>` makes Railway match the
+`deploy/railway/provision.sh [--dry-run] [--secrets-stdin] <environment>` makes Railway match the
 manifest:
 
 - It creates what is missing, renames the services listed under `renames` and
@@ -118,8 +122,9 @@ manifest:
   retired service needs a human decision.
 - It never deletes anything.
 - It sets a secret only when Railway does not have it yet. The value comes from
-  an environment variable of the same name or from a `KEY=VALUE` line on stdin,
-  and is never printed.
+  an environment variable of the same name or, with `--secrets-stdin`, from a
+  `KEY=VALUE` line on stdin, and is never printed. Without the flag, stdin is
+  never read.
 
 Values live only in Railway, never in the repository. `.env.example` lists the
 names for local runs.

@@ -47,15 +47,15 @@ password need a human decision. This playbook never takes them.
    `acme_weather:daily_readings` from `LUME_JOBS_DAILY`.
    Confirm: `uv run pytest tests/test_provision.py` exits 0.
 3. **Dry run.** Nothing changes in this step.
-   Confirm: `deploy/railway/provision.sh --dry-run <environment> < /dev/null`
+   Confirm: `deploy/railway/provision.sh --dry-run <environment>`
    prints only `would ...` lines you expect, then `dry run: nothing changed`.
    Any `would rename` or `would add` must be intended. A `missing secret` line
    means the user has to provide that value.
 4. **Apply.** The user passes the secrets on stdin; never echo them:
    ```sh
-   deploy/railway/provision.sh <environment> < secrets.env   # KEY=VALUE lines, file outside the repo
+   deploy/railway/provision.sh <environment> --secrets-stdin < secrets.env   # KEY=VALUE lines, file outside the repo
    ```
-   Confirm: run `deploy/railway/provision.sh <environment> < /dev/null` again. It
+   Confirm: run `deploy/railway/provision.sh <environment>` again. It
    prints only `environment <environment> matches environment.toml` and exits 0.
 5. **Token (user step).** In Railway, create a project token scoped to
    `<environment>` (Project Settings → Tokens). In GitHub, store it as the
@@ -85,7 +85,9 @@ password need a human decision. This playbook never takes them.
    To check it outside that hour, set the variable to the current UTC hour for
    one run, then set it back.
    Confirm: `railway logs --service pipeline --environment <environment> --lines 200`
-   shows the queue's first day: a result line for each queue item. In the daily
+   shows the queue's first day: a result line for each queue item. The lake
+   bucket then holds a marker `state/pipeline/queue/<source>/<dataset>/<day>`
+   for each item loaded. In the daily
    run it shows one result line per daily item, then `lume transform`. The run
    exits 0, or exits 1 with the failing step named in the log.
 9. **Rollback drill.** Write down the last green commit of the environment. That
@@ -114,7 +116,7 @@ cost                          $<measured> over <hours> h, about R$ <monthly>/mon
 ## Done when
 
 - [ ] `scripts/check.sh` exits 0.
-- [ ] `deploy/railway/provision.sh <environment> < /dev/null` exits 0 with no change.
+- [ ] `deploy/railway/provision.sh <environment>` exits 0 with no change.
 - [ ] The deploy run for `<environment>` is green and the smoke checks pass.
 - [ ] The test key is revoked.
 - [ ] Only `deploy/railway/environment.toml` changed in the repository (step 2),

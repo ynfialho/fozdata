@@ -9,10 +9,13 @@ day), ``lume load`` for each
 for each redistributable dataset. A failed step is recorded and the run goes on.
 
 Every run then advances the queue: day by day from ``LUME_JOBS_QUEUE_SINCE`` to
-yesterday, ``lume ingest`` of each queue item, and ``lume load`` of that day
-only when the ingest completed it. The queue stops at the first failed or
-blocked day, and never starts a day once ``LUME_JOBS_TIME_BUDGET_SECONDS`` have
-passed since the run began.
+yesterday, ``lume ingest`` and then ``lume load`` of each queue item that has no
+marker for that day yet, whether the ingest fetched the day or skipped it as
+already complete. A load that succeeds writes the marker
+``state/pipeline/queue/<source>/<dataset>/<day>`` to the lake, so the next run
+resumes at the first day and item without one. The queue stops at the first
+failed or blocked day, and never starts a day once
+``LUME_JOBS_TIME_BUDGET_SECONDS`` have passed since the run began.
 
 The exit status is 1 if any step failed. Every command writes to the logs.
 """
@@ -24,19 +27,24 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from typing import Protocol
 from zoneinfo import ZoneInfo
 
+from lume_common.settings import Settings
 from lume_datasets.registry import load_registry
+from lume_lake.client import LakeClient
 
-COMPLETE = '"status": "complete"'
+MARKER_PREFIX = "state/pipeline/queue"
+MARKER_BODY = b"loaded"
 DEFAULT_LOOKBACK_DAYS = 7
 DEFAULT_DAILY_HOUR = 9
 DEFAULT_BUDGET_SECONDS = 3000
 DEFAULT_TIMEZONE = "America/Sao_Paulo"
 
-Run = Callable[[Sequence[str], bool], tuple[int, str]]
+Run = Callable[[Sequence[str]], int]
 Clock = Callable[[], float]
 Datasets = Callable[[], list[str]]
+HOURS_IN_DAY = 24
 
 
 @dataclass(frozen=True)
@@ -64,15 +72,21 @@ class Config:
     def from_environment(cls, environ: Mapping[str, str]) -> "Config":
         """Read the ``LUME_JOBS_*`` variables and ``LUME_TIMEZONE``."""
         since = environ.get("LUME_JOBS_QUEUE_SINCE", "").strip()
+        lookback = int(environ.get("LUME_JOBS_LOOKBACK_DAYS", DEFAULT_LOOKBACK_DAYS))
+        if lookback < 1:
+            msg = f"LUME_JOBS_LOOKBACK_DAYS must be at least 1, not {lookback}"
+            raise ValueError(msg)
+        hour = int(environ.get("LUME_JOBS_DAILY_HOUR", DEFAULT_DAILY_HOUR))
+        if not 0 <= hour < HOURS_IN_DAY:
+            msg = f"LUME_JOBS_DAILY_HOUR must be between 0 and 23, not {hour}"
+            raise ValueError(msg)
         return cls(
             daily=parse_items(environ.get("LUME_JOBS_DAILY", "")),
             today=parse_items(environ.get("LUME_JOBS_TODAY", "")),
             queue=parse_items(environ.get("LUME_JOBS_QUEUE", "")),
-            lookback_days=int(
-                environ.get("LUME_JOBS_LOOKBACK_DAYS", DEFAULT_LOOKBACK_DAYS)
-            ),
+            lookback_days=lookback,
             queue_since=date.fromisoformat(since) if since else None,
-            daily_hour=int(environ.get("LUME_JOBS_DAILY_HOUR", DEFAULT_DAILY_HOUR)),
+            daily_hour=hour,
             budget_seconds=float(
                 environ.get("LUME_JOBS_TIME_BUDGET_SECONDS", DEFAULT_BUDGET_SECONDS)
             ),
@@ -105,25 +119,70 @@ def days(first: date, last: date) -> Iterator[date]:
         day += timedelta(days=1)
 
 
+class Markers(Protocol):
+    """Which queue days are loaded, per item."""
+
+    def loaded(self, item: Item) -> set[str]:
+        """Return the days already loaded for item."""
+        ...
+
+    def mark(self, item: Item, day: str) -> None:
+        """Record that day is loaded for item."""
+        ...
+
+
+class LakeMarkers:
+    """Markers kept in the lake, one small object per item and day."""
+
+    def __init__(self, lake: Callable[[], LakeClient]) -> None:
+        """Build the lake client only when a marker is first needed."""
+        self._factory = lake
+        self._lake: LakeClient | None = None
+
+    def _client(self) -> LakeClient:
+        if self._lake is None:
+            self._lake = self._factory()
+        return self._lake
+
+    @staticmethod
+    def _prefix(item: Item) -> str:
+        return f"{MARKER_PREFIX}/{item.source}/{item.dataset}/"
+
+    def loaded(self, item: Item) -> set[str]:
+        """Return the days that have a marker under the item's prefix."""
+        prefix = self._prefix(item)
+        return {key.removeprefix(prefix) for key in self._client().list(prefix)}
+
+    def mark(self, item: Item, day: str) -> None:
+        """Write the marker; an identical marker already there counts as written."""
+        self._client().put_bytes(self._prefix(item) + day, MARKER_BODY)
+
+
 class Pipeline:
     """One run of the job, over injected commands, clock and dataset list."""
 
     def __init__(
-        self, config: Config, run: Run, clock: Clock, datasets: Datasets
+        self,
+        config: Config,
+        run: Run,
+        clock: Clock,
+        datasets: Datasets,
+        markers: Markers,
     ) -> None:
         """Remember what the run calls; the budget starts now."""
         self._config = config
         self._run = run
         self._clock = clock
         self._datasets = datasets
+        self._markers = markers
         self._started = clock()
         self.failed = False
 
-    def _lume(self, *args: str, capture: bool = False) -> tuple[int, str]:
-        code, output = self._run(["lume", *args], capture)
+    def _lume(self, *args: str) -> int:
+        code = self._run(["lume", *args])
         if code != 0:
             self.failed = True
-        return code, output
+        return code
 
     def _today(self) -> date:
         return datetime.fromtimestamp(self._clock(), self._config.timezone).date()
@@ -166,26 +225,28 @@ class Pipeline:
             _say("LUME_JOBS_QUEUE_SINCE is not set; queue skipped")
             self.failed = True
             return
+        loaded: dict[Item, set[str]] | None = None
         for day in days(since, self._yesterday()):
             if self._clock() - self._started >= self._config.budget_seconds:
                 _say(f"time budget spent; queue stops before {day}")
                 return
-            if not self._queue_day(day.isoformat()):
+            if loaded is None:
+                loaded = {
+                    item: self._markers.loaded(item) for item in self._config.queue
+                }
+            name = day.isoformat()
+            pending = [item for item in self._config.queue if name not in loaded[item]]
+            if pending and not self._queue_day(name, pending):
                 return
 
-    def _queue_day(self, day: str) -> bool:
-        for item in self._config.queue:
-            code, output = self._lume(
-                "ingest", item.source, item.dataset, "--since", day, capture=True
-            )
-            sys.stdout.write(output)
-            sys.stdout.flush()
-            if code != 0:
+    def _queue_day(self, day: str, items: Sequence[Item]) -> bool:
+        for item in items:
+            window = (item.source, item.dataset, "--since", day)
+            if self._lume("ingest", *window) != 0:
                 return False
-            if COMPLETE in output:
-                load, _ = self._lume("load", item.source, item.dataset, "--since", day)
-                if load != 0:
-                    return False
+            if self._lume("load", *window) != 0:
+                return False
+            self._markers.mark(item, day)
         return True
 
     def run(self) -> int:
@@ -196,16 +257,10 @@ class Pipeline:
         return 1 if self.failed else 0
 
 
-def run_command(args: Sequence[str], capture: bool) -> tuple[int, str]:
-    """Run a command; its stderr, and its stdout unless captured, go to the logs."""
+def run_command(args: Sequence[str]) -> int:
+    """Run a command with its output going to the logs; return its exit status."""
     sys.stdout.flush()
-    completed = subprocess.run(  # noqa: S603
-        list(args),
-        check=False,
-        stdout=subprocess.PIPE if capture else None,
-        text=True,
-    )
-    return completed.returncode, completed.stdout or ""
+    return subprocess.run(list(args), check=False).returncode  # noqa: S603
 
 
 def redistributable() -> list[str]:
@@ -216,7 +271,8 @@ def redistributable() -> list[str]:
 def main() -> int:
     """Run the job configured by the environment."""
     config = Config.from_environment(os.environ)
-    return Pipeline(config, run_command, time.time, redistributable).run()
+    markers = LakeMarkers(lambda: LakeClient.from_settings(Settings.load()))
+    return Pipeline(config, run_command, time.time, redistributable, markers).run()
 
 
 if __name__ == "__main__":

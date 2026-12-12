@@ -147,6 +147,20 @@ class Fake:
         self.log_path = tmp_path / "log"
         self.log_path.write_text("")
 
+    def environment(self, limit: int = 99) -> dict[str, str]:
+        environ = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("LUME_")
+        }
+        return {
+            **environ,
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "FAKE_STATE": str(self.state_path),
+            "FAKE_LOG": str(self.log_path),
+            "FAKE_LIMIT": str(limit),
+        }
+
     def run(
         self,
         *args: str,
@@ -154,22 +168,9 @@ class Fake:
         stdin: str = "",
         limit: int = 99,
     ) -> subprocess.CompletedProcess[str]:
-        environ = {
-            key: value
-            for key, value in os.environ.items()
-            if not key.startswith("LUME_")
-        }
-        env = {
-            **environ,
-            "PATH": f"{self.bin}:{os.environ['PATH']}",
-            "FAKE_STATE": str(self.state_path),
-            "FAKE_LOG": str(self.log_path),
-            "FAKE_LIMIT": str(limit),
-            **(secrets or {}),
-        }
         return subprocess.run(
             [shutil.which("bash") or "bash", str(SCRIPT), *args],
-            env=env,
+            env={**self.environment(limit), **(secrets or {})},
             input=stdin,
             capture_output=True,
             text=True,
@@ -290,10 +291,35 @@ def test_rename_keeps_the_service_and_its_variables(tmp_path: Path) -> None:
 
 
 def test_secret_from_stdin(empty: Fake) -> None:
-    result = empty.run("dev", stdin=f"OTHER=x\nLUME_CGU_API_KEY={SAMPLE_VALUE}\n")
+    result = empty.run(
+        "dev",
+        "--secrets-stdin",
+        stdin=f"OTHER=x\nLUME_CGU_API_KEY={SAMPLE_VALUE}\n",
+    )
     assert result.returncode == 0, result.stderr
     assert empty.services("dev")["pipeline"]["LUME_CGU_API_KEY"] == SAMPLE_VALUE
     assert SAMPLE_VALUE not in result.stdout + result.stderr
+
+
+def test_stdin_is_ignored_without_the_flag(empty: Fake) -> None:
+    result = empty.run("dev", stdin=f"LUME_CGU_API_KEY={SAMPLE_VALUE}\n")
+    assert result.returncode == MISSING_SECRET
+    assert "LUME_CGU_API_KEY" not in empty.services("dev")["pipeline"]
+
+
+def test_open_stdin_without_the_flag_does_not_hang(empty: Fake) -> None:
+    with subprocess.Popen(
+        [shutil.which("bash") or "bash", str(SCRIPT), "dev"],
+        env=empty.environment(),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ) as process:
+        try:
+            code = process.wait(timeout=60)
+        finally:
+            process.kill()
+    assert code == MISSING_SECRET
 
 
 def test_missing_secret_applies_the_rest_and_exits_3(empty: Fake) -> None:
