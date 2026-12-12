@@ -2,20 +2,27 @@
 
 It starts the API with uvicorn and the built portal (``web/``) with
 ``next start``, each on a free local port, and gives the portal a key of the
-pro plan, the one the real portal holds, plus the sanctions flag on. On exit
+pro plan, the one the real portal holds, plus the sanctions flag on. The
+portal's single user is ``LUME_VERIFY_PORTAL_USER`` with the password
+``LUME_VERIFY_PORTAL_PASSWORD``; either one missing gets a value made for the
+run, and the portal receives only the password's hash and a fresh session
+secret. On exit
 both processes are stopped, the key is revoked and the run's Redis keys are
 deleted. ``web/`` must be built first: ``pnpm --dir web build``.
 """
 
 import asyncio
+import base64
+import hashlib
 import os
+import secrets
 import shutil
 import socket
 import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +44,13 @@ CONNECT_TIMEOUT_SECONDS = 2.0
 START_TIMEOUT_SECONDS = 60.0
 POLL_SECONDS = 0.25
 STOP_TIMEOUT_SECONDS = 10.0
+CREDENTIAL_ENVS = ("LUME_VERIFY_PORTAL_USER", "LUME_VERIFY_PORTAL_PASSWORD")
+MADE_UP_BYTES = 24
+DEFAULT_USER = "lume-verify"
+HASH_SCHEME = "pbkdf2_sha256"
+HASH_ITERATIONS = 210_000
+SALT_BYTES = 16
+SECRET_BYTES = 48
 DELETE_PREFIX = """
 local keys = redis.call('KEYS', ARGV[1])
 for _, key in ipairs(keys) do redis.call('DEL', key) end
@@ -50,9 +64,39 @@ class SiteError(RuntimeError):
 
 @dataclass(frozen=True)
 class Site:
-    """A running portal."""
+    """A running portal and the user that signs in to it."""
 
     base_url: str
+    credentials: tuple[str, str] | None = None
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+
+def password_hash(password: str, salt: bytes | None = None) -> str:
+    """Return the portal's self-describing PBKDF2-SHA256 hash of a password."""
+    salt = secrets.token_bytes(SALT_BYTES) if salt is None else salt
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, HASH_ITERATIONS)
+    return f"{HASH_SCHEME}${HASH_ITERATIONS}${_b64(salt)}${_b64(digest)}"
+
+
+def verify_credentials(environ: Mapping[str, str]) -> tuple[str, str]:
+    """Return the verify user and password, making up what the environment lacks."""
+    user_env, password_env = CREDENTIAL_ENVS
+    user = environ.get(user_env) or DEFAULT_USER
+    password = environ.get(password_env) or secrets.token_urlsafe(MADE_UP_BYTES)
+    return user, password
+
+
+def auth_env(credentials: tuple[str, str]) -> dict[str, str]:
+    """Return the portal variables that admit exactly these credentials."""
+    user, password = credentials
+    return {
+        "LUME_PORTAL_AUTH_USER": user,
+        "LUME_PORTAL_AUTH_PASSWORD_HASH": password_hash(password),
+        "LUME_PORTAL_SESSION_SECRET": secrets.token_urlsafe(SECRET_BYTES),
+    }
 
 
 def find_web_dir(start: Path) -> Path:
@@ -193,8 +237,10 @@ def portal() -> Generator[Site]:
         wait_until_up(api_port, api)
         clear_isr_cache(web)
         site_url = f"http://{HOST}:{web_port}"
+        credentials = verify_credentials(os.environ)
         web_env = {
             **os.environ,
+            **auth_env(credentials),
             "LUME_PORTAL_API_URL": api_url,
             "LUME_PORTAL_API_KEY": key,
             "LUME_PORTAL_SHOW_SANCTIONS": "1",
@@ -217,7 +263,7 @@ def portal() -> Generator[Site]:
         )
         processes.append(site)
         wait_until_up(web_port, site)
-        yield Site(site_url)
+        yield Site(site_url, credentials)
     finally:
         for process in reversed(processes):
             stop(process)

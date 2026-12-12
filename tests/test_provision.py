@@ -16,7 +16,13 @@ REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "deploy" / "railway" / "provision.sh"
 MANIFEST = REPO / "deploy" / "railway" / "environment.toml"
 SAMPLE_VALUE = "s3cr3t-value-never-printed"
-SECRETS = {"LUME_CGU_API_KEY": SAMPLE_VALUE, "LUME_PORTAL_API_KEY": SAMPLE_VALUE}
+WEB_SECRETS = {
+    "LUME_PORTAL_API_KEY": SAMPLE_VALUE,
+    "LUME_PORTAL_AUTH_USER": SAMPLE_VALUE,
+    "LUME_PORTAL_AUTH_PASSWORD_HASH": SAMPLE_VALUE,
+    "LUME_PORTAL_SESSION_SECRET": SAMPLE_VALUE,
+}
+SECRETS = {"LUME_CGU_API_KEY": SAMPLE_VALUE, **WEB_SECRETS}
 PROJECT = "lumescope"
 MISSING_SECRET = 3
 USAGE = 2
@@ -269,9 +275,9 @@ def test_web_holds_only_its_own_variables_and_a_public_domain(empty: Fake) -> No
     assert result.returncode == 0, result.stderr
     web = empty.services("dev")["web"]
     assert sorted(web) == sorted(
-        [*manifest()["services"]["web"]["variables"], "LUME_PORTAL_API_KEY"]
+        [*manifest()["services"]["web"]["variables"], *WEB_SECRETS]
     )
-    assert web["LUME_PORTAL_API_KEY"] == SAMPLE_VALUE
+    assert all(web[name] == SAMPLE_VALUE for name in WEB_SECRETS)
     assert web["LUME_PORTAL_SHOW_SANCTIONS"] == "false"
     assert web["LUME_PORTAL_INDEXING"] == "false"
     assert web["LUME_PORTAL_API_URL"].startswith(
@@ -279,8 +285,8 @@ def test_web_holds_only_its_own_variables_and_a_public_domain(empty: Fake) -> No
     )
     assert web["LUME_PORTAL_SITE_URL"] == "https://${{RAILWAY_PUBLIC_DOMAIN}}"
     assert empty.state["domains"] == {"dev/web": ["dev-web.up.railway.app"]}
-    assert "LUME_PORTAL_API_KEY" not in empty.services("dev")["api"]
-    assert "LUME_PORTAL_API_KEY" not in empty.services("dev")["pipeline"]
+    for service in ("api", "pipeline"):
+        assert not set(WEB_SECRETS) & set(empty.services("dev")[service])
 
 
 def test_prod_lets_search_engines_in_and_keeps_sanctions_off(empty: Fake) -> None:
@@ -346,7 +352,7 @@ def test_rename_keeps_the_service_and_its_variables(tmp_path: Path) -> None:
     assert "would rename service ingest to pipeline" in dry.stdout
     assert "would add service pipeline" not in dry.stdout
     assert "LUME_CGU_API_KEY" not in dry.stdout + dry.stderr
-    result = fake.run("dev", secrets={"LUME_PORTAL_API_KEY": SAMPLE_VALUE})
+    result = fake.run("dev", secrets=WEB_SECRETS)
     assert result.returncode == 0, result.stderr
     services = fake.services("dev")
     assert "ingest" not in services
@@ -362,14 +368,14 @@ def test_secret_from_stdin(empty: Fake) -> None:
     result = empty.run(
         "dev",
         "--secrets-stdin",
-        stdin=(
-            f"OTHER=x\nLUME_CGU_API_KEY={SAMPLE_VALUE}\n"
-            f"LUME_PORTAL_API_KEY={SAMPLE_VALUE}\n"
+        stdin="".join(
+            f"{name}={value}\n" for name, value in {"OTHER": "x", **SECRETS}.items()
         ),
     )
     assert result.returncode == 0, result.stderr
     assert empty.services("dev")["pipeline"]["LUME_CGU_API_KEY"] == SAMPLE_VALUE
-    assert empty.services("dev")["web"]["LUME_PORTAL_API_KEY"] == SAMPLE_VALUE
+    web = empty.services("dev")["web"]
+    assert all(web[name] == SAMPLE_VALUE for name in WEB_SECRETS)
     assert SAMPLE_VALUE not in result.stdout + result.stderr
 
 
@@ -398,6 +404,7 @@ def test_missing_secret_applies_the_rest_and_exits_3(empty: Fake) -> None:
     result = empty.run("dev")
     assert result.returncode == MISSING_SECRET
     assert "missing secret pipeline LUME_CGU_API_KEY" in result.stderr
+    assert "missing secret web LUME_PORTAL_AUTH_PASSWORD_HASH" in result.stderr
     assert empty.services("dev")["api"]["LUME_API_WORKERS"] == "2"
 
 

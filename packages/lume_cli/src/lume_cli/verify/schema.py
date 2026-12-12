@@ -184,12 +184,15 @@ class PageExpect(_Strict):
     contains: tuple[Name, ...] = ()
     title_contains: tuple[Name, ...] = ()
     description_contains: tuple[Name, ...] = ()
+    redirect_to: Annotated[str, StringConstraints(pattern=r"^/")] | None = None
     screenshot: bool = False
 
 
 class PageItem(_Item):
-    """Open a public page of the portal in a browser and check what it shows.
+    """Open a page of the portal in a browser and check what it shows.
 
+    The browser signs in first unless ``login`` is false. ``redirect_to``
+    is where the URL must answer a 307 before the browser follows it,
     ``contains`` texts must be visible, ``title_contains`` and
     ``description_contains`` must be in the ``<title>`` and the meta
     description, and ``screenshot`` saves a full-page PNG.
@@ -197,6 +200,7 @@ class PageItem(_Item):
 
     kind: Literal["page"]
     url: Annotated[str, StringConstraints(pattern=r"^/")]
+    login: bool = True
     expect: PageExpect = PageExpect()
 
 

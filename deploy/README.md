@@ -176,6 +176,9 @@ reference resolves.
 | `LUME_PORTAL_SITE_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` | the service's own domain, which `provision.sh` creates (`public_domain = true`) |
 | `LUME_PORTAL_SHOW_SANCTIONS` | `false` in `dev` and `prod` | turning it on is a variable change, not a code change |
 | `LUME_PORTAL_INDEXING` | `false` in `dev`, `true` in `prod` | `/robots.txt` answers `Disallow: /` unless this is true |
+| `LUME_PORTAL_AUTH_USER` | secret, the one user name | see [Portal login](#portal-login) |
+| `LUME_PORTAL_AUTH_PASSWORD_HASH` | secret, the PBKDF2-SHA256 hash of the password | never the password itself |
+| `LUME_PORTAL_SESSION_SECRET` | secret, at least 32 random characters | signs the session cookie (HMAC-SHA256) |
 
 The key is issued inside the API container, like the key in the next section,
 with the account `lume-portal`, the plan `pro` and the environment `live`. Pass
@@ -189,6 +192,61 @@ To rotate it, revoke the old one (`UPDATE billing.api_keys SET revoked_at = now(
 WHERE id = <key_id>`), issue a new one, overwrite the variable with
 `railway variable set LUME_PORTAL_API_KEY --stdin --service web --environment dev`
 and redeploy `web`.
+
+### Portal login
+
+Every page of the portal needs a session. Without one, any route answers a 307
+to `<LUME_PORTAL_SITE_URL>/entrar?next=<route>` (built from the site URL, never
+from the host the container saw); only `/entrar`, `/sair`, `/robots.txt` (the
+health check) and Next's static assets are open. Protected responses and the
+redirect carry `Cache-Control: private, no-store`. There is one user, set by
+the three secrets above; the portal fails every protected request while any of
+them is missing. A successful login sets the `lume_session` cookie
+(`HttpOnly`, `Secure` unless the site URL is localhost, `SameSite=Lax`), valid
+for 12 hours. `GET /sair` shows a "Sair" button; its `POST` deletes the cookie.
+
+Login limits, all kept **in the memory of each process** (with N replicas they
+apply N times; dev runs one replica, and a restart resets them):
+
+- five failed logins per client address per minute, the address being the
+  `X-Real-IP` header that Railway's edge sets (the last `X-Forwarded-For` hop
+  when it is absent); a successful login clears that address's count;
+- twenty failed logins per minute across all addresses, since there is one user;
+- at most two password checks at a time; further attempts get the generic
+  error without hashing. Each attempt is counted before its password check, so
+  parallel guesses cannot pass the limits.
+
+The API keeps its own key and does not change.
+
+The password hash is self-describing:
+`pbkdf2_sha256$<iterations>$<salt>$<hash>`, base64url without padding, at
+least 210000 iterations (the generator uses 600000). Generate it from stdin,
+so the password stays out of shell history and process lists:
+
+```sh
+read -rs PASSWORD && printf '%s' "$PASSWORD" | pnpm -s -C web hash-password; unset PASSWORD
+```
+
+Set the three secrets once, on stdin, without printing them (`provision.sh`
+sets a secret only when Railway lacks it):
+
+```sh
+deploy/railway/provision.sh dev --secrets-stdin <<EOF
+LUME_PORTAL_AUTH_USER=<user>
+LUME_PORTAL_AUTH_PASSWORD_HASH=<hash>
+LUME_PORTAL_SESSION_SECRET=$(openssl rand -base64 48)
+EOF
+```
+
+To change the password, generate a new hash, overwrite it with
+`railway variable set LUME_PORTAL_AUTH_PASSWORD_HASH --stdin --service web
+--environment dev` and redeploy `web`. Open sessions stay valid until they
+expire; to end them at once, overwrite `LUME_PORTAL_SESSION_SECRET` the same
+way. Changing `LUME_PORTAL_AUTH_USER` also ends every session.
+
+`lume verify --kind page` signs in as `LUME_VERIFY_PORTAL_USER` with
+`LUME_VERIFY_PORTAL_PASSWORD`. When either is unset it makes one up for the
+run; the local portal receives only the hash and a fresh session secret.
 
 Pages are rendered on first request and cached for 24 hours. A page for a CNPJ
 the API does not know answers 404. In `dev` the portal shows only what the

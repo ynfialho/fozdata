@@ -44,7 +44,12 @@ LUME_JOBS_TIME_BUDGET_SECONDS = "3000"
 [services.web]
 public_domain = true
 shared_variables = false
-secrets = ["LUME_PORTAL_API_KEY"]
+secrets = [
+  "LUME_PORTAL_API_KEY",
+  "LUME_PORTAL_AUTH_USER",
+  "LUME_PORTAL_AUTH_PASSWORD_HASH",
+  "LUME_PORTAL_SESSION_SECRET",
+]
 
 [services.web.variables]
 LUME_PORTAL_API_URL = "http://${{api.RAILWAY_PRIVATE_DOMAIN}}:${{api.PORT}}"
