@@ -46,12 +46,14 @@ jobs:
 
           plan() {
             uv run python - <<'PY'
+          from lume_cli.verify.command import default_features
           from lume_cli.verify.loader import expand, load_maps
           from lume_ingest.registry import load_registry
           from pathlib import Path
 
           registry = load_registry()
-          items = [located.item for located in load_maps(expand([Path("features")]))]
+          maps = expand([default_features(Path.cwd())])
+          items = [located.item for located in load_maps(maps)]
           for name in sorted(registry.sources):
               prefix = f"source.{name}."
               ids = [
@@ -61,8 +63,24 @@ jobs:
               ]
               print(name, "ok", *ids, sep="\t")
           for name in sorted(registry.broken):
-              print(name, "broken", registry.broken[name].replace("\t", " "), sep="\t")
+              reason = " ".join(registry.broken[name].split())
+              print(name, "broken", reason, sep="\t")
           PY
+          }
+
+          find_issue() {
+            gh issue list --label "$label" --state open --limit 200 \
+              --json number,title \
+              --jq "[.[] | select(.title == \"$1\")][0].number // empty"
+          }
+
+          close_issue() {
+            local existing
+            existing=$(find_issue "Source broken: $1")
+            if [[ -n "$existing" ]]; then
+              gh issue close "$existing" \
+                --comment "The nightly live verification of \`$1\` passed again: ${run_url}"
+            fi
           }
 
           report_issue() {
@@ -80,9 +98,7 @@ jobs:
               gh label create "$label" --color B60205 \
                 --description "A real source changed format or went down"
             fi
-            existing=$(gh issue list --label "$label" --state open --limit 200 \
-              --json number,title \
-              --jq "[.[] | select(.title == \"${title}\")][0].number // empty")
+            existing=$(find_issue "$title")
             if [[ -n "$existing" ]]; then
               gh issue comment "$existing" --body-file "$body"
             else
@@ -95,12 +111,14 @@ jobs:
             exit 1
           fi
           failed=0
+          forced=0
           mkdir -p .verify
-          while IFS=$'\t' read -r name state rest; do
+          while IFS=$'\t' read -r -u 3 name state rest; do
             folder=".verify/${name}"
             mkdir -p "$folder"
             rc=0
             if [[ "$name" == "${FORCE_FAIL_SOURCE:-}" ]]; then
+              forced=1
               printf '# Forced failure\n\nforce_fail_source is set to `%s`.\n' "$name" > "$folder/report.md"
               rc=1
             elif [[ "$state" == broken ]]; then
@@ -123,8 +141,13 @@ jobs:
               report_issue "$name" "$folder" || echo "could not open the issue for ${name}"
             else
               echo "PASS ${name}"
+              close_issue "$name" || echo "could not close the issue for ${name}"
             fi
-          done <<< "$sources"
+          done 3<<< "$sources"
+          if [[ -n "${FORCE_FAIL_SOURCE:-}" && $forced -eq 0 ]]; then
+            echo "force_fail_source ${FORCE_FAIL_SOURCE} matches no registered source"
+            failed=1
+          fi
           exit "$failed"
       - name: Keep the verification reports
         if: always()

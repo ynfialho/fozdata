@@ -528,14 +528,14 @@ def live_verify(
     return result, out
 
 
-def test_live_ingests_yesterday_to_today_without_the_cassette(
+def test_live_ingests_the_last_week_without_the_cassette(
     lake: PrefixedLake, tmp_path: Path
 ) -> None:
     rows = RowsDataset("rows")
     result, out = live_verify(lake, tmp_path, rows)
     assert result.exit_code == 0, result.output
     assert statuses(out) == {"source.fake.rows": "pass"}
-    assert sorted(rows.fetched) == ["2026-12-09", "2026-12-10"]
+    assert sorted(rows.fetched) == [f"2026-12-{day:02d}" for day in range(3, 11)]
 
 
 def test_live_fails_a_source_that_breaks(lake: PrefixedLake, tmp_path: Path) -> None:
@@ -554,3 +554,60 @@ def test_live_rejects_another_kind(tmp_path: Path) -> None:
     result = verify(["--live", "--kind", "page"], tmp_path)
     assert result.exit_code == EXIT_INVALID
     assert "--live only checks source_dataset" in result.output
+
+
+def test_live_skips_an_item_that_opts_out(lake: PrefixedLake, tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        "map.yaml",
+        "- id: source.fake.rows\n"
+        "  kind: source_dataset\n"
+        "  run: lume ingest fake rows --since 2026-11-03\n"
+        "  live: false\n"
+        "  live_reason: too big\n",
+    )
+    rows = RowsDataset("rows")
+    result = verify(
+        ["--live", "--features", str(path)],
+        tmp_path / "out",
+        FakeSource("fake", (rows,)),
+        lake=lambda: lake,
+    )
+    assert result.exit_code == 0, result.output
+    assert statuses(tmp_path / "out") == {"source.fake.rows": "skip"}
+    assert rows.fetched == []
+
+
+def test_live_opt_out_needs_a_reason(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        "map.yaml",
+        "- id: source.fake.rows\n"
+        "  kind: source_dataset\n"
+        "  run: lume ingest fake rows --since 2026-11-03\n"
+        "  live: false\n",
+    )
+    result = verify(["--features", str(path)], tmp_path / "out")
+    assert result.exit_code == EXIT_INVALID
+    assert "live: false needs a live_reason" in result.output
+
+
+def test_live_fails_an_unregistered_source_naming_the_live_command(
+    lake: PrefixedLake, tmp_path: Path
+) -> None:
+    path = write(
+        tmp_path,
+        "map.yaml",
+        "- id: source.gone.rows\n"
+        "  kind: source_dataset\n"
+        "  run: lume ingest gone rows --since 2026-11-03 --cassette\n",
+    )
+    result = verify(
+        ["--live", "--features", str(path)], tmp_path / "out", lake=lambda: lake
+    )
+    assert result.exit_code == EXIT_FAILED
+    reasons = report_of(tmp_path / "out")["items"][0]["reasons"]
+    assert reasons == [
+        "`lume ingest gone rows --since 2026-11-03 --cassette`: "
+        "source 'gone' is not registered"
+    ]

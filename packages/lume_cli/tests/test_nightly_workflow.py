@@ -4,6 +4,8 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -28,6 +30,7 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 echo "uv verify$ids" >> "$FAKE_LOG"
+if [[ -n "$FAKE_DRAIN" ]]; then cat > /dev/null; fi
 for name in $FAKE_BROKEN; do
   if [[ "$ids" == *"source.$name."* ]]; then
     echo "# FAIL $name" > "$folder/report.md"
@@ -72,6 +75,7 @@ def run_workflow(
         "FAKE_BROKEN": "",
         "FAKE_EXISTING": "",
         "FAKE_LABELS": "source-broken",
+        "FAKE_DRAIN": "",
         "FAKE_LOG": str(log),
         "FORCE_FAIL_SOURCE": "",
         **(fake or {}),
@@ -101,10 +105,11 @@ def test_sources_come_from_the_registry_not_the_workflow() -> None:
 def test_healthy_sources_open_no_issue(tmp_path: Path) -> None:
     code, log = run_workflow(tmp_path, PLAN)
     assert code == 0
-    assert log == [
+    assert [line for line in log if line.startswith("uv")] == [
         "uv verify source.alpha.rows",
         "uv verify source.beta.a source.beta.b",
     ]
+    assert not any(line.startswith("gh issue c") for line in log)
 
 
 def test_a_broken_source_opens_one_labelled_issue(tmp_path: Path) -> None:
@@ -114,7 +119,7 @@ def test_a_broken_source_opens_one_labelled_issue(tmp_path: Path) -> None:
     assert len(creates) == 1
     assert "--title Source broken: beta" in creates[0]
     assert "--label source-broken" in creates[0]
-    assert not any("alpha" in line for line in log if line.startswith("gh"))
+    assert not any("alpha" in line for line in log if line.startswith("gh issue c"))
     body = (tmp_path / "work" / ".verify" / "beta" / "issue.md").read_text()
     assert "# FAIL beta" in body
 
@@ -161,6 +166,54 @@ def test_an_empty_plan_fails_instead_of_passing(tmp_path: Path) -> None:
     code, log = run_workflow(tmp_path, "")
     assert code == 1
     assert log == []
+
+
+def test_a_command_draining_stdin_does_not_hide_later_sources(tmp_path: Path) -> None:
+    code, log = run_workflow(tmp_path, PLAN, {"FAKE_DRAIN": "1"})
+    assert code == 0
+    assert "uv verify source.beta.a source.beta.b" in log
+
+
+def test_force_fail_source_matching_nothing_fails_the_job(tmp_path: Path) -> None:
+    code, log = run_workflow(tmp_path, PLAN, {"FORCE_FAIL_SOURCE": "nope"})
+    assert code == 1
+    assert not any(line.startswith("gh issue create") for line in log)
+
+
+def test_a_passing_source_closes_its_open_issue(tmp_path: Path) -> None:
+    code, log = run_workflow(tmp_path, PLAN, {"FAKE_EXISTING": "7"})
+    assert code == 0
+    closes = [line for line in log if line.startswith("gh issue close 7")]
+    assert len(closes) == len(PLAN.splitlines())
+    assert "--comment" in closes[0]
+
+
+def test_the_plan_keeps_a_multi_line_load_error_on_one_row() -> None:
+    document = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    script = next(
+        step["run"]
+        for step in document["jobs"]["sources"]["steps"]
+        if step.get("name") == STEP
+    )
+    snippet = script.split("<<'PY'\n", 1)[1].split("\nPY\n", 1)[0]
+    patch = (
+        "import lume_ingest.registry as r\n"
+        "r.load_registry = lambda: r.Registry(\n"
+        "    sources={}, broken={'bad': '2 validation errors\\n  a\\tb\\n  c'}\n"
+        ")\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", patch + textwrap.dedent(snippet)],
+        cwd=REPO,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert result.stdout.splitlines() == ["bad\tbroken\t2 validation errors a b c"]
+
+
+def test_the_plan_reads_the_same_maps_as_verify() -> None:
+    assert "default_features" in WORKFLOW.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("key", ["schedule", "workflow_dispatch"])
