@@ -5,4 +5,4 @@ dockerfilePath = "Dockerfile.jobs"
 [deploy]
 cronSchedule = "0 13 * * *"
 restartPolicyType = "NEVER"
-startCommand = "sh -c 'set -eu; datasets=$(python -c \"from lume_datasets.registry import load_registry; print(*(d.name for d in load_registry() if d.redistributable))\"); if [ -z \"$datasets\" ]; then echo \"no redistributable dataset; no snapshot written\"; fi; for d in $datasets; do lume snapshot \"$d\" --delta; done'"
+startCommand = "sh -c 'set -eu; datasets=$(python -c \"from lume_datasets.registry import load_registry; print(*(d.name for d in load_registry() if d.redistributable))\"); if [ -z \"$datasets\" ]; then echo \"no redistributable dataset; no snapshot written\"; fi; status=0; for d in $datasets; do lume snapshot \"$d\" --delta || status=1; done; exit $status'"

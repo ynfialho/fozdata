@@ -101,8 +101,33 @@ jobs:
               --message "${commit} ${service}"
             echo "::endgroup::"
           done
-      - name: Check the API health
+      - name: Wait for the new API deployment, then check its health over HTTPS
         run: |
           set -euo pipefail
-          domain="$(railway domain --service api --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.domain // .domains[0]')"
-          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "${domain}/healthz"
+          for attempt in $(seq 1 60); do
+            status="$(railway deployment list --service api --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.[0].status // empty')"
+            case "$status" in
+              SUCCESS) break ;;
+              FAILED | CRASHED | REMOVED | SKIPPED)
+                echo "::error::the newest api deployment is ${status}"
+                exit 1
+                ;;
+            esac
+            if [[ "$attempt" -eq 60 ]]; then
+              echo "::error::the newest api deployment is still ${status:-unknown}"
+              exit 1
+            fi
+            sleep 10
+          done
+          domain="$(railway domain --service api --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.domain // .domains[0] // empty')"
+          host="${domain#https://}"
+          host="${host#http://}"
+          host="${host%%/*}"
+          if [[ ! "$host" =~ ^[A-Za-z0-9.-]+$ ]]; then
+            echo "::error::the api service has no usable domain: '${domain}'"
+            exit 1
+          fi
+          body="$(curl --fail --silent --show-error --proto '=https' --max-redirs 0 \
+            --retry 10 --retry-delay 6 --retry-all-errors "https://${host}/healthz")"
+          echo "$body"
+          jq -e '.status == "ok"' <<<"$body" >/dev/null
