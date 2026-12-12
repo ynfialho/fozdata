@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim-bookworm AS build
+COPY --from=ghcr.io/astral-sh/uv:0.9.8 /uv /bin/uv
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+COPY packages packages
+COPY sources sources
+RUN uv sync --locked --no-dev --no-editable
+
+FROM python:3.12-slim-bookworm
+RUN useradd --create-home --uid 10001 lume
+COPY --from=build /app/.venv /app/.venv
+COPY --chown=lume:lume transform /app/transform
+ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 TZ=America/Sao_Paulo
+WORKDIR /app
+USER lume
+CMD ["lume", "--help"]

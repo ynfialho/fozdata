@@ -1,0 +1,87 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Railway environment to publish to
+        type: choice
+        options: [prod, dev]
+        default: prod
+      ref:
+        description: Commit, tag or branch to publish (a previous SHA rolls back)
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.event_name == 'push' && 'dev' || inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'push' && 'dev' || inputs.environment }}
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_ENVIRONMENT: ${{ github.event_name == 'push' && 'dev' || inputs.environment }}
+      RAILWAY_CLI_VERSION: 5.80.3
+    steps:
+      - name: Require the environment's Railway project token
+        run: |
+          if [[ -z "${RAILWAY_TOKEN}" ]]; then
+            echo "::error::Set the RAILWAY_TOKEN secret on the ${RAILWAY_ENVIRONMENT} GitHub environment (see deploy/README.md)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || inputs.ref }}
+      - uses: astral-sh/setup-uv@v5
+      - name: Install the Railway CLI
+        run: npm install --global "@railway/cli@${RAILWAY_CLI_VERSION}"
+      - name: Apply deploy/railway/*/railway.toml to the service settings
+        run: |
+          uv run --no-project --python 3.12 python - <<'PY'
+          import os
+          import subprocess
+          import tomllib
+          from pathlib import Path
+
+          arguments = ["railway", "environment", "edit", "--json"]
+          arguments += ["--environment", os.environ["RAILWAY_ENVIRONMENT"]]
+          commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True)
+          arguments += ["--message", f"deploy {commit.strip()}"]
+          for path in sorted(Path("deploy/railway").glob("*/railway.toml")):
+              config = tomllib.loads(path.read_text("utf-8"))
+              for section in ("build", "deploy"):
+                  for key, value in config.get(section, {}).items():
+                      arguments += [
+                          "--service-config",
+                          path.parent.name,
+                          f"{section}.{key}",
+                          str(value),
+                      ]
+          subprocess.run(arguments, check=True, stdin=subprocess.DEVNULL)
+          PY
+      - name: Build and deploy every service
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse --short HEAD)"
+          for folder in deploy/railway/*/; do
+            service="$(basename "$folder")"
+            echo "::group::${service}"
+            timeout 1800 railway up --ci \
+              --service "$service" \
+              --environment "$RAILWAY_ENVIRONMENT" \
+              --message "${commit} ${service}"
+            echo "::endgroup::"
+          done
+      - name: Check the API health
+        run: |
+          set -euo pipefail
+          domain="$(railway domain --service api --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.domain // .domains[0]')"
+          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "${domain}/healthz"
