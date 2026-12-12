@@ -1,8 +1,0 @@
-[build]
-builder = "DOCKERFILE"
-dockerfilePath = "Dockerfile.jobs"
-
-[deploy]
-cronSchedule = "0 9 * * *"
-restartPolicyType = "NEVER"
-startCommand = "sh -c 'set -u; until=$(date -d yesterday +%F); since=$(date -d \"${LUME_JOBS_LOOKBACK_DAYS:-3} days ago\" +%F); status=0; for item in ${LUME_JOBS_DAILY:-}; do lume ingest \"${item%%:*}\" \"${item#*:}\" --since \"$since\" --until \"$until\" || status=1; done; exit $status'"

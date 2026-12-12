@@ -1,8 +1,0 @@
-[build]
-builder = "DOCKERFILE"
-dockerfilePath = "Dockerfile.jobs"
-
-[deploy]
-cronSchedule = "0 12 * * *"
-restartPolicyType = "NEVER"
-startCommand = "lume transform"
