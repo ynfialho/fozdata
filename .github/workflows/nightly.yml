@@ -9,6 +9,17 @@ on:
         description: "Registered source to treat as broken, to prove the issue path"
         required: false
         default: ""
+      only_source:
+        description: "Verify only this registered source, to test the issue path cheaply"
+        required: false
+        default: ""
+      source_timeout_minutes:
+        description: "Per-source time limit in minutes; overrides SOURCE_TIMEOUT_MINUTES"
+        required: false
+        default: ""
+
+env:
+  SOURCE_TIMEOUT_MINUTES: "35"
 
 permissions:
   contents: read
@@ -35,14 +46,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE_FAIL_SOURCE: ${{ inputs.force_fail_source }}
+          ONLY_SOURCE: ${{ inputs.only_source }}
+          SOURCE_TIMEOUT_MINUTES: ${{ inputs.source_timeout_minutes || env.SOURCE_TIMEOUT_MINUTES }}
           LUME_LAKE_ENDPOINT_URL: http://localhost:9000
           LUME_LAKE_ACCESS_KEY: lumescope-dev
           LUME_LAKE_SECRET_KEY: lumescope-dev-secret
           LUME_CGU_API_KEY: ${{ secrets.LUME_CGU_API_KEY }}
         run: |
           set -uo pipefail
-          label=source-broken
-          run_url="${GITHUB_SERVER_URL:-}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}"
+          source "${GITHUB_WORKSPACE:-$PWD}/scripts/nightly_issues.sh"
 
           plan() {
             uv run python - <<'PY'
@@ -68,54 +80,23 @@ jobs:
           PY
           }
 
-          find_issue() {
-            gh issue list --label "$label" --state open --limit 200 \
-              --json number,title \
-              --jq "[.[] | select(.title == \"$1\")][0].number // empty"
-          }
-
-          close_issue() {
-            local existing
-            existing=$(find_issue "Source broken: $1")
-            if [[ -n "$existing" ]]; then
-              gh issue close "$existing" \
-                --comment "The nightly live verification of \`$1\` passed again: ${run_url}"
-            fi
-          }
-
-          report_issue() {
-            local name=$1 folder=$2 title existing body
-            title="Source broken: ${name}"
-            body="$folder/issue.md"
-            {
-              echo "The nightly live verification of \`${name}\` failed."
-              echo
-              echo "Run: ${run_url}"
-              echo
-              cat "$folder/report.md"
-            } > "$body"
-            if ! gh label list --search "$label" --json name --jq '.[].name' | grep -qx "$label"; then
-              gh label create "$label" --color B60205 \
-                --description "A real source changed format or went down"
-            fi
-            existing=$(find_issue "$title")
-            if [[ -n "$existing" ]]; then
-              gh issue comment "$existing" --body-file "$body"
-            else
-              gh issue create --title "$title" --label "$label" --body-file "$body"
-            fi
-          }
-
           if ! sources=$(plan) || [[ -z "$sources" ]]; then
             echo "could not list the registered sources"
             exit 1
           fi
           failed=0
           forced=0
+          matched=0
           mkdir -p .verify
           while IFS=$'\t' read -r -u 3 name state rest; do
+            if [[ -n "${ONLY_SOURCE:-}" && "$name" != "$ONLY_SOURCE" ]]; then
+              continue
+            fi
+            matched=1
             folder=".verify/${name}"
             mkdir -p "$folder"
+            echo "START ${name} at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            printf '%s' "$name" > .verify/current
             rc=0
             if [[ "$name" == "${FORCE_FAIL_SOURCE:-}" ]]; then
               forced=1
@@ -130,11 +111,18 @@ jobs:
             else
               args=()
               for id in $rest; do args+=(--id "$id"); done
-              uv run lume verify --live "${args[@]}" --report-dir "$folder" > "$folder/output.txt" 2>&1 || rc=$?
-              if [[ $rc -ne 0 && ! -f "$folder/report.md" ]]; then
+              started=$SECONDS
+              timeout --kill-after=30 "${SOURCE_TIMEOUT_MINUTES}m" \
+                uv run lume verify --live "${args[@]}" --report-dir "$folder" > "$folder/output.txt" 2>&1 || rc=$?
+              limit=$(awk -v m="$SOURCE_TIMEOUT_MINUTES" 'BEGIN { printf "%d", m * 60 }')
+              if [[ $rc -eq 124 || ( $rc -eq 137 && $((SECONDS - started)) -ge $limit ) ]]; then
+                echo "TIMEOUT ${name} after ${SOURCE_TIMEOUT_MINUTES} min"
+                write_timeout_report "$folder" "$SOURCE_TIMEOUT_MINUTES"
+              elif [[ $rc -ne 0 && ! -f "$folder/report.md" ]]; then
                 { echo '# lume verify did not finish'; echo; echo '```'; tail -n 40 "$folder/output.txt"; echo '```'; } > "$folder/report.md"
               fi
             fi
+            rm -f .verify/current
             if [[ $rc -ne 0 ]]; then
               failed=1
               echo "FAIL ${name}"
@@ -144,11 +132,22 @@ jobs:
               close_issue "$name" || echo "could not close the issue for ${name}"
             fi
           done 3<<< "$sources"
+          if [[ -n "${ONLY_SOURCE:-}" && $matched -eq 0 ]]; then
+            echo "only_source ${ONLY_SOURCE} matches no registered source"
+            failed=1
+          fi
           if [[ -n "${FORCE_FAIL_SOURCE:-}" && $forced -eq 0 ]]; then
             echo "force_fail_source ${FORCE_FAIL_SOURCE} matches no registered source"
             failed=1
           fi
           exit "$failed"
+      - name: Report the source running when the job was cancelled
+        if: cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          source "$GITHUB_WORKSPACE/scripts/nightly_issues.sh"
+          report_cancelled .verify
       - name: Keep the verification reports
         if: always()
         uses: actions/upload-artifact@v4
