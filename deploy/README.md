@@ -18,6 +18,23 @@ transform and snapshot. A sampled partition stays sampled; its data lives only
 in dev. `prod` takes no cap. Volume and scale problems belong to the prod
 phase, including a queue day that blocks the daily part (see Overlap).
 
+**Dev Postgres tuning (not in `environment.toml`).** The dev Postgres volume is
+500 MB. With the default `max_wal_size` of 1 GB, WAL alone filled it during a
+transform (`PANIC: could not write to file "pg_wal/...": No space left on
+device`). In `dev` this was set once, over SSH to `api`, and it persists in
+`postgresql.auto.conf` on the volume:
+
+```sql
+ALTER SYSTEM SET max_wal_size = '128MB';
+ALTER SYSTEM SET min_wal_size = '32MB';
+SELECT pg_reload_conf();
+CHECKPOINT;
+```
+
+`provision.sh` does not manage database settings, so a new environment on a
+small volume needs the same statements. Making the script apply them is a
+follow-up.
+
 To stand up or repair an environment, follow
 [`.claude/playbooks/provision-railway-environment.md`](../.claude/playbooks/provision-railway-environment.md).
 It covers the plan check, provisioning, the token, the first deploy, smoke
