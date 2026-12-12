@@ -642,3 +642,27 @@ def test_silver_contracts_drop_supplier_names_with_a_person_id(
         for control, (_, expected) in MASKED_BUYER_NAMES.items():
             assert found[control] == (expected, "ACME LTDA")
         assert found["KEEP-NO-NAME"][1] is None
+
+
+def test_silver_awards_keep_and_mask_a_supplier_name_with_a_person_id(
+    scratch_database: str,
+) -> None:
+    with psycopg.connect(scratch_database, autocommit=True) as connection:
+        load_sample(connection)
+        award = first_payload(connection, "pncp__awards", tipoPessoa="PJ")
+        insert(
+            connection,
+            "pncp__awards",
+            "2026-12-06",
+            {
+                **award,
+                "sequencialResultado": 98,
+                "nomeRazaoSocialFornecedor": "ACME 12345678901 LTDA",
+            },
+        )
+        build(scratch_database)
+        masked = fetch_one(
+            connection,
+            "SELECT supplier_name FROM silver.pncp__awards WHERE result_no = 98",
+        )
+        assert masked == ("ACME LTDA",)
