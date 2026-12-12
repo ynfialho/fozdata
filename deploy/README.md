@@ -40,11 +40,14 @@ default). It runs these steps in order:
 1. For each `source:dataset` in `LUME_JOBS_DAILY`, `lume ingest`, then
    `lume load` of the window. The load runs even when the ingest reported a
    failed partition, because it only loads complete partitions.
-2. `lume load` of each `source:dataset` in `LUME_JOBS_QUEUE` over the window.
+2. The same for each `source:dataset` in `LUME_JOBS_TODAY`, for today only.
+   These are sources that publish a snapshot of the current day, so a window
+   ending yesterday holds no partition they can fetch.
+3. `lume load` of each `source:dataset` in `LUME_JOBS_QUEUE` over the window.
    This recovers a day whose queue load failed.
-3. `lume transform`, once, even if a source failed. A late source should not
+4. `lume transform`, once, even if a source failed. A late source should not
    hold back the others.
-4. `lume snapshot <dataset> --delta` for each dataset with `redistributable: true`
+5. `lume snapshot <dataset> --delta` for each dataset with `redistributable: true`
    in `packages/lume_datasets/src/lume_datasets/registry.yaml`. While no dataset
    has that flag, the step logs that it wrote nothing.
 

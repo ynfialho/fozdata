@@ -2,7 +2,9 @@
 
 At ``LUME_JOBS_DAILY_HOUR`` (UTC) the run first does the daily part over the
 window from ``LUME_JOBS_LOOKBACK_DAYS`` days ago to yesterday: ``lume ingest``
-and ``lume load`` for each ``LUME_JOBS_DAILY`` item, ``lume load`` for each
+and ``lume load`` for each ``LUME_JOBS_DAILY`` item, the same for today only for
+each ``LUME_JOBS_TODAY`` item (sources that publish a snapshot of the current
+day), ``lume load`` for each
 ``LUME_JOBS_QUEUE`` item, ``lume transform`` once and ``lume snapshot --delta``
 for each redistributable dataset. A failed step is recorded and the run goes on.
 
@@ -50,6 +52,7 @@ class Config:
     """The job lists, window, daily hour and budget, read from the environment."""
 
     daily: tuple[Item, ...]
+    today: tuple[Item, ...]
     queue: tuple[Item, ...]
     lookback_days: int
     queue_since: date | None
@@ -63,6 +66,7 @@ class Config:
         since = environ.get("LUME_JOBS_QUEUE_SINCE", "").strip()
         return cls(
             daily=parse_items(environ.get("LUME_JOBS_DAILY", "")),
+            today=parse_items(environ.get("LUME_JOBS_TODAY", "")),
             queue=parse_items(environ.get("LUME_JOBS_QUEUE", "")),
             lookback_days=int(
                 environ.get("LUME_JOBS_LOOKBACK_DAYS", DEFAULT_LOOKBACK_DAYS)
@@ -121,9 +125,11 @@ class Pipeline:
             self.failed = True
         return code, output
 
+    def _today(self) -> date:
+        return datetime.fromtimestamp(self._clock(), self._config.timezone).date()
+
     def _yesterday(self) -> date:
-        now = datetime.fromtimestamp(self._clock(), self._config.timezone)
-        return now.date() - timedelta(days=1)
+        return self._today() - timedelta(days=1)
 
     def is_daily_hour(self) -> bool:
         """Return whether this run is the one that does the daily part."""
@@ -138,6 +144,10 @@ class Pipeline:
         for item in self._config.daily:
             self._lume("ingest", item.source, item.dataset, *window)
             self._lume("load", item.source, item.dataset, *window)
+        today = ("--since", self._today().isoformat())
+        for item in self._config.today:
+            self._lume("ingest", item.source, item.dataset, *today)
+            self._lume("load", item.source, item.dataset, *today)
         for item in self._config.queue:
             self._lume("load", item.source, item.dataset, *window)
         self._lume("transform")

@@ -32,7 +32,8 @@ LUME_API_WORKERS = "2"
 secrets = ["LUME_CGU_API_KEY"]
 
 [services.pipeline.variables]
-LUME_JOBS_DAILY = "pncp:procurements pncp:contracts cgu_sanctions:ceis cgu_sanctions:cnep"
+LUME_JOBS_DAILY = "pncp:procurements pncp:contracts"
+LUME_JOBS_TODAY = "cgu_sanctions:ceis cgu_sanctions:cnep"
 LUME_JOBS_LOOKBACK_DAYS = "7"
 LUME_JOBS_QUEUE = "pncp:procurement_items pncp:awards"
 LUME_JOBS_QUEUE_SINCE = "2026-12-08"
@@ -44,4 +45,4 @@ renames = { ingest = "pipeline" }
 retired = ["ingest-queue"]
 
 [environments.prod.services.pipeline.variables]
-LUME_JOBS_DAILY = "pncp:procurements pncp:contracts cgu_sanctions:ceis cgu_sanctions:cnep receita_cnpj:companies receita_cnpj:establishments"
+LUME_JOBS_DAILY = "pncp:procurements pncp:contracts receita_cnpj:companies receita_cnpj:establishments"

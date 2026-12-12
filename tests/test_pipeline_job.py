@@ -20,6 +20,7 @@ BUDGET = 3000.0
 DAY_SECONDS = 1000.0
 ENVIRONMENT = {
     "LUME_JOBS_DAILY": "acme:readings acme:stations",
+    "LUME_JOBS_TODAY": "acme:alerts",
     "LUME_JOBS_QUEUE": "acme:items acme:results",
     "LUME_JOBS_QUEUE_SINCE": "2026-12-08",
     "LUME_JOBS_LOOKBACK_DAYS": "7",
@@ -105,6 +106,8 @@ def test_daily_hour_runs_the_daily_part_then_the_queue(
         f"load acme readings {window}",
         f"ingest acme stations {window}",
         f"load acme stations {window}",
+        "ingest acme alerts --since 2026-12-11",
+        "load acme alerts --since 2026-12-11",
         f"load acme items {window}",
         f"load acme results {window}",
         "transform",
@@ -174,7 +177,7 @@ def test_queue_without_a_start_day_fails() -> None:
 
 def test_empty_lists_do_nothing() -> None:
     fake = FakeLume(at(DAILY_HOUR + 1))
-    environment = {"LUME_JOBS_QUEUE": "", "LUME_JOBS_DAILY": ""}
+    environment = {"LUME_JOBS_QUEUE": "", "LUME_JOBS_DAILY": "", "LUME_JOBS_TODAY": ""}
     assert run(make(fake, environment=environment)) == 0
     assert fake.calls == []
 
