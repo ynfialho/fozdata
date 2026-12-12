@@ -1,5 +1,9 @@
 """``lume transform``: build silver and gold with ``dbt build``.
 
+Before dbt runs, every registered dataset gets its bronze table created empty
+when missing, so a source that was never loaded yields empty models instead of
+a missing relation.
+
 The dbt project lives in ``transform/`` at the repository root. Its profile
 reads the connection from LUME_DBT_* variables, which this command derives
 from LUME_DATABASE_URL, so the password never sits in a file. dbt's usage
@@ -12,10 +16,16 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 import click
+import psycopg
+from lume_bronze.ddl import ensure_table
+from lume_bronze.loader import connect
 from lume_common.settings import Settings
+from lume_ingest.registry import Registry, load_registry
+from psycopg import Connection
 
 DBT_PROJECT = Path("transform")
 DBT_PROJECT_FILE = "dbt_project.yml"
@@ -34,6 +44,7 @@ QUIET_ENV = {
 }
 
 DbtRunner = Callable[[Sequence[str], Mapping[str, str]], int]
+Connector = Callable[[str], Connection[Any]]
 
 
 def dbt_environment(database_url: str) -> dict[str, str]:
@@ -129,8 +140,38 @@ def dbt_arguments(
     return arguments
 
 
+def ensure_bronze_tables(
+    registry: Registry, database_url: str, connector: Connector
+) -> None:
+    """Create the empty bronze table of every registered dataset still missing.
+
+    Existing tables are left as they are. Broken sources are skipped, and no
+    connection opens when nothing is registered. Raises click.ClickException
+    when Postgres cannot be reached.
+    """
+    pairs = [
+        (source.name, dataset.name)
+        for source in registry.sources.values()
+        for dataset in source.datasets
+    ]
+    if not pairs:
+        return
+    try:
+        connection = connector(database_url)
+        with connection:
+            for source, dataset in pairs:
+                ensure_table(connection, source, dataset)
+    except psycopg.OperationalError as error:
+        reason = str(error).strip().splitlines()[0] if str(error).strip() else ""
+        msg = f"cannot connect to Postgres: {reason}"
+        raise click.ClickException(msg) from error
+
+
 def transform_command(
-    runner: DbtRunner = run_dbt, settings: Callable[[], Settings] = Settings.load
+    runner: DbtRunner = run_dbt,
+    settings: Callable[[], Settings] = Settings.load,
+    registry: Callable[[], Registry] = load_registry,
+    connector: Connector = connect,
 ) -> click.Command:
     """Build the ``lume transform`` command over a dbt runner."""
 
@@ -151,7 +192,9 @@ def transform_command(
     ) -> None:
         """Build silver and gold from bronze with dbt build, tests included."""
         folder = project_dir or default_project_dir(Path.cwd())
-        environment = dbt_environment(settings().database_url)
+        database_url = settings().database_url
+        environment = dbt_environment(database_url)
+        ensure_bronze_tables(registry(), database_url, connector)
         code = runner(dbt_arguments(folder, full_refresh, select), environment)
         if code != 0:
             raise SystemExit(code)
