@@ -205,16 +205,23 @@ fi
 while IFS=$'\t' read -r kind first _; do
   [[ "$kind" == "retire" ]] || continue
   has_service "$first" || continue
+  retired_id="$(service_id "$first")"
   status="$(railway deployment list --service "$first" --environment "$environment" --json |
     jq -r '.[0].status // "NONE"')"
   case "$status" in
-    REMOVED | REMOVING | NONE) continue ;;
+    REMOVED | REMOVING | NONE) ;;
+    *)
+      if change "stop retired service $first (remove its latest deployment; the service stays)"; then
+        railway down --service "$first" --environment "$environment" --yes >/dev/null
+      fi
+      ;;
   esac
-  if change "stop retired service $first (remove its deployment and cron; the service stays)"; then
-    railway down --service "$first" --environment "$environment" --yes >/dev/null
-    jq -nc --arg id "$(service_id "$first")" '{services: {($id): {deploy: {cronSchedule: null}}}}' |
-      railway environment edit --environment "$environment" --json \
-        --message "retire $first" >/dev/null
+  schedule="$(railway environment config --environment "$environment" --json |
+    jq -r --arg id "$retired_id" '.services[$id].deploy.cronSchedule // empty')"
+  if [[ -n "$schedule" ]] && change "clear the cron schedule of retired service $first"; then
+    railway api \
+      'mutation u($s: String!, $e: String!) { serviceInstanceUpdate(serviceId: $s, environmentId: $e, input: {cronSchedule: null}) }' \
+      --variables "$(jq -nc --arg s "$retired_id" --arg e "$env_id" '{s: $s, e: $e}')" >/dev/null
   fi
 done <<<"$plan"
 

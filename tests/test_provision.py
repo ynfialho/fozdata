@@ -66,7 +66,10 @@ elif args[0] == "api":
     query, variables = args[1], json.loads(option("--variables"))
     linked = variables.get("e", "env-" + state["linked"]).removeprefix("env-")
     services = state["environments"][linked]["services"]
-    if "serviceUpdate" in query:
+    if "serviceInstanceUpdate" in query:
+        state["crons"][variables["s"].removeprefix("id-")] = None
+        save()
+    elif "serviceUpdate" in query:
         old = variables["id"].removeprefix("id-")
         services[variables["name"]] = services.pop(old)
         save()
@@ -93,9 +96,13 @@ elif args[:2] == ["deployment", "list"]:
 elif args[0] == "down":
     state["deployments"][option("--service")] = "REMOVED"
     save()
-elif args[:2] == ["environment", "edit"]:
-    state.setdefault("edits", []).append(json.loads(sys.stdin.read()))
-    save()
+elif args[:2] == ["environment", "config"]:
+    crons = state.get("crons", {{}})
+    services = {{
+        "id-" + name: {{"deploy": {{"cronSchedule": cron}}}}
+        for name, cron in crons.items()
+    }}
+    print(json.dumps({{"services": services}}))
 elif args[:2] == ["variable", "set"]:
     variables = env_state()["services"][option("--service")]
     if "--stdin" in args:
@@ -109,7 +116,6 @@ else:
 """
 MUTATIONS = (
     ("environment", "new"),
-    ("environment", "edit"),
     ("down",),
     ("add",),
     ("bucket", "create"),
@@ -188,7 +194,7 @@ class Fake:
             call
             for call in self.calls()
             if any(tuple(call[: len(m)]) == m for m in MUTATIONS)
-            or (call[0] == "api" and "serviceUpdate" in call[1])
+            or (call[0] == "api" and "mutation" in call[1])
         ]
 
 
@@ -334,17 +340,18 @@ def test_retired_service_is_stopped_not_deleted(tmp_path: Path) -> None:
                 }
             },
             "deployments": {"ingest-queue": "SUCCESS"},
+            "crons": {"ingest-queue": "15 * * * *"},
         },
     )
     dry = fake.run("--dry-run", "dev", secrets={"LUME_CGU_API_KEY": SAMPLE_VALUE})
     assert "would stop retired service ingest-queue" in dry.stdout
+    assert "would clear the cron schedule of retired service" in dry.stdout
     assert fake.mutations() == []
     result = fake.run("dev", secrets={"LUME_CGU_API_KEY": SAMPLE_VALUE})
     assert result.returncode == 0, result.stderr
     assert "ingest-queue" in fake.services("dev")
     assert fake.state["deployments"]["ingest-queue"] == "REMOVED"
-    edit = {"services": {"id-ingest-queue": {"deploy": {"cronSchedule": None}}}}
-    assert fake.state["edits"] == [edit]
+    assert fake.state["crons"] == {"ingest-queue": None}
     again = fake.run("dev")
     assert again.returncode == 0, again.stderr
     assert "retired" not in again.stdout
