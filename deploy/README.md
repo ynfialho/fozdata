@@ -11,8 +11,8 @@ from here.
 | -------------- | --------- | ----------------- | ---------------- | ------------ |
 | `api`          | web       | `Dockerfile.api`  | always on        | `uvicorn lume_api.http.health:create_served_app`; health check `GET /healthz` |
 | `ingest`       | cron      | `Dockerfile.jobs` | `0 9 * * *`      | `lume ingest` for each `source:dataset` in `LUME_JOBS_DAILY`, from `LUME_JOBS_LOOKBACK_DAYS` days ago to yesterday |
-| `ingest-queue` | cron      | `Dockerfile.jobs` | `15 * * * *`     | `lume ingest`, day by day from `LUME_JOBS_QUEUE_SINCE` to yesterday, for each `source:dataset` in `LUME_JOBS_QUEUE`, each followed by `lume load` of that day |
-| `load`         | cron      | `Dockerfile.jobs` | `0 11 * * *`     | `lume load` for the same window and list as `ingest` |
+| `ingest-queue` | cron      | `Dockerfile.jobs` | `15 * * * *`     | `lume ingest`, day by day from `LUME_JOBS_QUEUE_SINCE` to yesterday, for each `source:dataset` in `LUME_JOBS_QUEUE`; `lume load` for each day that run completed |
+| `load`         | cron      | `Dockerfile.jobs` | `0 11 * * *`     | `lume load` over the `ingest` window for every `source:dataset` in `LUME_JOBS_DAILY` and `LUME_JOBS_QUEUE` |
 | `transform`    | cron      | `Dockerfile.jobs` | `0 12 * * *`     | `lume transform` |
 | `snapshot`     | cron      | `Dockerfile.jobs` | `0 13 * * *`     | `lume snapshot <dataset> --delta` for every dataset marked `redistributable: true` |
 | `Postgres`     | database  | Railway template  |                  | bronze, silver, gold and `billing` |
@@ -29,11 +29,12 @@ day, such as PNCP items and awards. Railway skips a cron run while the previous
 run is still active, and the runner skips partitions that are already complete.
 Together, they make the service a continuous queue that may run days behind.
 The queue stops at the first failed or blocked day, and the next run retries it.
-Every day the ingest leaves complete (written now or skipped as already done) is
-loaded again, because `lume load` is idempotent. A day whose load failed is
-therefore loaded on the next run. Each new run reloads every day from
-`LUME_JOBS_QUEUE_SINCE`, so move that date forward once the early days are
-settled.
+The queue loads only the days its own run completed. A load replaces the
+partition's rows, so reloading every earlier day would keep growing and would
+churn rows for sync clients. The daily `load` job also loads the queue's
+datasets over the `LUME_JOBS_LOOKBACK_DAYS` window. That recovers a day whose
+queue load failed within a day, if the day is still in the window. For an older
+day, run `lume load <source> <dataset> --since <day>` by hand.
 
 Each partition has one writer. `pncp:procurements` belongs to `LUME_JOBS_DAILY`
 only, never to `LUME_JOBS_QUEUE`. When two processes claim the same partition,
@@ -70,13 +71,15 @@ railway variable set --environment dev --service api --skip-deploys \
 ```
 
 Every job service gets the same connection variables. `ingest` also gets
-`LUME_JOBS_DAILY`, `LUME_JOBS_LOOKBACK_DAYS` and `LUME_CGU_API_KEY`. `load` loops
-over the same list and window, so it references the values `ingest` holds:
+`LUME_JOBS_DAILY`, `LUME_JOBS_LOOKBACK_DAYS` and `LUME_CGU_API_KEY`. `load` covers
+both lists over the same window, so it references the values `ingest` and
+`ingest-queue` hold:
 
 ```sh
 railway variable set --environment dev --service load --skip-deploys \
   'LUME_JOBS_DAILY=${{ingest.LUME_JOBS_DAILY}}' \
-  'LUME_JOBS_LOOKBACK_DAYS=${{ingest.LUME_JOBS_LOOKBACK_DAYS}}'
+  'LUME_JOBS_LOOKBACK_DAYS=${{ingest.LUME_JOBS_LOOKBACK_DAYS}}' \
+  'LUME_JOBS_QUEUE=${{ingest-queue.LUME_JOBS_QUEUE}}'
 ```
 
 `ingest-queue` also gets `LUME_JOBS_QUEUE` and `LUME_JOBS_QUEUE_SINCE`. Pass a

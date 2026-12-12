@@ -5,4 +5,4 @@ dockerfilePath = "Dockerfile.jobs"
 [deploy]
 cronSchedule = "0 11 * * *"
 restartPolicyType = "NEVER"
-startCommand = "sh -c 'set -u; until=$(date -d yesterday +%F); since=$(date -d \"${LUME_JOBS_LOOKBACK_DAYS:-3} days ago\" +%F); status=0; for item in ${LUME_JOBS_DAILY:-}; do lume load \"${item%%:*}\" \"${item#*:}\" --since \"$since\" --until \"$until\" || status=1; done; exit $status'"
+startCommand = "sh -c 'set -u; until=$(date -d yesterday +%F); since=$(date -d \"${LUME_JOBS_LOOKBACK_DAYS:-3} days ago\" +%F); status=0; for item in ${LUME_JOBS_DAILY:-} ${LUME_JOBS_QUEUE:-}; do lume load \"${item%%:*}\" \"${item#*:}\" --since \"$since\" --until \"$until\" || status=1; done; exit $status'"
