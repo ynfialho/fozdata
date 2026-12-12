@@ -11,7 +11,7 @@ from here.
 | -------------- | --------- | ----------------- | ---------------- | ------------ |
 | `api`          | web       | `Dockerfile.api`  | always on        | `uvicorn lume_api.http.health:create_served_app`; health check `GET /healthz` |
 | `ingest`       | cron      | `Dockerfile.jobs` | `0 9 * * *`      | `lume ingest` for each `source:dataset` in `LUME_JOBS_DAILY`, from `LUME_JOBS_LOOKBACK_DAYS` days ago to yesterday |
-| `ingest-queue` | cron      | `Dockerfile.jobs` | `15 * * * *`     | `lume ingest` then `lume load`, day by day from `LUME_JOBS_QUEUE_SINCE` to yesterday, for each `source:dataset` in `LUME_JOBS_QUEUE` |
+| `ingest-queue` | cron      | `Dockerfile.jobs` | `15 * * * *`     | `lume ingest`, day by day from `LUME_JOBS_QUEUE_SINCE` to yesterday, for each `source:dataset` in `LUME_JOBS_QUEUE`; `lume load` for each partition that run completed |
 | `load`         | cron      | `Dockerfile.jobs` | `0 11 * * *`     | `lume load` for the same window and list as `ingest` |
 | `transform`    | cron      | `Dockerfile.jobs` | `0 12 * * *`     | `lume transform` |
 | `snapshot`     | cron      | `Dockerfile.jobs` | `0 13 * * *`     | `lume snapshot <dataset> --delta` for every dataset marked `redistributable: true` |
@@ -29,6 +29,9 @@ day, such as PNCP items and awards. Railway skips a cron run while the previous
 run is still active, and the runner skips partitions that are already complete.
 Together, they make the service a continuous queue that may run days behind.
 The queue stops at the first failed or blocked day, and the next run retries it.
+List the upstream datasets first (`pncp:procurements` before
+`pncp:procurement_items`). A day the daily `ingest` missed is then filled in
+before the queue needs it, rather than blocking the queue for good.
 
 Snapshots and exports only include datasets with `redistributable: true` in
 `packages/lume_datasets/registry.yaml`. While no dataset has that flag, the

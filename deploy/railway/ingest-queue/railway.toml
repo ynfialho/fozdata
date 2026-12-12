@@ -5,4 +5,4 @@ dockerfilePath = "Dockerfile.jobs"
 [deploy]
 cronSchedule = "15 * * * *"
 restartPolicyType = "NEVER"
-startCommand = "sh -c 'set -eu; day=${LUME_JOBS_QUEUE_SINCE:?set LUME_JOBS_QUEUE_SINCE}; last=$(date -d yesterday +%F); while [ $(date -d \"$day\" +%s) -le $(date -d \"$last\" +%s) ]; do for item in ${LUME_JOBS_QUEUE:-}; do lume ingest \"${item%%:*}\" \"${item#*:}\" --since \"$day\"; lume load \"${item%%:*}\" \"${item#*:}\" --since \"$day\"; done; day=$(date -d \"$day + 1 day\" +%F); done'"
+startCommand = "sh -c 'set -eu; day=${LUME_JOBS_QUEUE_SINCE:?set LUME_JOBS_QUEUE_SINCE}; last=$(date -d yesterday +%F); while [ $(date -d \"$day\" +%s) -le $(date -d \"$last\" +%s) ]; do for item in ${LUME_JOBS_QUEUE:-}; do out=$(lume ingest \"${item%%:*}\" \"${item#*:}\" --since \"$day\"); echo \"$out\"; if echo \"$out\" | grep -q \"status.: .complete\"; then lume load \"${item%%:*}\" \"${item#*:}\" --since \"$day\"; fi; done; day=$(date -d \"$day + 1 day\" +%F); done'"

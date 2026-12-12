@@ -46,26 +46,47 @@ jobs:
       - name: Apply deploy/railway/*/railway.toml to the service settings
         run: |
           uv run --no-project --python 3.12 python - <<'PY'
+          import json
           import os
           import subprocess
+          import sys
           import tomllib
           from pathlib import Path
 
-          arguments = ["railway", "environment", "edit", "--json"]
-          arguments += ["--environment", os.environ["RAILWAY_ENVIRONMENT"]]
-          commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True)
-          arguments += ["--message", f"deploy {commit.strip()}"]
+          environment = os.environ["RAILWAY_ENVIRONMENT"]
+          listed = subprocess.run(
+              ["railway", "service", "list", "--environment", environment, "--json"],
+              check=True,
+              capture_output=True,
+              text=True,
+          )
+          ids = {service["name"]: service["id"] for service in json.loads(listed.stdout)}
+          patch = {"services": {}}
+          missing = []
           for path in sorted(Path("deploy/railway").glob("*/railway.toml")):
+              name = path.parent.name
+              if name not in ids:
+                  missing.append(name)
+                  continue
               config = tomllib.loads(path.read_text("utf-8"))
-              for section in ("build", "deploy"):
-                  for key, value in config.get(section, {}).items():
-                      arguments += [
-                          "--service-config",
-                          path.parent.name,
-                          f"{section}.{key}",
-                          str(value),
-                      ]
-          subprocess.run(arguments, check=True, stdin=subprocess.DEVNULL)
+              patch["services"][ids[name]] = {
+                  section: config[section]
+                  for section in ("build", "deploy")
+                  if section in config
+              }
+          if missing:
+              sys.exit(f"services missing in {environment}: {', '.join(missing)}")
+          commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True)
+          subprocess.run(
+              [
+                  "railway", "environment", "edit", "--json",
+                  "--environment", environment,
+                  "--message", f"deploy {commit.strip()}",
+              ],
+              input=json.dumps(patch),
+              text=True,
+              check=True,
+          )
           PY
       - name: Build and deploy every service
         run: |
