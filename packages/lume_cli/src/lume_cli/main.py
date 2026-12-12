@@ -205,6 +205,12 @@ def build_cli(
         type=click.Path(file_okay=False, path_type=Path),
         help=f"Cassette folder. Defaults to the nearest {CASSETTE_DIR} above here.",
     )
+    @click.option(
+        "--max-records",
+        type=click.IntRange(min=1),
+        help="Stop each partition after this many records and complete it with "
+        "them: a sample, for small environments. Off by default.",
+    )
     def ingest(source: str, dataset: str | None, **params: Any) -> None:
         """Write SOURCE partitions to the lake; all datasets unless DATASET."""
         options = IngestOptions(**params)

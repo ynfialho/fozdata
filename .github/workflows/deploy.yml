@@ -1,0 +1,159 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Railway environment to publish to
+        type: choice
+        options: [prod, dev]
+        default: prod
+      ref:
+        description: Commit, tag or branch to publish (a previous SHA rolls back)
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.event_name == 'push' && 'dev' || inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ github.event_name == 'push' && 'dev' || inputs.environment }}
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_ENVIRONMENT: ${{ github.event_name == 'push' && 'dev' || inputs.environment }}
+      RAILWAY_CLI_VERSION: 5.80.3
+    steps:
+      - name: Require the environment's Railway project token
+        run: |
+          if [[ -z "${RAILWAY_TOKEN}" ]]; then
+            echo "::error::Set the RAILWAY_TOKEN secret on the ${RAILWAY_ENVIRONMENT} GitHub environment (see deploy/README.md)."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || inputs.ref }}
+      - uses: astral-sh/setup-uv@v5
+      - name: Install the Railway CLI
+        run: npm install --global "@railway/cli@${RAILWAY_CLI_VERSION}"
+      - name: Apply deploy/railway/*/railway.toml to the service settings
+        run: |
+          uv run --no-project --python 3.12 python - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+          import tomllib
+          from pathlib import Path
+
+          environment = os.environ["RAILWAY_ENVIRONMENT"]
+          listed = subprocess.run(
+              ["railway", "service", "list", "--environment", environment, "--json"],
+              check=True,
+              capture_output=True,
+              text=True,
+          )
+          ids = {service["name"]: service["id"] for service in json.loads(listed.stdout)}
+          patch = {"services": {}}
+          missing = []
+          for path in sorted(Path("deploy/railway").glob("*/railway.toml")):
+              name = path.parent.name
+              if name not in ids:
+                  missing.append(name)
+                  continue
+              config = tomllib.loads(path.read_text("utf-8"))
+              patch["services"][ids[name]] = {
+                  section: config[section]
+                  for section in ("build", "deploy")
+                  if section in config
+              }
+          if missing:
+              sys.exit(f"services missing in {environment}: {', '.join(missing)}")
+          commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True)
+          subprocess.run(
+              [
+                  "railway", "environment", "edit", "--json",
+                  "--environment", environment,
+                  "--message", f"deploy {commit.strip()}",
+              ],
+              input=json.dumps(patch),
+              text=True,
+              check=True,
+          )
+          PY
+      - name: Build and deploy every service
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse --short HEAD)"
+          for folder in deploy/railway/*/; do
+            service="$(basename "$folder")"
+            echo "::group::${service}"
+            timeout 1800 railway up --ci \
+              --service "$service" \
+              --environment "$RAILWAY_ENVIRONMENT" \
+              --message "${commit} ${service}"
+            if [[ "$service" == "pipeline" ]]; then
+              id="$(railway deployment list --service pipeline --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.[0].id // empty')"
+              echo "PIPELINE_DEPLOYMENT=${id}" >>"$GITHUB_ENV"
+            fi
+            echo "::endgroup::"
+          done
+      - name: Wait for the new API deployment, then check its health over HTTPS
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            status="$(railway deployment list --service api --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.[0].status // empty')"
+            case "$status" in
+              SUCCESS) break ;;
+              FAILED | CRASHED | REMOVED | SKIPPED)
+                echo "::error::the newest api deployment is ${status}"
+                exit 1
+                ;;
+            esac
+            if [[ "$attempt" -eq 60 ]]; then
+              echo "::error::the newest api deployment is still ${status:-unknown}"
+              exit 1
+            fi
+            sleep 10
+          done
+          domain="$(railway domain --service api --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.domain // .domains[0] // empty')"
+          host="${domain#https://}"
+          host="${host#http://}"
+          host="${host%%/*}"
+          if [[ ! "$host" =~ ^[A-Za-z0-9.-]+$ ]]; then
+            echo "::error::the api service has no usable domain: '${domain}'"
+            exit 1
+          fi
+          body="$(curl --fail --silent --show-error --proto '=https' --max-redirs 0 \
+            --retry 10 --retry-delay 6 --retry-all-errors "https://${host}/healthz")"
+          echo "$body"
+          jq -e '.status == "ok"' <<<"$body" >/dev/null
+      - name: Check the pipeline deployment this run created did not fail
+        run: |
+          set -euo pipefail
+          if [[ -z "${PIPELINE_DEPLOYMENT:-}" ]]; then
+            echo "::error::no pipeline deployment was recorded"
+            exit 1
+          fi
+          for attempt in $(seq 1 60); do
+            status="$(railway deployment list --service pipeline --environment "$RAILWAY_ENVIRONMENT" --json | jq -r --arg id "$PIPELINE_DEPLOYMENT" '.[] | select(.id == $id) | .status')"
+            case "$status" in
+              FAILED | CRASHED)
+                echo "::error::pipeline deployment ${PIPELINE_DEPLOYMENT} is ${status}"
+                exit 1
+                ;;
+              SUCCESS | SLEEPING | REMOVED) exit 0 ;;
+            esac
+            if [[ "$attempt" -eq 60 ]]; then
+              echo "::error::pipeline deployment ${PIPELINE_DEPLOYMENT} is still ${status:-unknown}"
+              exit 1
+            fi
+            sleep 10
+          done

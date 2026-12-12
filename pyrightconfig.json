@@ -1,7 +1,7 @@
 {
   "typeCheckingMode": "strict",
   "pythonVersion": "3.12",
-  "include": ["packages", "sources", "scripts", "tests"],
+  "include": ["packages", "sources", "scripts", "tests", "deploy"],
   "exclude": ["**/.venv", "**/__pycache__", "tests/test_rules/examples"],
   "venvPath": ".",
   "venv": ".venv",

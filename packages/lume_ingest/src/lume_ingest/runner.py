@@ -34,6 +34,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from itertools import islice
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -147,7 +148,9 @@ class RunnerConfig:
     in the source's declared timezone, or ``timezone`` if it declares none;
     otherwise ``today(source, dataset, since, until)`` returns it for each
     dataset run. ``replayable`` says whether a lookback
-    partition can run at all; one that cannot is skipped.
+    partition can run at all; one that cannot is skipped. ``max_records``, when
+    set, stops each partition's fetch after that many records and completes it
+    with them: a sample, for environments that must stay small.
     """
 
     now: Callable[[], datetime] = utc_now
@@ -164,11 +167,15 @@ class RunnerConfig:
     timezone: tzinfo = field(default_factory=lambda: ZoneInfo(DEFAULT_TIMEZONE))
     today: TodayFor | None = None
     replayable: Callable[[Partition], bool] = _always
+    max_records: int | None = None
 
     def __post_init__(self) -> None:
-        """Reject a part size that could not hold a record."""
+        """Reject a part size or record cap that could not hold a record."""
         if self.part_size < 1:
             msg = "part_size must be positive"
+            raise ValueError(msg)
+        if self.max_records is not None and self.max_records < 1:
+            msg = "max_records must be positive"
             raise ValueError(msg)
 
 
@@ -446,6 +453,8 @@ class Runner:
                 self._lake.put_stream(key, chunks)
                 return _Written(None, (key,))
             records = job.dataset.fetch(target.partition, job.http, job.upstream)
+            if self._config.max_records is not None:
+                records = islice(records, self._config.max_records)
             return self._write_parts(prefix, records)
 
     def _write_parts(self, prefix: str, records: Iterable[dict[str, Any]]) -> _Written:

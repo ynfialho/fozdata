@@ -1,0 +1,8 @@
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile.jobs"
+
+[deploy]
+cronSchedule = "0 * * * *"
+restartPolicyType = "NEVER"
+startCommand = "python /app/pipeline.py"
