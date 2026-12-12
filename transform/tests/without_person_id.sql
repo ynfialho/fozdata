@@ -32,6 +32,26 @@ with cases as (
         'JOAO' as expected
     union all
     select
+        'JOAO DA SILVA 123456789-01' as raw_value,
+        'JOAO DA SILVA' as expected
+    union all
+    select
+        'JOAO DA SILVA 123.456.789/01' as raw_value,
+        'JOAO DA SILVA' as expected
+    union all
+    select
+        'PROCESSO 123.456.789/01/2024' as raw_value,
+        'PROCESSO 2024' as expected
+    union all
+    select
+        'ACME 12.345.678/0001-90' as raw_value,
+        'ACME 12.345.678/0001-90' as expected
+    union all
+    select
+        'PROCESSO 23034.123456/2024-11' as raw_value,
+        'PROCESSO 23034.123456/2024-11' as expected
+    union all
+    select
         'ACME LTDA 12345678901234' as raw_value,
         'ACME LTDA 12345678901234' as expected
     union all

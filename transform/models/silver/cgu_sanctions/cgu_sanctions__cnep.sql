@@ -11,10 +11,13 @@ select
     {{ without_person_id("latest.payload #>> '{sancionado,nome}'") }}
         as supplier_name,
     latest.payload #>> '{tipoSancao,descricaoResumida}' as sanction_type,
-    latest.payload #>> '{tipoSancao,descricaoPortal}' as sanction_description,
-    latest.payload #>> '{orgaoSancionador,nome}' as sanctioning_body,
+    {{ without_person_id("latest.payload #>> '{tipoSancao,descricaoPortal}'") }}
+        as sanction_description,
+    {{ without_person_id("latest.payload #>> '{orgaoSancionador,nome}'") }}
+        as sanctioning_body,
     latest.payload #>> '{orgaoSancionador,siglaUf}' as sanctioning_uf,
-    latest.payload ->> 'numeroProcesso' as process_number,
+    {{ without_valid_person_id("latest.payload ->> 'numeroProcesso'") }}
+        as process_number,
     {{ day_month_year("latest.payload ->> 'dataInicioSancao'") }} as starts_at,
     {{ day_month_year("latest.payload ->> 'dataFimSancao'") }} as ends_at,
     {{ day_month_year("latest.payload ->> 'dataPublicacaoSancao'") }}
