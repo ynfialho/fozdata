@@ -1,7 +1,7 @@
 # Deploying Lumescope on Railway
 
-The API and the scheduled jobs run on Railway in the `lumescope` project. The
-Next.js portal (`web/`) is not deployed from here.
+The API, the Next.js portal (`web/`) and the scheduled jobs run on Railway in
+the `lumescope` project.
 
 | Environment | State | How it changes |
 | --- | --- | --- |
@@ -18,6 +18,23 @@ transform and snapshot. A sampled partition stays sampled; its data lives only
 in dev. `prod` takes no cap. Volume and scale problems belong to the prod
 phase, including a queue day that blocks the daily part (see Overlap).
 
+**Dev Postgres tuning (not in `environment.toml`).** The dev Postgres volume is
+500 MB. With the default `max_wal_size` of 1 GB, WAL alone filled it during a
+transform (`PANIC: could not write to file "pg_wal/...": No space left on
+device`). In `dev` this was set once, over SSH to `api`, and it persists in
+`postgresql.auto.conf` on the volume:
+
+```sql
+ALTER SYSTEM SET max_wal_size = '128MB';
+ALTER SYSTEM SET min_wal_size = '32MB';
+SELECT pg_reload_conf();
+CHECKPOINT;
+```
+
+`provision.sh` does not manage database settings, so a new environment on a
+small volume needs the same statements. Making the script apply them is a
+follow-up.
+
 To stand up or repair an environment, follow
 [`.claude/playbooks/provision-railway-environment.md`](../.claude/playbooks/provision-railway-environment.md).
 It covers the plan check, provisioning, the token, the first deploy, smoke
@@ -28,6 +45,7 @@ checks, rollback and cost.
 | Service        | Kind      | Image             | Schedule (UTC)   | What it runs |
 | -------------- | --------- | ----------------- | ---------------- | ------------ |
 | `api`          | web       | `Dockerfile.api`  | always on        | `uvicorn lume_api.http.health:create_served_app`; health check `GET /healthz` |
+| `web`          | web       | `Dockerfile.web`  | always on        | the portal (`next build` with `output: "standalone"`, run by `node server.js`); health check `GET /robots.txt` |
 | `pipeline`     | cron      | `Dockerfile.jobs` | `0 * * * *`      | `deploy/railway/pipeline/pipeline.py`: the daily part at `LUME_JOBS_DAILY_HOUR`, then the queue, every hour |
 | `Postgres`     | database  | Railway template  |                  | bronze, silver, gold and `billing` |
 | `Redis`        | database  | Railway template  |                  | rate limits, metering counters and the export queue (Valkey-compatible) |
@@ -140,14 +158,52 @@ manifest:
 Values live only in Railway, never in the repository. `.env.example` lists the
 names for local runs.
 
-Do not set `LUME_PORTAL_SHOW_SANCTIONS` here. The portal is not deployed from
-this project.
+`web` does not take the shared variables (database, Redis and lake
+credentials): its manifest entry sets `shared_variables = false`. It holds only
+the `LUME_PORTAL_*` variables below.
+
+## The portal
+
+`web` reads the API of its own environment over the private network
+(`LUME_PORTAL_API_URL=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:${{api.PORT}}`) and
+links to the public API URL for the documentation
+(`LUME_PORTAL_API_DOCS_URL`). The manifest sets `PORT=8080` on `api` so that
+reference resolves.
+
+| Variable | Value | Notes |
+| --- | --- | --- |
+| `LUME_PORTAL_API_KEY` | secret, a `pro` key of the account `lume-portal` | set once by `provision.sh`; read only by the server, never part of the build or the browser bundle |
+| `LUME_PORTAL_SITE_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` | the service's own domain, which `provision.sh` creates (`public_domain = true`) |
+| `LUME_PORTAL_SHOW_SANCTIONS` | `false` in `dev` and `prod` | turning it on is a variable change, not a code change |
+| `LUME_PORTAL_INDEXING` | `false` in `dev`, `true` in `prod` | `/robots.txt` answers `Disallow: /` unless this is true |
+
+The key is issued inside the API container, like the key in the next section,
+with the account `lume-portal`, the plan `pro` and the environment `live`. Pass
+it to `provision.sh` on stdin without printing it:
+
+```sh
+deploy/railway/provision.sh dev --secrets-stdin <<<"LUME_PORTAL_API_KEY=<key>"
+```
+
+To rotate it, revoke the old one (`UPDATE billing.api_keys SET revoked_at = now()
+WHERE id = <key_id>`), issue a new one, overwrite the variable with
+`railway variable set LUME_PORTAL_API_KEY --stdin --service web --environment dev`
+and redeploy `web`.
+
+Pages are rendered on first request and cached for 24 hours. A page for a CNPJ
+the API does not know answers 404. In `dev` the portal shows only what the
+sampled pipeline loaded.
 
 ## Deploying
 
 `.github/workflows/deploy.yml` deploys every service in `deploy/railway/`:
 
-- **dev:** runs on every push to `main`.
+- **dev:** runs on every push to `main`. The portal is built and deployed in the
+  same run, after `api`, and the run checks that `/` answers 200 and that dev's
+  `/robots.txt` disallows everything.
+- A service with a folder in `deploy/railway/` that does not exist yet in the target
+  environment is skipped with a warning (prod has no `web` until it is
+  provisioned); `provision.sh` creates it.
 - **prod:** runs only from *Run workflow* (`workflow_dispatch`) with
   `environment=prod` and a `ref`. Promote the commit that is already healthy in
   `dev`.
@@ -216,7 +272,15 @@ To run a cron job outside its schedule, use *Run now* in the dashboard or the
    commit and run it now. That reruns `lume transform` from the good commit.
    Only a `--full-refresh` renumbers `row_id`. After one, clients must resync
    from a snapshot.
-4. **Lake:** the lake is append-only. A bad ingest run is replaced by running
+4. **Portal:** `web` is stateless. Roll it back like any service: re-run the
+   workflow with the last good `ref`, or choose *Rollback* on its previous
+   deployment in the dashboard. To take the portal offline without touching the
+   API, remove its latest deployment (`railway down --service web --environment
+   dev --yes`); the service, domain and variables stay. To roll back the
+   `T21` change entirely, run `railway down --service web --environment <env>
+   --yes`, then redeploy the commit before it; the `web` service can stay, idle,
+   and costs nothing while it has no deployment.
+5. **Lake:** the lake is append-only. A bad ingest run is replaced by running
    `lume ingest --force` for the affected partitions. Readers use the latest
    complete run.
 
@@ -229,7 +293,7 @@ egress. Check the current period with:
 railway usage projects --workspace <workspace> --project lumescope --json
 ```
 
-Cron services cost nothing between runs. The always-on cost is the API,
-Postgres and Redis in each environment, plus storage. The Receita CNPJ base
+Cron services cost nothing between runs. The always-on cost is the API, the
+portal, Postgres and Redis in each environment, plus storage. The Receita CNPJ base
 adds tens of GB of bronze and gold. Leave it out of `dev` and size the `prod`
 Postgres volume before adding it.

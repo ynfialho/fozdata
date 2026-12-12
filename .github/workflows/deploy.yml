@@ -63,19 +63,23 @@ jobs:
           ids = {service["name"]: service["id"] for service in json.loads(listed.stdout)}
           patch = {"services": {}}
           missing = []
+          deployable = []
           for path in sorted(Path("deploy/railway").glob("*/railway.toml")):
               name = path.parent.name
               if name not in ids:
                   missing.append(name)
                   continue
+              deployable.append(name)
               config = tomllib.loads(path.read_text("utf-8"))
               patch["services"][ids[name]] = {
                   section: config[section]
                   for section in ("build", "deploy")
                   if section in config
               }
-          if missing:
-              sys.exit(f"services missing in {environment}: {', '.join(missing)}")
+          for name in missing:
+              print(f"::warning::service {name} does not exist in {environment}; skipped (run deploy/railway/provision.sh to create it)")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write(f"DEPLOY_SERVICES={' '.join(deployable)}\n")
           commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True)
           subprocess.run(
               [
@@ -94,6 +98,10 @@ jobs:
           commit="$(git rev-parse --short HEAD)"
           for folder in deploy/railway/*/; do
             service="$(basename "$folder")"
+            if [[ " ${DEPLOY_SERVICES} " != *" ${service} "* ]]; then
+              echo "::warning::skipping ${service}: not in ${RAILWAY_ENVIRONMENT}"
+              continue
+            fi
             echo "::group::${service}"
             timeout 1800 railway up --ci \
               --service "$service" \
@@ -123,7 +131,7 @@ jobs:
             fi
             sleep 10
           done
-          domain="$(railway domain --service api --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.domain // .domains[0] // empty')"
+          domain="$(railway domain list --service api --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '[.domains[]? | if type == "object" then .domain else . end] | first // empty')"
           host="${domain#https://}"
           host="${host#http://}"
           host="${host%%/*}"
@@ -135,6 +143,43 @@ jobs:
             --retry 10 --retry-delay 6 --retry-all-errors "https://${host}/healthz")"
           echo "$body"
           jq -e '.status == "ok"' <<<"$body" >/dev/null
+      - name: Wait for the new web deployment, then check the portal over HTTPS
+        if: contains(env.DEPLOY_SERVICES, 'web')
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            status="$(railway deployment list --service web --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.[0].status // empty')"
+            case "$status" in
+              SUCCESS) break ;;
+              FAILED | CRASHED | REMOVED | SKIPPED)
+                echo "::error::the newest web deployment is ${status}"
+                exit 1
+                ;;
+            esac
+            if [[ "$attempt" -eq 60 ]]; then
+              echo "::error::the newest web deployment is still ${status:-unknown}"
+              exit 1
+            fi
+            sleep 10
+          done
+          domain="$(railway domain list --service web --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '[.domains[]? | if type == "object" then .domain else . end] | first // empty')"
+          domain="${domain#https://}"
+          domain="${domain#http://}"
+          domain="${domain%%/*}"
+          if [[ ! "$domain" =~ ^[A-Za-z0-9.-]+$ ]]; then
+            echo "::error::the web service has no usable domain: '${domain}'"
+            exit 1
+          fi
+          curl --fail --silent --show-error --proto '=https' --max-redirs 0 \
+            --retry 10 --retry-delay 6 --retry-all-errors "https://${domain}/" >/dev/null
+          robots="$(curl --fail --silent --show-error --proto '=https' --max-redirs 0 "https://${domain}/robots.txt")"
+          echo "$robots"
+          indexing="$(railway variable list --service web --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.LUME_PORTAL_INDEXING // "false"')"
+          if [[ "${indexing,,}" == "true" ]]; then
+            grep -qx 'Allow: /' <<<"$robots"
+          else
+            grep -qx 'Disallow: /' <<<"$robots"
+          fi
       - name: Check the pipeline deployment this run created did not fail
         run: |
           set -euo pipefail
