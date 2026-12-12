@@ -237,7 +237,7 @@ while IFS=$'\t' read -r kind first _; do
   domains=""
   if has_service "$first"; then
     domains="$(railway domain list --service "$first" --environment "$environment" --json |
-      jq -r '.domains[].domain')"
+      jq -r '.domains[]? | if type == "object" then .domain else . end')"
   fi
   if [[ -z "$domains" ]] && change "add a public domain to service $first"; then
     railway domain --service "$first" --environment "$environment" --json >/dev/null

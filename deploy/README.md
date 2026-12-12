@@ -201,6 +201,9 @@ sampled pipeline loaded.
 - **dev:** runs on every push to `main`. The portal is built and deployed in the
   same run, after `api`, and the run checks that `/` answers 200 and that dev's
   `/robots.txt` disallows everything.
+- A service with a folder in `deploy/railway/` that does not exist yet in the target
+  environment is skipped with a warning (prod has no `web` until it is
+  provisioned); `provision.sh` creates it.
 - **prod:** runs only from *Run workflow* (`workflow_dispatch`) with
   `environment=prod` and a `ref`. Promote the commit that is already healthy in
   `dev`.
@@ -274,8 +277,9 @@ To run a cron job outside its schedule, use *Run now* in the dashboard or the
    deployment in the dashboard. To take the portal offline without touching the
    API, remove its latest deployment (`railway down --service web --environment
    dev --yes`); the service, domain and variables stay. To roll back the
-   `T21` change entirely, redeploy the commit before it; the `web` service can
-   stay, idle, and costs nothing while it has no deployment.
+   `T21` change entirely, run `railway down --service web --environment <env>
+   --yes`, then redeploy the commit before it; the `web` service can stay, idle,
+   and costs nothing while it has no deployment.
 5. **Lake:** the lake is append-only. A bad ingest run is replaced by running
    `lume ingest --force` for the affected partitions. Readers use the latest
    complete run.
