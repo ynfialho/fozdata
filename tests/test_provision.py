@@ -209,14 +209,23 @@ def test_manifest_services_match_the_deploy_folders() -> None:
     assert app_services() == folders
 
 
-def test_prod_overrides_the_daily_list_and_dev_does_not() -> None:
+def test_prod_overrides_the_daily_list_and_dev_takes_a_sample() -> None:
     config = manifest()
     environments: dict[str, Any] = config["environments"]
     base: str = config["services"]["pipeline"]["variables"]["LUME_JOBS_DAILY"]
     prod: dict[str, str] = environments["prod"]["services"]["pipeline"]["variables"]
     assert "receita_cnpj" not in base
     assert "receita_cnpj" in prod["LUME_JOBS_DAILY"]
-    assert "services" not in environments.get("dev", {})
+    dev: dict[str, str] = environments["dev"]["services"]["pipeline"]["variables"]
+    assert "LUME_JOBS_DAILY" not in dev
+    assert dev["LUME_JOBS_MAX_RECORDS"] == "500"
+    assert "LUME_JOBS_MAX_RECORDS" not in base_variables(config)
+    assert "LUME_JOBS_MAX_RECORDS" not in prod
+
+
+def base_variables(config: dict[str, Any]) -> dict[str, str]:
+    variables: dict[str, str] = config["services"]["pipeline"]["variables"]
+    return variables
 
 
 def test_fresh_environment_is_created_with_everything(empty: Fake) -> None:
@@ -229,6 +238,7 @@ def test_fresh_environment_is_created_with_everything(empty: Fake) -> None:
     assert services["pipeline"]["LUME_DATABASE_URL"] == "${{Postgres.DATABASE_URL}}"
     assert "receita_cnpj" not in services["pipeline"]["LUME_JOBS_DAILY"]
     assert services["api"]["LUME_API_WORKERS"] == "2"
+    assert services["pipeline"]["LUME_JOBS_MAX_RECORDS"] == "500"
     assert "LUME_CGU_API_KEY" not in services["api"]
     assert empty.state["environments"]["dev"]["buckets"] == ["lake"]
     assert SAMPLE_VALUE not in result.stdout + result.stderr
@@ -239,6 +249,8 @@ def test_prod_gets_its_override(empty: Fake) -> None:
     result = empty.run("prod", secrets={"LUME_CGU_API_KEY": SAMPLE_VALUE})
     assert result.returncode == 0, result.stderr
     assert "receita_cnpj" in empty.services("prod")["pipeline"]["LUME_JOBS_DAILY"]
+    assert "LUME_JOBS_MAX_RECORDS" not in empty.services("prod")["pipeline"]
+    assert empty.services("prod")["pipeline"]["LUME_JOBS_LOOKBACK_DAYS"] == "7"
 
 
 def test_second_run_changes_nothing(empty: Fake) -> None:
@@ -283,7 +295,7 @@ def test_rename_keeps_the_service_and_its_variables(tmp_path: Path) -> None:
     services = fake.services("dev")
     assert "ingest" not in services
     assert services["pipeline"]["LUME_CGU_API_KEY"] == "kept"
-    assert services["pipeline"]["LUME_JOBS_LOOKBACK_DAYS"] == "7"
+    assert services["pipeline"]["LUME_JOBS_LOOKBACK_DAYS"] == "2"
     adds = [
         call for call in fake.calls() if call[:3] == ["add", "--service", "pipeline"]
     ]

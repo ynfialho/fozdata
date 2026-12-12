@@ -44,5 +44,12 @@ LUME_JOBS_TIME_BUDGET_SECONDS = "3000"
 renames = { ingest = "pipeline" }
 retired = ["ingest-queue"]
 
+# Dev runs on a small sample: every component flows end to end, the volume does
+# not. Each ingested partition stops at LUME_JOBS_MAX_RECORDS records.
+[environments.dev.services.pipeline.variables]
+LUME_JOBS_LOOKBACK_DAYS = "2"
+LUME_JOBS_MAX_RECORDS = "500"
+LUME_JOBS_QUEUE_SINCE = "2026-12-10"
+
 [environments.prod.services.pipeline.variables]
 LUME_JOBS_DAILY = "pncp:procurements pncp:contracts receita_cnpj:companies receita_cnpj:establishments"

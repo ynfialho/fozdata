@@ -99,6 +99,10 @@ jobs:
               --service "$service" \
               --environment "$RAILWAY_ENVIRONMENT" \
               --message "${commit} ${service}"
+            if [[ "$service" == "pipeline" ]]; then
+              id="$(railway deployment list --service pipeline --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.[0].id // empty')"
+              echo "PIPELINE_DEPLOYMENT=${id}" >>"$GITHUB_ENV"
+            fi
             echo "::endgroup::"
           done
       - name: Wait for the new API deployment, then check its health over HTTPS
@@ -131,20 +135,24 @@ jobs:
             --retry 10 --retry-delay 6 --retry-all-errors "https://${host}/healthz")"
           echo "$body"
           jq -e '.status == "ok"' <<<"$body" >/dev/null
-      - name: Check the new pipeline deployment did not fail
+      - name: Check the pipeline deployment this run created did not fail
         run: |
           set -euo pipefail
+          if [[ -z "${PIPELINE_DEPLOYMENT:-}" ]]; then
+            echo "::error::no pipeline deployment was recorded"
+            exit 1
+          fi
           for attempt in $(seq 1 60); do
-            status="$(railway deployment list --service pipeline --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.[0].status // empty')"
+            status="$(railway deployment list --service pipeline --environment "$RAILWAY_ENVIRONMENT" --json | jq -r --arg id "$PIPELINE_DEPLOYMENT" '.[] | select(.id == $id) | .status')"
             case "$status" in
               FAILED | CRASHED)
-                echo "::error::the newest pipeline deployment is ${status}"
+                echo "::error::pipeline deployment ${PIPELINE_DEPLOYMENT} is ${status}"
                 exit 1
                 ;;
-              SUCCESS | SLEEPING) exit 0 ;;
+              SUCCESS | SLEEPING | REMOVED) exit 0 ;;
             esac
             if [[ "$attempt" -eq 60 ]]; then
-              echo "::error::the newest pipeline deployment is still ${status:-unknown}"
+              echo "::error::pipeline deployment ${PIPELINE_DEPLOYMENT} is still ${status:-unknown}"
               exit 1
             fi
             sleep 10

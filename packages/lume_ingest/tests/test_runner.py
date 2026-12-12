@@ -363,6 +363,23 @@ def test_rejects_partitions_of_another_dataset(
         runner(lake, clock).run(source, None, DAY, DAY)
 
 
+def test_max_records_completes_the_partition_with_a_sample(
+    lake: PrefixedLake, clock: FakeClock
+) -> None:
+    source = rows_source()
+    result = runner(lake, clock, max_records=2).run(source, None, DAY, DAY)[0]
+    assert (result.status, result.records) == ("complete", 2)
+    manifest = latest(lake, Partition("fake", "rows", DAY.isoformat()))
+    assert records_of(lake, manifest) == [
+        {"id": n, "day": DAY.isoformat()} for n in range(2)
+    ]
+
+
+def test_rejects_non_positive_max_records() -> None:
+    with pytest.raises(ValueError, match="max_records"):
+        RunnerConfig(max_records=0)
+
+
 def test_rejects_non_positive_part_size() -> None:
     with pytest.raises(ValueError, match="part_size"):
         RunnerConfig(part_size=0)

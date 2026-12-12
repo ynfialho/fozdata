@@ -28,6 +28,7 @@ ENVIRONMENT = {
     "LUME_JOBS_TIME_BUDGET_SECONDS": str(BUDGET),
     "LUME_TIMEZONE": "America/Sao_Paulo",
 }
+UNLIMITED = {"LUME_JOBS_TIME_BUDGET_SECONDS": "1e9"}
 
 
 def load_module() -> ModuleType:
@@ -142,6 +143,23 @@ def test_daily_hour_runs_the_daily_part_then_the_queue() -> None:
     ]
 
 
+def test_record_cap_is_passed_to_every_ingest() -> None:
+    fake = FakeLume(at(DAILY_HOUR))
+    environment = {"LUME_JOBS_MAX_RECORDS": "500", **UNLIMITED}
+    assert run(make(fake, environment=environment)) == 0
+    ingests = [call for call in fake.calls if call.startswith("ingest")]
+    assert ingests
+    assert all(call.endswith("--max-records 500") for call in ingests)
+    loads = [call for call in fake.calls if call.startswith("load")]
+    assert not [call for call in loads if "--max-records" in call]
+
+
+def test_no_record_cap_by_default() -> None:
+    fake = FakeLume(at(DAILY_HOUR))
+    assert run(make(fake)) == 0
+    assert not [call for call in fake.calls if "--max-records" in call]
+
+
 def test_failed_daily_step_still_transforms_and_exits_1() -> None:
     fake = FakeLume(at(DAILY_HOUR), failing=frozenset({"ingest acme readings --"}))
     assert run(make(fake)) == 1
@@ -179,9 +197,6 @@ def test_failed_day_stops_the_queue_and_exits_1() -> None:
     assert fake.calls[-1] == "ingest acme results --since 2026-12-08"
     assert "load acme results --since 2026-12-08" not in fake.calls
     assert "ingest acme items --since 2026-12-09" not in fake.calls
-
-
-UNLIMITED = {"LUME_JOBS_TIME_BUDGET_SECONDS": "1e9"}
 
 
 def test_loaded_day_is_marked_and_not_run_again() -> None:
@@ -237,6 +252,7 @@ def test_lake_markers_list_and_write_under_their_prefix() -> None:
         ("LUME_JOBS_DAILY_HOUR", "24", "between 0 and 23"),
         ("LUME_JOBS_DAILY_HOUR", "-1", "between 0 and 23"),
         ("LUME_JOBS_LOOKBACK_DAYS", "0", "at least 1"),
+        ("LUME_JOBS_MAX_RECORDS", "0", "at least 1"),
     ],
 )
 def test_out_of_range_settings_are_refused(

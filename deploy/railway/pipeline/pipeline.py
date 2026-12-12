@@ -17,6 +17,9 @@ resumes at the first day and item without one. The queue stops at the first
 failed or blocked day, and never starts a day once
 ``LUME_JOBS_TIME_BUDGET_SECONDS`` have passed since the run began.
 
+When ``LUME_JOBS_MAX_RECORDS`` is set, every ingest passes ``--max-records``,
+so each partition is a sample of at most that many records (for dev).
+
 The exit status is 1 if any step failed. Every command writes to the logs.
 """
 
@@ -67,6 +70,7 @@ class Config:
     daily_hour: int
     budget_seconds: float
     timezone: ZoneInfo
+    max_records: int | None = None
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str]) -> "Config":
@@ -91,12 +95,25 @@ class Config:
                 environ.get("LUME_JOBS_TIME_BUDGET_SECONDS", DEFAULT_BUDGET_SECONDS)
             ),
             timezone=ZoneInfo(environ.get("LUME_TIMEZONE", DEFAULT_TIMEZONE)),
+            max_records=max_records(environ),
         )
 
 
 def _say(line: str) -> None:
     sys.stdout.write(line + "\n")
     sys.stdout.flush()
+
+
+def max_records(environ: Mapping[str, str]) -> int | None:
+    """Read ``LUME_JOBS_MAX_RECORDS``: a per-partition sample cap, unset by default."""
+    raw = environ.get("LUME_JOBS_MAX_RECORDS", "").strip()
+    if not raw:
+        return None
+    cap = int(raw)
+    if cap < 1:
+        msg = f"LUME_JOBS_MAX_RECORDS must be at least 1, not {cap}"
+        raise ValueError(msg)
+    return cap
 
 
 def parse_items(text: str) -> tuple[Item, ...]:
@@ -184,6 +201,11 @@ class Pipeline:
             self.failed = True
         return code
 
+    def _ingest(self, *args: str) -> int:
+        cap = self._config.max_records
+        sample = () if cap is None else ("--max-records", str(cap))
+        return self._lume("ingest", *args, *sample)
+
     def _today(self) -> date:
         return datetime.fromtimestamp(self._clock(), self._config.timezone).date()
 
@@ -201,11 +223,11 @@ class Pipeline:
         since = (until - timedelta(days=self._config.lookback_days - 1)).isoformat()
         window = ("--since", since, "--until", until.isoformat())
         for item in self._config.daily:
-            self._lume("ingest", item.source, item.dataset, *window)
+            self._ingest(item.source, item.dataset, *window)
             self._lume("load", item.source, item.dataset, *window)
         today = ("--since", self._today().isoformat())
         for item in self._config.today:
-            self._lume("ingest", item.source, item.dataset, *today)
+            self._ingest(item.source, item.dataset, *today)
             self._lume("load", item.source, item.dataset, *today)
         for item in self._config.queue:
             self._lume("load", item.source, item.dataset, *window)
@@ -242,7 +264,7 @@ class Pipeline:
     def _queue_day(self, day: str, items: Sequence[Item]) -> bool:
         for item in items:
             window = (item.source, item.dataset, "--since", day)
-            if self._lume("ingest", *window) != 0:
+            if self._ingest(*window) != 0:
                 return False
             if self._lume("load", *window) != 0:
                 return False

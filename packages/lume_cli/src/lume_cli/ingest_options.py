@@ -146,6 +146,7 @@ class IngestOptions:
     cassette: bool
     cassette_dir: Path | None
     today: datetime | None = None
+    max_records: int | None = None
 
     def __post_init__(self) -> None:
         """Require at least one end of the range."""
@@ -179,5 +180,8 @@ class IngestOptions:
         return self.cassette_dir or default_cassette_dir(Path.cwd())
 
     def runner_config(self, base: RunnerConfig) -> RunnerConfig:
-        """Return ``base`` with the clock these options set."""
-        return clocked(base, self.fixed_today, self.cassette_root())
+        """Return ``base`` with the clock and record cap these options set."""
+        config = clocked(base, self.fixed_today, self.cassette_root())
+        if self.max_records is None:
+            return config
+        return replace(config, max_records=self.max_records)

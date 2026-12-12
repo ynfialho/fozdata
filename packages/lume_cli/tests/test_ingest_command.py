@@ -140,6 +140,15 @@ def test_ingest_one_dataset_with_force(lake: PrefixedLake, clock: FakeClock) -> 
     assert forced[0]["run_id"] != first[0]["run_id"]
 
 
+def test_max_records_completes_a_sample(lake: PrefixedLake, clock: FakeClock) -> None:
+    args = ["ingest", "fake", "rows", "--since", DAY, "--max-records", "1"]
+    result = invoke(lake, clock, args)
+    assert result.exit_code == 0, result.output
+    assert [(line["status"], line["records"]) for line in lines(result)] == [
+        ("complete", 1)
+    ]
+
+
 def test_blocked_dependent_exits_non_zero(lake: PrefixedLake, clock: FakeClock) -> None:
     result = invoke(lake, clock, ["ingest", "fake", "doubled", "--since", DAY])
     assert result.exit_code == EXIT_UNHEALTHY
@@ -153,6 +162,7 @@ def test_blocked_dependent_exits_non_zero(lake: PrefixedLake, clock: FakeClock) 
         ["ingest", "other", "--since", DAY],
         ["ingest", "fake", "--since", NEXT_DAY, "--until", DAY],
         ["ingest", "fake"],
+        ["ingest", "fake", "--since", DAY, "--max-records", "0"],
     ],
 )
 def test_usage_errors(lake: PrefixedLake, clock: FakeClock, args: list[str]) -> None:

@@ -5,8 +5,18 @@ Next.js portal (`web/`) is not deployed from here.
 
 | Environment | State | How it changes |
 | --- | --- | --- |
-| `dev` | running | every merge to `main` |
+| `dev` | running on a sample (see below) | every merge to `main` |
 | `prod` | **deferred:** the environment exists but is empty | follow the playbook below, then promote by hand |
+
+`dev` exists to prove the structure, not to hold real volume. Its manifest
+override (`[environments.dev.services.pipeline.variables]` in
+`deploy/railway/environment.toml`) sets a 2-day lookback, starts the queue on a
+recent day and sets `LUME_JOBS_MAX_RECORDS=500`. With that cap every
+`lume ingest` passes `--max-records 500`, so each partition is completed with at
+most 500 records. Every component still runs end to end: ingest, load,
+transform and snapshot. A sampled partition stays sampled; its data lives only
+in dev. `prod` takes no cap. Volume and scale problems belong to the prod
+phase, including a queue day that blocks the daily part (see Overlap).
 
 To stand up or repair an environment, follow
 [`.claude/playbooks/provision-railway-environment.md`](../.claude/playbooks/provision-railway-environment.md).
@@ -75,7 +85,8 @@ step or queue day failed. Every command writes straight to the service logs.
 so runs never overlap. The budget keeps most runs under an hour. A single queue
 day can still take longer: for PNCP items at 0.5 req/s, a day takes about 39
 hours. While that day runs, the hourly runs are skipped, and so is the daily
-part. It resumes in the first 09:00 run after that day finishes.
+part. It resumes in the first 09:00 run after that day finishes. This is
+deferred to the prod phase; dev's record cap keeps its queue days short.
 
 It is one service for two reasons:
 
