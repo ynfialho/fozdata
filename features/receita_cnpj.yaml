@@ -4,6 +4,8 @@
 - id: source.receita_cnpj.companies
   kind: source_dataset
   run: lume ingest receita_cnpj companies --since 2026-11-01 --until 2026-11-01 --cassette
+  live: false
+  live_reason: the monthly dump is several GB, too big for a nightly download
   expect:
     min_records: 1000
     unique: [cnpj_basico]
@@ -28,6 +30,8 @@
 - id: source.receita_cnpj.establishments
   kind: source_dataset
   run: lume ingest receita_cnpj establishments --since 2026-11-01 --until 2026-11-01 --cassette
+  live: false
+  live_reason: the monthly dump is several GB, too big for a nightly download
   expect:
     min_records: 1000
     unique: [[cnpj_basico, cnpj_ordem, cnpj_dv]]

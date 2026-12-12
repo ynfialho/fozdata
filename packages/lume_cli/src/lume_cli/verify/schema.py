@@ -10,15 +10,26 @@ load time instead of a check that silently never runs.
   field names, unique together.
 - ``not_null``: fields that must be present and not null in every record.
 
+A ``source_dataset`` item may set ``live: false`` with a ``live_reason`` to be
+skipped by ``lume verify --live`` (for example a dump too big to download
+nightly).
+
 Fields are top-level keys of a record (lake) or of the ``payload`` column
 (bronze).
 """
 
 import re
 import shlex
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 Name = Annotated[str, StringConstraints(min_length=1)]
 KeySpec = Name | tuple[Name, ...]
@@ -88,6 +99,18 @@ class SourceDatasetItem(_Item):
     kind: Literal["source_dataset"]
     run: str
     expect: RecordExpect = RecordExpect()
+    live: bool = True
+    live_reason: str | None = None
+
+    @model_validator(mode="after")
+    def _live_opt_out_needs_a_reason(self) -> Self:
+        if not self.live and not (self.live_reason or "").strip():
+            msg = "live: false needs a live_reason"
+            raise ValueError(msg)
+        if self.live and self.live_reason is not None:
+            msg = "live_reason only goes with live: false"
+            raise ValueError(msg)
+        return self
 
     @field_validator("run")
     @classmethod
