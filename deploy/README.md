@@ -1,17 +1,24 @@
 # Deploying Lumescope on Railway
 
-The API and the scheduled jobs run on Railway in the `lumescope` project. It has
-two environments: `dev`, which gets every merge to `main`, and `prod`, which only
-changes through a manual promotion. The Next.js portal (`web/`) is not deployed
-from here.
+The API and the scheduled jobs run on Railway in the `lumescope` project. The
+Next.js portal (`web/`) is not deployed from here.
+
+| Environment | State | How it changes |
+| --- | --- | --- |
+| `dev` | running | every merge to `main` |
+| `prod` | **deferred:** the environment exists but is empty | follow the playbook below, then promote by hand |
+
+To stand up or repair an environment, follow
+[`.claude/playbooks/provision-railway-environment.md`](../.claude/playbooks/provision-railway-environment.md).
+It covers the plan check, provisioning, the token, the first deploy, smoke
+checks, rollback and cost.
 
 ## Layout
 
 | Service        | Kind      | Image             | Schedule (UTC)   | What it runs |
 | -------------- | --------- | ----------------- | ---------------- | ------------ |
 | `api`          | web       | `Dockerfile.api`  | always on        | `uvicorn lume_api.http.health:create_served_app`; health check `GET /healthz` |
-| `pipeline`     | cron      | `Dockerfile.jobs` | `0 9 * * *`      | the daily pipeline below |
-| `ingest-queue` | cron      | `Dockerfile.jobs` | `15 * * * *`     | `lume ingest`, day by day from `LUME_JOBS_QUEUE_SINCE` to yesterday, for each `source:dataset` in `LUME_JOBS_QUEUE`; `lume load` for each day that run completed |
+| `pipeline`     | cron      | `Dockerfile.jobs` | `0 * * * *`      | `deploy/railway/pipeline/pipeline.py`: the daily part at `LUME_JOBS_DAILY_HOUR`, then the queue, every hour |
 | `Postgres`     | database  | Railway template  |                  | bronze, silver, gold and `billing` |
 | `Redis`        | database  | Railway template  |                  | rate limits, metering counters and the export queue (Valkey-compatible) |
 | `lake`         | bucket    | Railway bucket    |                  | the lake, snapshots and exports |
@@ -21,99 +28,98 @@ Each service's build and deploy settings live in
 name. Railway no longer reads these files from a service setting, so the deploy
 workflow applies them with `railway environment edit` before every deploy.
 
-### The daily pipeline
+### The pipeline
 
-`pipeline` runs every step of the day in order, in one cron run, over the window
-from `LUME_JOBS_LOOKBACK_DAYS` days ago to yesterday (São Paulo time):
+`pipeline` runs every hour (`deploy/railway/pipeline/pipeline.py`). Days are
+São Paulo dates; the window runs from `LUME_JOBS_LOOKBACK_DAYS` days ago to
+yesterday.
+
+**Daily part:** only in the run that starts at `LUME_JOBS_DAILY_HOUR` (UTC, 9 by
+default). It runs these steps in order:
 
 1. For each `source:dataset` in `LUME_JOBS_DAILY`, `lume ingest`, then
-   `lume load` of the same window. The load runs even when the ingest reported
-   a failed partition, because it only loads complete partitions.
-2. `lume load` of each `source:dataset` in `LUME_JOBS_QUEUE` over the same
-   window. This recovers a day whose queue load failed.
+   `lume load` of the window. The load runs even when the ingest reported a
+   failed partition, because it only loads complete partitions.
+2. `lume load` of each `source:dataset` in `LUME_JOBS_QUEUE` over the window.
+   This recovers a day whose queue load failed.
 3. `lume transform`, once, even if a source failed. A late source should not
    hold back the others.
 4. `lume snapshot <dataset> --delta` for each dataset with `redistributable: true`
    in `packages/lume_datasets/src/lume_datasets/registry.yaml`. While no dataset
    has that flag, the step logs that it wrote nothing.
 
-A failed step is recorded and the run moves on. The run exits non-zero if any
-step failed. Every command writes straight to the service logs.
+**Queue:** in every run. It is for datasets that cannot keep up with one day per
+day.
 
-It is one service, not one cron per step, for two reasons:
+- It goes day by day from `LUME_JOBS_QUEUE_SINCE` to yesterday and runs
+  `lume ingest` for each `source:dataset` in `LUME_JOBS_QUEUE`.
+- It loads a day only when that ingest completed it. A load replaces the
+  partition's rows, so reloading earlier days would keep growing and would
+  churn rows for sync clients.
+- It stops at the first failed or blocked day. The next run retries that day.
+- It never starts a new day once `LUME_JOBS_TIME_BUDGET_SECONDS` (3000 by
+  default) have passed since the run began. A day already started is finished.
+
+A failed step is recorded and the run moves on. The run exits 1 if any daily
+step or queue day failed. Every command writes straight to the service logs.
+
+**Overlap:** Railway skips a cron run while the previous run is still active,
+so runs never overlap. The budget keeps most runs under an hour. A single queue
+day can still take longer: for PNCP items at 0.5 req/s, a day takes about 39
+hours. While that day runs, the hourly runs are skipped, and so is the daily
+part. It resumes in the first 09:00 run after that day finishes.
+
+It is one service for two reasons:
 
 - **Order without fixed times:** each step starts when the previous one ends.
-  With separate crons, a slow ingest would overlap a load scheduled at a fixed
-  hour.
-- **The trial plan's limit of five services:** `api`, `pipeline`, `ingest-queue`,
-  Postgres and Redis fit within it. The bucket is not a service.
+- **Plan limits:** `api`, `pipeline`, Postgres and Redis fit the trial's five
+  services, with one to spare. The bucket is not a service.
 
-Receita CNPJ (`receita_cnpj:companies receita_cnpj:establishments`) can go in
-the prod `LUME_JOBS_DAILY`. Its partitions are monthly, so the daily run skips
-them once they are complete. Keep it out of dev. Its bronze and gold tables
-take tens of GB.
+**Recovery:** if a queue load fails on a day still in the lookback window, the
+next daily part loads it. For an older day, run
+`lume load <source> <dataset> --since <day>` by hand.
 
-### The queue
-
-`ingest-queue` is for datasets that cannot keep up with one day per day, such
-as PNCP items and awards. Railway skips a cron run while the previous run is
-still active, and the runner skips partitions that are already complete.
-Together, they make the service a continuous queue that may run days behind.
-It stops at the first failed or blocked day, and the next run retries it.
-
-The queue loads only the days its own run completed. A load replaces the
-partition's rows, so reloading every earlier day would keep growing and would
-churn rows for sync clients. If a queue load fails on a day that is still in
-the lookback window, the pipeline loads that day the next morning. For an
-older day, run `lume load <source> <dataset> --since <day>` by hand.
-
-Each partition has one writer. `pncp:procurements` belongs to `LUME_JOBS_DAILY`
-only, never to `LUME_JOBS_QUEUE`. When two processes claim the same partition,
-either one of them fails or one repeats the other's work. If a procurements day
-fails and falls out of the lookback window, the queue reports items for that
-day as `blocked` and stops there. Re-run that day by hand:
+**One writer per partition:** `pncp:procurements` belongs to `LUME_JOBS_DAILY`
+only. If a procurements day fails and falls out of the lookback window, the
+queue reports items for that day as `blocked` and stops there. Re-run that day
+by hand:
 
 ```sh
 lume ingest pncp procurements --since <day>
 lume load pncp procurements --since <day>
 ```
 
+**Receita CNPJ** (`receita_cnpj:companies receita_cnpj:establishments`) is in
+the prod `LUME_JOBS_DAILY`. Its partitions are monthly, so the daily part skips
+them once they are complete. It is kept out of dev: its bronze and gold tables
+take tens of GB.
+
 ## Variables
 
-Variables are set in Railway only, never in the repository. `.env.example` lists
-every name. Connections are references to other services, so a rotated
-credential reaches every service on its next deploy:
+`deploy/railway/environment.toml` is the source of truth. It lists:
 
-```sh
-railway variable set --environment dev --service api --skip-deploys \
-  'LUME_DATABASE_URL=${{Postgres.DATABASE_URL}}' \
-  'LUME_VALKEY_URL=${{Redis.REDIS_URL}}' \
-  'LUME_LAKE_ENDPOINT_URL=${{lake.ENDPOINT}}' \
-  'LUME_LAKE_BUCKET=${{lake.BUCKET}}' \
-  'LUME_LAKE_ACCESS_KEY=${{lake.ACCESS_KEY_ID}}' \
-  'LUME_LAKE_SECRET_KEY=${{lake.SECRET_ACCESS_KEY}}' \
-  'LUME_LAKE_REGION=auto' \
-  'LUME_TIMEZONE=America/Sao_Paulo'
-```
+- the databases and the bucket;
+- every app service's variables, as literal values or Railway references
+  (`${{Postgres.DATABASE_URL}}`, `${{lake.BUCKET}}`);
+- the secrets, by name only;
+- per-environment overrides. Prod adds Receita CNPJ to `LUME_JOBS_DAILY`; dev
+  does not.
 
-Both job services get the same connection variables.
+`deploy/railway/provision.sh [--dry-run] <environment>` makes Railway match the
+manifest:
 
-- **`pipeline`** also gets `LUME_JOBS_DAILY`, `LUME_JOBS_LOOKBACK_DAYS` (7) and
-  `LUME_CGU_API_KEY`. It references the queue list instead of copying it.
-- **`ingest-queue`** gets `LUME_JOBS_QUEUE` and `LUME_JOBS_QUEUE_SINCE`.
+- It creates what is missing, renames the services listed under `renames` and
+  sets every variable whose raw value differs.
+- It stops the services listed under `retired`: it removes their latest
+  deployment and their cron schedule, and keeps the service. Deleting a
+  retired service needs a human decision.
+- It never deletes anything.
+- It sets a secret only when Railway does not have it yet. The value comes from
+  an environment variable of the same name or from a `KEY=VALUE` line on stdin,
+  and is never printed.
 
-```sh
-railway variable set --environment dev --service pipeline --skip-deploys \
-  'LUME_JOBS_DAILY=pncp:procurements pncp:contracts cgu_sanctions:ceis cgu_sanctions:cnep' \
-  'LUME_JOBS_LOOKBACK_DAYS=7' \
-  'LUME_JOBS_QUEUE=${{ingest-queue.LUME_JOBS_QUEUE}}'
-```
-
-Pass a secret on stdin so it stays out of the shell history:
-
-```sh
-railway variable set LUME_CGU_API_KEY --stdin --environment dev --service pipeline
-```
+Values live only in Railway, never in the repository. `.env.example` lists the
+names for local runs.
 
 Do not set `LUME_PORTAL_SHOW_SANCTIONS` here. The portal is not deployed from
 this project.

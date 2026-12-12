@@ -3,6 +3,6 @@ builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile.jobs"
 
 [deploy]
-cronSchedule = "0 9 * * *"
+cronSchedule = "0 * * * *"
 restartPolicyType = "NEVER"
-startCommand = "sh -c 'set -u; until=$(date -d yesterday +%F); since=$(date -d \"${LUME_JOBS_LOOKBACK_DAYS:-7} days ago\" +%F); status=0; for item in ${LUME_JOBS_DAILY:-}; do lume ingest \"${item%%:*}\" \"${item#*:}\" --since \"$since\" --until \"$until\" || status=1; lume load \"${item%%:*}\" \"${item#*:}\" --since \"$since\" --until \"$until\" || status=1; done; for item in ${LUME_JOBS_QUEUE:-}; do lume load \"${item%%:*}\" \"${item#*:}\" --since \"$since\" --until \"$until\" || status=1; done; lume transform || status=1; datasets=$(python -c \"from lume_datasets.registry import load_registry; print(*(d.name for d in load_registry() if d.redistributable))\") || status=1; if [ -z \"$datasets\" ]; then echo \"no redistributable dataset; no snapshot written\"; fi; for d in $datasets; do lume snapshot \"$d\" --delta || status=1; done; exit $status'"
+startCommand = "python /app/pipeline.py"
