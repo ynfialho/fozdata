@@ -574,3 +574,95 @@ def test_gold_follows_source_recency_and_tombstones_vanished_keys(
         assert new == (True,)
         build(scratch_database)
         assert snapshot(connection) == after
+
+
+DROPPED_SUPPLIER_NAMES = {
+    "DROP-START": "12345678901 ACME LTDA",
+    "DROP-MIDDLE": "ACME 12345678901 LTDA",
+    "DROP-END": "ACME LTDA 12345678901",
+    "DROP-FORMATTED": "ACME 123.456.789-01 LTDA",
+    "DROP-GLUED": "ACME12345678901",
+}
+MASKED_BUYER_NAMES = {
+    "KEEP-START": ("12345678901 CITY HALL", "CITY HALL"),
+    "KEEP-MIDDLE": ("CITY 123.456.789-01 HALL", "CITY HALL"),
+    "KEEP-END": ("CITY HALL 12345678901", "CITY HALL"),
+}
+
+
+def test_silver_contracts_drop_supplier_names_with_a_person_id(
+    scratch_database: str,
+) -> None:
+    with psycopg.connect(scratch_database, autocommit=True) as connection:
+        load_sample(connection)
+        contract = first_payload(connection, "pncp__contracts", tipoPessoa="PJ")
+        for control, name in DROPPED_SUPPLIER_NAMES.items():
+            insert(
+                connection,
+                "pncp__contracts",
+                "2026-12-06",
+                {
+                    **contract,
+                    "numeroControlePNCP": control,
+                    "nomeRazaoSocialFornecedor": name,
+                },
+            )
+        for control, (raw, _) in MASKED_BUYER_NAMES.items():
+            insert(
+                connection,
+                "pncp__contracts",
+                "2026-12-06",
+                {
+                    **contract,
+                    "numeroControlePNCP": control,
+                    "nomeRazaoSocialFornecedor": "ACME LTDA",
+                    "orgaoEntidade": {**contract["orgaoEntidade"], "razaoSocial": raw},
+                },
+            )
+        insert(
+            connection,
+            "pncp__contracts",
+            "2026-12-06",
+            {
+                **contract,
+                "numeroControlePNCP": "KEEP-NO-NAME",
+                "nomeRazaoSocialFornecedor": None,
+            },
+        )
+        build(scratch_database)
+        rows = connection.execute(
+            "SELECT contract_id, buyer_name, supplier_name "
+            "FROM silver.pncp__contracts "
+            "WHERE contract_id LIKE 'KEEP-%' OR contract_id LIKE 'DROP-%'"
+        ).fetchall()
+        found = {
+            contract_id: (buyer, supplier) for contract_id, buyer, supplier in rows
+        }
+        assert not [key for key in found if key.startswith("DROP-")]
+        for control, (_, expected) in MASKED_BUYER_NAMES.items():
+            assert found[control] == (expected, "ACME LTDA")
+        assert found["KEEP-NO-NAME"][1] is None
+
+
+def test_silver_awards_keep_and_mask_a_supplier_name_with_a_person_id(
+    scratch_database: str,
+) -> None:
+    with psycopg.connect(scratch_database, autocommit=True) as connection:
+        load_sample(connection)
+        award = first_payload(connection, "pncp__awards", tipoPessoa="PJ")
+        insert(
+            connection,
+            "pncp__awards",
+            "2026-12-06",
+            {
+                **award,
+                "sequencialResultado": 98,
+                "nomeRazaoSocialFornecedor": "ACME 12345678901 LTDA",
+            },
+        )
+        build(scratch_database)
+        masked = fetch_one(
+            connection,
+            "SELECT supplier_name FROM silver.pncp__awards WHERE result_no = 98",
+        )
+        assert masked == ("ACME LTDA",)
