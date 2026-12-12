@@ -42,3 +42,5 @@ select
     latest.run_id,
     latest.loaded_at
 from latest
+where
+    not {{ has_person_id("latest.payload ->> 'nomeRazaoSocialFornecedor'") }}

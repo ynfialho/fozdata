@@ -21,13 +21,26 @@
     )::numeric
 {%- endmacro %}
 
+{% macro person_id_digits() -%}
+    [0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2}
+{%- endmacro %}
+
+{% macro has_person_id(expression) -%}
+    coalesce(
+        {{ expression }}
+        ~ '(^|[^0-9])({{ person_id_digits() }})([^0-9]|$)',
+        false
+    )
+{%- endmacro %}
+
 {% macro without_person_id(expression) -%}
     nullif(
         trim(
             regexp_replace(
                 {{ expression }},
-                '\s*([0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2})\s*$',
-                ''
+                '[\s/,;:-]*(?<![0-9])({{ person_id_digits() }})(?![0-9])[\s/,;:-]*',
+                ' ',
+                'g'
             )
         ),
         ''
