@@ -9,7 +9,7 @@ with latest as (
 select
     latest.payload ->> 'numeroControlePNCPCompra' as procurement_id,
     (latest.payload ->> 'numeroItem')::integer as item_no,
-    latest.payload ->> 'descricao' as description,
+    {{ without_person_id("latest.payload ->> 'descricao'") }} as description,
     latest.payload ->> 'materialOuServicoNome' as item_kind,
     latest.payload ->> 'unidadeMedida' as unit,
     (latest.payload ->> 'quantidade')::numeric as quantity,
