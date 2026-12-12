@@ -17,11 +17,11 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 import click
 import psycopg
-from lume_bronze.ddl import ensure_table
+from lume_bronze.ddl import ensure_table, table_name
 from lume_bronze.loader import connect
 from lume_common.settings import Settings
 from lume_ingest.registry import Registry, load_registry
@@ -140,31 +140,65 @@ def dbt_arguments(
     return arguments
 
 
+def connection_url(database_url: str, environment: Mapping[str, str]) -> str:
+    """Return the URL with the sslmode and connect_timeout dbt will use."""
+    query = urlencode(
+        {
+            "sslmode": environment["LUME_DBT_SSLMODE"],
+            "connect_timeout": environment["LUME_DBT_CONNECT_TIMEOUT"],
+        }
+    )
+    return urlunsplit(urlsplit(database_url)._replace(query=query))
+
+
+def failure_reason(error: Exception) -> str:
+    """Return the first line of an error, or its type when the message is empty."""
+    lines = str(error).strip().splitlines()
+    return lines[0] if lines else type(error).__name__
+
+
 def ensure_bronze_tables(
     registry: Registry, database_url: str, connector: Connector
 ) -> None:
     """Create the empty bronze table of every registered dataset still missing.
 
-    Existing tables are left as they are. Broken sources are skipped, and no
-    connection opens when nothing is registered. Raises click.ClickException
-    when Postgres cannot be reached.
+    Existing tables are left as they are. Broken sources and datasets whose
+    table name is invalid are skipped with a warning on stderr, and no
+    connection opens when nothing valid is registered. Raises
+    click.ClickException when Postgres cannot be reached or a table cannot be
+    created.
     """
-    pairs = [
-        (source.name, dataset.name)
-        for source in registry.sources.values()
-        for dataset in source.datasets
-    ]
-    if not pairs:
+    for name, reason in sorted(registry.broken.items()):
+        click.echo(f"warning: skipping broken source {name!r}: {reason}", err=True)
+    tables: list[tuple[str, str]] = []
+    for source in registry.sources.values():
+        for dataset in source.datasets:
+            try:
+                table_name(source.name, dataset.name)
+            except ValueError as error:
+                click.echo(
+                    f"warning: skipping {source.name}/{dataset.name}: {error}",
+                    err=True,
+                )
+            else:
+                tables.append((source.name, dataset.name))
+    if not tables:
         return
     try:
         connection = connector(database_url)
-        with connection:
-            for source, dataset in pairs:
-                ensure_table(connection, source, dataset)
-    except psycopg.OperationalError as error:
-        reason = str(error).strip().splitlines()[0] if str(error).strip() else ""
-        msg = f"cannot connect to Postgres: {reason}"
+    except psycopg.Error as error:
+        msg = f"cannot connect to Postgres: {failure_reason(error)}"
         raise click.ClickException(msg) from error
+    with connection:
+        for source, dataset in tables:
+            try:
+                ensure_table(connection, source, dataset)
+            except psycopg.Error as error:
+                msg = (
+                    f"cannot create bronze table {table_name(source, dataset)}: "
+                    f"{failure_reason(error)}"
+                )
+                raise click.ClickException(msg) from error
 
 
 def transform_command(
@@ -194,7 +228,9 @@ def transform_command(
         folder = project_dir or default_project_dir(Path.cwd())
         database_url = settings().database_url
         environment = dbt_environment(database_url)
-        ensure_bronze_tables(registry(), database_url, connector)
+        ensure_bronze_tables(
+            registry(), connection_url(database_url, environment), connector
+        )
         code = runner(dbt_arguments(folder, full_refresh, select), environment)
         if code != 0:
             raise SystemExit(code)
