@@ -6,11 +6,18 @@ so the ingest and the audit see the same day even across midnight. After the
 ingest succeeds, the records of the last complete run of every partition of
 the range on that day are read from the lake and audited together. A
 partition with no complete run fails the item.
+
+With ``live`` the item's recorded range and cassette flags are dropped: the
+ingest runs against the real source from yesterday to today (the closed day
+for daily sources, the current listing for snapshot ones), and the record
+count only has to reach one, since the item's count describes its cassette.
 """
+
+from datetime import timedelta
 
 import click
 from lume_ingest.manifest import ManifestStore, read_files
-from lume_ingest.runner import config_today
+from lume_ingest.runner import config_today, wall_today
 
 from lume_cli.ingest_options import IngestOptions
 from lume_cli.verify.audit import RecordAudit
@@ -18,6 +25,29 @@ from lume_cli.verify.context import PASSED, Context, Outcome, failed
 from lume_cli.verify.schema import INGEST, SourceDatasetItem
 
 TODAY = "--today"
+_VALUE_FLAGS = frozenset({"--since", "--until", "--today", "--cassette-dir"})
+_BARE_FLAGS = frozenset({"--cassette"})
+LIVE_MIN_RECORDS = 1
+
+
+def live_argv(argv: tuple[str, ...], context: Context) -> tuple[str, ...]:
+    """Return ``argv`` aimed at the real source, from yesterday to today."""
+    source = context.registry.sources.get(argv[1])
+    if source is None:
+        return argv
+    today = wall_today(context.runner_config, source)
+    kept: list[str] = []
+    words = iter(argv)
+    for word in words:
+        flag = word.split("=", 1)[0]
+        if flag in _VALUE_FLAGS:
+            if "=" not in word:
+                next(words, None)
+        elif flag not in _BARE_FLAGS:
+            kept.append(word)
+    first = (today - timedelta(days=1)).isoformat()
+    last = today.isoformat()
+    return (*kept, "--since", first, "--until", last, TODAY, last)
 
 
 def _pinned(argv: tuple[str, ...], context: Context) -> tuple[str, ...]:
@@ -37,10 +67,11 @@ def _pinned(argv: tuple[str, ...], context: Context) -> tuple[str, ...]:
     return (*argv, TODAY, today.isoformat())
 
 
-def check(item: SourceDatasetItem, context: Context) -> Outcome:
+def check(item: SourceDatasetItem, context: Context, *, live: bool = False) -> Outcome:
     """Fix today, run the item's ``lume ingest`` on it and audit the lake."""
     try:
-        argv = _pinned(item.argv, context)
+        argv = live_argv(item.argv, context) if live else item.argv
+        argv = _pinned(argv, context)
     except click.ClickException as error:
         return failed(f"`lume {' '.join(item.argv)}`: {error.format_message()}")
     failure = context.run_all([argv])
@@ -60,7 +91,10 @@ def check(item: SourceDatasetItem, context: Context) -> Outcome:
         options.runner_config(context.runner_config), source, dataset, first, last
     )
     store = ManifestStore(lake)
-    audit = RecordAudit(item.expect)
+    expect = item.expect
+    if live:
+        expect = expect.model_copy(update={"min_records": LIVE_MIN_RECORDS})
+    audit = RecordAudit(expect)
     incomplete: list[str] = []
     partitions = dataset.partitions(first, last, today)
     for partition in sorted(partitions, key=lambda p: p.key):

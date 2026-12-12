@@ -41,6 +41,7 @@ from lume_cli.verify.report import (
 )
 from lume_cli.verify.schema import (
     KINDS,
+    SOURCE_DATASET,
     ApiRouteItem,
     BronzeTableItem,
     Item,
@@ -61,11 +62,11 @@ class InvalidFeatureMapError(click.ClickException):
     exit_code = EXIT_INVALID
 
 
-def run_item(item: Item, context: Context) -> Outcome:
+def run_item(item: Item, context: Context, *, live: bool = False) -> Outcome:
     """Run the executor registered for the item's kind."""
     match item:
         case SourceDatasetItem():
-            return source_dataset.check(item, context)
+            return source_dataset.check(item, context, live=live)
         case BronzeTableItem():
             return bronze_table.check(item, context)
         case ApiRouteItem():
@@ -74,10 +75,10 @@ def run_item(item: Item, context: Context) -> Outcome:
             return page.check(item, context)
 
 
-def guarded(item: Item, context: Context) -> Outcome:
+def guarded(item: Item, context: Context, *, live: bool = False) -> Outcome:
     """Run an item, turning any error into that item's failure."""
     try:
-        return run_item(item, context)
+        return run_item(item, context, live=live)
     except Exception as error:
         logger.exception("%s raised", item.id)
         return failed(f"{type(error).__name__}: {error}")
@@ -159,6 +160,14 @@ def verify_command(context: Context) -> click.Command:
         ),
     )
     @click.option(
+        "--live",
+        is_flag=True,
+        help=(
+            "Check source_dataset items against the real sources: ingest from "
+            "yesterday to today, no cassette, at least one record."
+        ),
+    )
+    @click.option(
         "--report-dir",
         type=click.Path(file_okay=False, path_type=Path),
         default=REPORT_DIR,
@@ -169,9 +178,14 @@ def verify_command(context: Context) -> click.Command:
         kind: str | None,
         ids: tuple[str, ...],
         features: tuple[Path, ...],
+        live: bool,
         report_dir: Path,
     ) -> None:
         """Run feature map items and report PASS, FAIL or SKIP for each."""
+        if live and kind not in (None, SOURCE_DATASET):
+            msg = f"--live only checks {SOURCE_DATASET} items, not --kind {kind}"
+            raise click.UsageError(msg)
+        kind = SOURCE_DATASET if live else kind
         clear_reports(report_dir)
         searched = list(features) or [default_features(Path.cwd())]
         paths = expand(searched)
@@ -195,7 +209,7 @@ def verify_command(context: Context) -> click.Command:
             for located in selected:
                 item = located.item
                 started = time.monotonic()
-                outcome = guarded(item, shared_context)
+                outcome = guarded(item, shared_context, live=live)
                 elapsed = time.monotonic() - started
                 reports.append(
                     ItemReport.of(item.id, item.kind, located.where, outcome, elapsed)
