@@ -1,9 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { constantTimeEqualText, LOGIN_PATH, loginUrl, readSession, SESSION_COOKIE } from "@/lib/auth";
+import { constantTimeEqualText, LOGIN_PATH, loginUrl, LOGOUT_PATH, readSession, SESSION_COOKIE } from "@/lib/auth";
 import { loadAuthConfig } from "@/lib/config";
 
-const PUBLIC_PATHS = new Set([LOGIN_PATH, "/robots.txt"]);
+const PUBLIC_PATHS = new Set([LOGIN_PATH, LOGOUT_PATH, "/robots.txt"]);
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname, search } = request.nextUrl;

@@ -1,6 +1,7 @@
 export const SESSION_COOKIE = "lume_session";
 export const SESSION_TTL_SECONDS = 12 * 60 * 60;
 export const LOGIN_PATH = "/entrar";
+export const LOGOUT_PATH = "/sair";
 export const MIN_ITERATIONS = 210_000;
 export const DEFAULT_ITERATIONS = 600_000;
 export const FAILED_LOGINS_PER_WINDOW = 5;
@@ -12,6 +13,7 @@ const KEY_BITS = 256;
 const MIN_SECRET_LENGTH = 32;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const ORIGIN = "http://lumescope.invalid";
+const CLOSED_NEXT_PATHS = new Set([LOGIN_PATH, LOGOUT_PATH]);
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -166,7 +168,12 @@ export function safeNext(next: string | null | undefined): string {
   }
   try {
     const url = new URL(next, ORIGIN);
-    if (url.origin !== ORIGIN || url.pathname === LOGIN_PATH) {
+    if (
+      url.origin !== ORIGIN ||
+      url.pathname.startsWith("//") ||
+      url.pathname.startsWith("/\\") ||
+      CLOSED_NEXT_PATHS.has(url.pathname)
+    ) {
       return "/";
     }
     return `${url.pathname}${url.search}${url.hash}`;
