@@ -135,6 +135,36 @@ jobs:
             --retry 10 --retry-delay 6 --retry-all-errors "https://${host}/healthz")"
           echo "$body"
           jq -e '.status == "ok"' <<<"$body" >/dev/null
+      - name: Wait for the new web deployment, then check the portal over HTTPS
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            status="$(railway deployment list --service web --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.[0].status // empty')"
+            case "$status" in
+              SUCCESS) break ;;
+              FAILED | CRASHED | REMOVED | SKIPPED)
+                echo "::error::the newest web deployment is ${status}"
+                exit 1
+                ;;
+            esac
+            if [[ "$attempt" -eq 60 ]]; then
+              echo "::error::the newest web deployment is still ${status:-unknown}"
+              exit 1
+            fi
+            sleep 10
+          done
+          domain="$(railway domain list --service web --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.domains[0].domain // empty')"
+          if [[ ! "$domain" =~ ^[A-Za-z0-9.-]+$ ]]; then
+            echo "::error::the web service has no usable domain: '${domain}'"
+            exit 1
+          fi
+          curl --fail --silent --show-error --proto '=https' --max-redirs 0 \
+            --retry 10 --retry-delay 6 --retry-all-errors "https://${domain}/" >/dev/null
+          robots="$(curl --fail --silent --show-error --proto '=https' --max-redirs 0 "https://${domain}/robots.txt")"
+          echo "$robots"
+          if [[ "$RAILWAY_ENVIRONMENT" != "prod" ]]; then
+            grep -qx 'Disallow: /' <<<"$robots"
+          fi
       - name: Check the pipeline deployment this run created did not fail
         run: |
           set -euo pipefail

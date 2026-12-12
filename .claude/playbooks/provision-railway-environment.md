@@ -11,7 +11,7 @@ the manifest. The examples use the environment `staging` and the daily item
 | Name | Type | Example | Notes |
 | --- | --- | --- | --- |
 | `environment` | lowercase kebab-case | `staging` | Railway environment and GitHub environment of the same name |
-| `secrets` | list of variable names | `LUME_CGU_API_KEY` | every name under `secrets` in the manifest; values come from the user |
+| `secrets` | list of variable names | `LUME_CGU_API_KEY` | every name under `secrets` in the manifest; values come from the user, or for `LUME_PORTAL_API_KEY` from a `pro` key issued in the API container (`deploy/README.md`, The portal) |
 
 ## Preconditions
 
@@ -76,6 +76,10 @@ password need a human decision. This playbook never takes them.
      using the snippet in `deploy/README.md`.
    - `curl -fsS -H "Authorization: Bearer <key>" https://<api-domain>/v1/me`
      returns 200 and the plan.
+   - Portal: `curl -fsS https://<web-domain>/robots.txt` (the domain comes from
+     `railway domain list --service web --environment <environment> --json`)
+     answers `Disallow: /` unless the environment sets `LUME_PORTAL_INDEXING=true`,
+     and `/fornecedor/<cnpj>` of a supplier the API knows answers 200.
    - Revoke the key in the same shell:
      `UPDATE billing.api_keys SET revoked_at = now() WHERE id = <key_id>`. The
      API caches keys for up to 60 seconds.

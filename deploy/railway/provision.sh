@@ -2,8 +2,9 @@
 # Provision one Lumescope environment on Railway from deploy/railway/environment.toml.
 # Usage: deploy/railway/provision.sh [--dry-run] [--secrets-stdin] <environment>
 #
-# Idempotent: creates the environment, the databases, the bucket and the app
-# services that are missing, renames services listed under
+# Idempotent: creates the environment, the databases, the bucket, the app
+# services and the public domains (services with public_domain = true) that are
+# missing, renames services listed under
 # [environments.<name>].renames, stops the services listed under retired (removes
 # their latest deployment and cron schedule, keeps the service), and sets every
 # variable whose raw value differs. It never deletes a service, volume or bucket.
@@ -65,8 +66,10 @@ shared = config.get("app_variables", {})
 overrides = override.get("services", {})
 for name, service in config.get("services", {}).items():
     print(f"service\t{name}")
+    if service.get("public_domain", False):
+        print(f"domain\t{name}")
     variables = {
-        **shared,
+        **(shared if service.get("shared_variables", True) else {}),
         **service.get("variables", {}),
         **overrides.get(name, {}).get("variables", {}),
     }
@@ -226,6 +229,18 @@ while IFS=$'\t' read -r kind first _; do
     railway api \
       'mutation u($s: String!, $e: String!) { serviceInstanceUpdate(serviceId: $s, environmentId: $e, input: {cronSchedule: null}) }' \
       --variables "$(jq -nc --arg s "$retired_id" --arg e "$env_id" '{s: $s, e: $e}')" >/dev/null
+  fi
+done <<<"$plan"
+
+while IFS=$'\t' read -r kind first _; do
+  [[ "$kind" == "domain" ]] || continue
+  domains=""
+  if has_service "$first"; then
+    domains="$(railway domain list --service "$first" --environment "$environment" --json |
+      jq -r '.domains[].domain')"
+  fi
+  if [[ -z "$domains" ]] && change "add a public domain to service $first"; then
+    railway domain --service "$first" --environment "$environment" --json >/dev/null
   fi
 done <<<"$plan"
 

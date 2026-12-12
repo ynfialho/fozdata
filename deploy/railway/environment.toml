@@ -27,6 +27,7 @@ LUME_LOG_LEVEL = "INFO"
 
 [services.api.variables]
 LUME_API_WORKERS = "2"
+PORT = "8080"
 
 [services.pipeline]
 secrets = ["LUME_CGU_API_KEY"]
@@ -39,6 +40,18 @@ LUME_JOBS_QUEUE = "pncp:procurement_items pncp:awards"
 LUME_JOBS_QUEUE_SINCE = "2026-12-08"
 LUME_JOBS_DAILY_HOUR = "9"
 LUME_JOBS_TIME_BUDGET_SECONDS = "3000"
+
+[services.web]
+public_domain = true
+shared_variables = false
+secrets = ["LUME_PORTAL_API_KEY"]
+
+[services.web.variables]
+LUME_PORTAL_API_URL = "http://${{api.RAILWAY_PRIVATE_DOMAIN}}:${{api.PORT}}"
+LUME_PORTAL_API_DOCS_URL = "https://${{api.RAILWAY_PUBLIC_DOMAIN}}/openapi.json"
+LUME_PORTAL_SITE_URL = "https://${{RAILWAY_PUBLIC_DOMAIN}}"
+LUME_PORTAL_SHOW_SANCTIONS = "false"
+LUME_PORTAL_INDEXING = "false"
 
 [environments.dev]
 renames = { ingest = "pipeline" }
@@ -53,3 +66,6 @@ LUME_JOBS_QUEUE_SINCE = "2026-12-10"
 
 [environments.prod.services.pipeline.variables]
 LUME_JOBS_DAILY = "pncp:procurements pncp:contracts receita_cnpj:companies receita_cnpj:establishments"
+
+[environments.prod.services.web.variables]
+LUME_PORTAL_INDEXING = "true"
