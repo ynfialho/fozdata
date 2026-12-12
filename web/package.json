@@ -13,7 +13,8 @@
     "start": "next start",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "hash-password": "node --experimental-strip-types --no-warnings scripts/hash-password.ts"
   },
   "dependencies": {
     "next": "16.5.1",

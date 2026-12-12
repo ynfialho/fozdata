@@ -1,5 +1,7 @@
 import "server-only";
 
+import { secureCookie } from "@/lib/auth";
+
 export interface PortalConfig {
   apiUrl: string;
   apiKey: string;
@@ -7,6 +9,13 @@ export interface PortalConfig {
   apiDocsUrl: string;
   alertsUrl: string | null;
   showSanctions: boolean;
+}
+
+export interface AuthConfig {
+  user: string;
+  passwordHash: string;
+  sessionSecret: string;
+  secureCookie: boolean;
 }
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
@@ -30,5 +39,14 @@ export function loadConfig(): PortalConfig {
     apiDocsUrl: process.env["LUME_PORTAL_API_DOCS_URL"] || `${apiUrl}/openapi.json`,
     alertsUrl: alerts === "" ? null : alerts,
     showSanctions: TRUE_VALUES.has(flag.toLowerCase()),
+  };
+}
+
+export function loadAuthConfig(): AuthConfig {
+  return {
+    user: required("LUME_PORTAL_AUTH_USER"),
+    passwordHash: required("LUME_PORTAL_AUTH_PASSWORD_HASH"),
+    sessionSecret: required("LUME_PORTAL_SESSION_SECRET"),
+    secureCookie: secureCookie(process.env["LUME_PORTAL_SITE_URL"] ?? "http://localhost:3000"),
   };
 }

@@ -1,6 +1,16 @@
-# Public pages. `lume verify` serves the built portal (web/) over this
-# repository's API and opens each page in Chromium; screenshots go to
-# .verify/screens/<id>.png. Build first: pnpm --dir web build.
+# Portal pages. `lume verify` serves the built portal (web/) over this
+# repository's API, signs in through /entrar (unless `login: false`) and opens
+# each page in Chromium; screenshots go to .verify/screens/<id>.png. Build
+# first: pnpm --dir web build.
+- id: web.login_required
+  kind: page
+  url: /fornecedor/{sample.supplier_cnpj}
+  login: false
+  expect:
+    redirect_to: /entrar?next=%2Ffornecedor%2F{sample.supplier_cnpj}
+    status: 200
+    contains: ["Entrar", "Usuário", "Senha"]
+    screenshot: true
 - id: web.supplier_profile
   kind: page
   url: /fornecedor/{sample.supplier_cnpj}

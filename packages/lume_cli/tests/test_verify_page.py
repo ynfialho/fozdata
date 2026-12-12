@@ -7,44 +7,61 @@ from typing import Any
 
 import click
 import pytest
-from fake_source.site import static_site
+from fake_source.site import CREDENTIALS, static_site
 from lume_cli.main import build_cli
 from lume_cli.verify.context import FAILED, PASSED, Context, Outcome, no_web
 from lume_cli.verify.page import check
 from lume_cli.verify.schema import PageItem
 from lume_cli.verify.web_site import (
+    CREDENTIAL_ENVS,
     SiteError,
+    auth_env,
     clear_isr_cache,
     find_web_dir,
     free_ports,
+    password_hash,
     portal,
     stop,
+    verify_credentials,
     wait_until_up,
 )
 from lume_ingest.registry import Registry
 from pydantic import ValidationError
 
+MIN_MADE_UP_LENGTH = 24
+MIN_SECRET_LENGTH = 32
 
-def context(tmp_path: Path) -> Context:
+
+def context(tmp_path: Path, credentials: tuple[str, str] | None = None) -> Context:
     base = build_cli(load=lambda: Registry(sources={}))
     return Context(
         base,
         Registry(sources={}),
         lambda: pytest.fail("no lake"),
         lambda: pytest.fail("no database"),
-        web=static_site,
+        web=lambda: static_site(credentials),
         screens_dir=tmp_path / "screens",
     )
 
 
-def item(url: str, **expect: Any) -> PageItem:
+def item(url: str, login: bool = True, **expect: Any) -> PageItem:
     return PageItem.model_validate(
-        {"id": "web.t", "kind": "page", "url": url, "expect": expect}
+        {"id": "web.t", "kind": "page", "url": url, "login": login, "expect": expect}
     )
 
 
 def run(tmp_path: Path, url: str, **expect: Any) -> Outcome:
     return check(item(url, **expect), context(tmp_path))
+
+
+def run_signed(
+    tmp_path: Path,
+    url: str,
+    credentials: tuple[str, str] = CREDENTIALS,
+    login: bool = True,
+    **expect: Any,
+) -> Outcome:
+    return check(item(url, login, **expect), context(tmp_path, credentials))
 
 
 def test_a_page_with_every_expectation_passes_and_is_screenshotted(
@@ -220,3 +237,73 @@ def test_the_portal_needs_pnpm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr("lume_cli.verify.web_site.shutil.which", nothing)
     with pytest.raises(SiteError, match="pnpm is not installed"), portal():
         pytest.fail("not started")
+
+
+def test_the_browser_signs_in_before_opening_a_protected_page(
+    tmp_path: Path, chromium: None
+) -> None:
+    outcome = run_signed(tmp_path, "/privado", contains=["private"])
+    assert outcome == Outcome(PASSED)
+
+
+def test_wrong_credentials_fail_the_item(tmp_path: Path, chromium: None) -> None:
+    outcome = run_signed(tmp_path, "/privado", credentials=(CREDENTIALS[0], "wrong"))
+    assert outcome.status == FAILED
+    assert outcome.reasons == ("signing in as 'ana' did not leave /entrar",)
+
+
+def test_a_redirect_without_a_session_is_proven(tmp_path: Path, chromium: None) -> None:
+    outcome = run_signed(
+        tmp_path,
+        "/privado",
+        login=False,
+        redirect_to="/entrar?next=%2Fprivado",
+        contains=["Entrar"],
+    )
+    assert outcome == Outcome(PASSED)
+
+
+def test_a_wrong_redirect_is_named(tmp_path: Path, chromium: None) -> None:
+    outcome = run_signed(
+        tmp_path, "/privado", login=False, redirect_to="/entrar", contains=["Entrar"]
+    )
+    assert outcome.reasons == (
+        "redirect to '/entrar?next=%2Fprivado', expected '/entrar'",
+    )
+    signed = run_signed(tmp_path, "/privado", redirect_to="/entrar")
+    assert signed.reasons == ("status 200, expected a 307 to /entrar",)
+
+
+def test_the_page_signs_in_by_default_and_redirects_must_be_paths() -> None:
+    assert item("/").login is True
+    with pytest.raises(ValidationError):
+        item("/", redirect_to="https://evil.example/")
+
+
+def test_the_password_hash_matches_the_portal_format() -> None:
+    salt = bytes(range(16))
+    stored = password_hash("pw", salt)
+    assert stored == (
+        "pbkdf2_sha256$210000$AAECAwQFBgcICQoLDA0ODw$"
+        "wkhdQ1kgUE2p9E8L3tPiNpxXEnMmAwHaXfLeo-0YT4c"
+    )
+    assert password_hash("pw") != password_hash("pw")
+
+
+def test_credentials_come_from_the_environment_or_are_made_up() -> None:
+    assert verify_credentials(dict(zip(CREDENTIAL_ENVS, ("u", "p"), strict=True))) == (
+        "u",
+        "p",
+    )
+    user, password = verify_credentials({})
+    assert user == "lume-verify"
+    assert len(password) >= MIN_MADE_UP_LENGTH
+    assert verify_credentials({})[1] != password
+
+
+def test_the_portal_gets_a_hash_and_a_secret_never_the_password() -> None:
+    env = auth_env(("u", "plain-password"))
+    assert env["LUME_PORTAL_AUTH_USER"] == "u"
+    assert env["LUME_PORTAL_AUTH_PASSWORD_HASH"].startswith("pbkdf2_sha256$210000$")
+    assert len(env["LUME_PORTAL_SESSION_SECRET"]) >= MIN_SECRET_LENGTH
+    assert "plain-password" not in "".join(env.values())

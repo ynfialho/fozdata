@@ -116,6 +116,11 @@ class WebSite(Protocol):
         """Return the site's origin, without a trailing slash."""
         ...
 
+    @property
+    def credentials(self) -> tuple[str, str] | None:
+        """Return the user and password that sign in, or None for an open site."""
+        ...
+
 
 WebFactory = Callable[[], AbstractContextManager[WebSite]]
 
