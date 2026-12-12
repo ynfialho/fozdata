@@ -56,6 +56,27 @@ jobs:
           set -uo pipefail
           source "${GITHUB_WORKSPACE:-$PWD}/scripts/nightly_issues.sh"
 
+          if ! [[ "${SOURCE_TIMEOUT_MINUTES:-}" =~ ^([0-9]+\.?[0-9]*|\.[0-9]+)$ ]] \
+            || ! awk -v m="$SOURCE_TIMEOUT_MINUTES" 'BEGIN { exit !(m > 0) }'; then
+            echo "source_timeout_minutes must be a positive number, got '${SOURCE_TIMEOUT_MINUTES:-}'"
+            exit 1
+          fi
+          if [[ -n "${ONLY_SOURCE:-}" && -n "${FORCE_FAIL_SOURCE:-}" && "$ONLY_SOURCE" != "$FORCE_FAIL_SOURCE" ]]; then
+            echo "only_source '${ONLY_SOURCE}' and force_fail_source '${FORCE_FAIL_SOURCE}' name different sources"
+            exit 1
+          fi
+          interrupted=0
+          child=""
+          forward_interrupt() {
+            interrupted=1
+            if [[ -n "$child" ]]; then
+              kill -TERM "$child" 2>/dev/null
+            else
+              exit 143
+            fi
+          }
+          trap forward_interrupt INT TERM
+
           plan() {
             uv run python - <<'PY'
           from lume_cli.verify.command import default_features
@@ -113,7 +134,17 @@ jobs:
               for id in $rest; do args+=(--id "$id"); done
               started=$SECONDS
               timeout --kill-after=30 "${SOURCE_TIMEOUT_MINUTES}m" \
-                uv run lume verify --live "${args[@]}" --report-dir "$folder" > "$folder/output.txt" 2>&1 || rc=$?
+                uv run lume verify --live "${args[@]}" --report-dir "$folder" > "$folder/output.txt" 2>&1 &
+              child=$!
+              wait "$child" || rc=$?
+              while kill -0 "$child" 2>/dev/null; do
+                wait "$child" || rc=$?
+              done
+              child=""
+              if [[ $interrupted -eq 1 ]]; then
+                echo "INTERRUPTED ${name}"
+                exit 143
+              fi
               limit=$(awk -v m="$SOURCE_TIMEOUT_MINUTES" 'BEGIN { printf "%d", m * 60 }')
               if [[ $rc -eq 124 || ( $rc -eq 137 && $((SECONDS - started)) -ge $limit ) ]]; then
                 echo "TIMEOUT ${name} after ${SOURCE_TIMEOUT_MINUTES} min"
