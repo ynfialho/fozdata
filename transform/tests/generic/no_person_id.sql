@@ -1,7 +1,10 @@
-{% test no_person_id(model, column_name) %}
+{% test no_person_id(model, column_name, checksum=false) %}
     select {{ column_name }}
     from {{ model }}
     where
-        {{ column_name }}
-        ~ '(^|[^0-9])([0-9]{11}|[0-9]{3}\.[0-9]{3}\.[0-9]{3}-[0-9]{2})([^0-9]|$)'
+        {% if checksum -%}
+            {{ has_valid_person_id(column_name) }}
+        {%- else -%}
+            {{ has_person_id(column_name) }}
+        {%- endif %}
 {% endtest %}

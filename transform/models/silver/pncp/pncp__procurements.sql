@@ -11,21 +11,25 @@ select
     {{ cnpj("latest.payload #>> '{orgaoEntidade,cnpj}'") }} as buyer_cnpj,
     {{ without_person_id("latest.payload #>> '{orgaoEntidade,razaoSocial}'") }}
         as buyer_name,
-    latest.payload #>> '{unidadeOrgao,codigoUnidade}' as buyer_unit_code,
-    latest.payload #>> '{unidadeOrgao,nomeUnidade}' as buyer_unit_name,
+    {{ without_valid_person_id("latest.payload #>> '{unidadeOrgao,codigoUnidade}'") }}
+        as buyer_unit_code,
+    {{ without_person_id("latest.payload #>> '{unidadeOrgao,nomeUnidade}'") }}
+        as buyer_unit_name,
     latest.payload #>> '{unidadeOrgao,ufSigla}' as uf,
     latest.payload #>> '{unidadeOrgao,codigoIbge}' as municipality_ibge,
     (latest.payload ->> 'anoCompra')::integer as procurement_year,
     (latest.payload ->> 'sequencialCompra')::integer as procurement_sequence,
-    latest.payload ->> 'numeroCompra' as procurement_number,
-    latest.payload ->> 'processo' as process_number,
+    {{ without_valid_person_id("latest.payload ->> 'numeroCompra'") }}
+        as procurement_number,
+    {{ without_valid_person_id("latest.payload ->> 'processo'") }} as process_number,
     (latest.payload ->> 'modalidadeId')::integer as modality_id,
     latest.payload ->> 'modalidadeNome' as modality_name,
     (latest.payload ->> 'situacaoCompraId')::integer as status_id,
     latest.payload ->> 'situacaoCompraNome' as status_name,
     latest.payload ->> 'modoDisputaNome' as dispute_mode_name,
-    latest.payload #>> '{amparoLegal,nome}' as legal_basis,
-    latest.payload ->> 'objetoCompra' as object_description,
+    {{ without_person_id("latest.payload #>> '{amparoLegal,nome}'") }}
+        as legal_basis,
+    {{ without_person_id("latest.payload ->> 'objetoCompra'") }} as object_description,
     (latest.payload ->> 'srp')::boolean as is_price_registration,
     (latest.payload ->> 'valorTotalEstimado')::numeric as estimated_value,
     (latest.payload ->> 'valorTotalHomologado')::numeric as awarded_value,

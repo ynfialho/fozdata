@@ -8,7 +8,8 @@ select
     latest.payload ->> 'natureza_juridica' as legal_nature_code,
     latest.payload ->> 'porte' as size_code,
     {{ brazilian_number("latest.payload ->> 'capital_social'") }} as share_capital,
-    latest.payload ->> 'ente_federativo_responsavel' as responsible_federal_entity,
+    {{ without_person_id("latest.payload ->> 'ente_federativo_responsavel'") }}
+        as responsible_federal_entity,
     latest.partition_key,
     latest.run_id,
     latest.loaded_at
