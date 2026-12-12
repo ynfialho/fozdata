@@ -16,6 +16,7 @@ export interface AuthConfig {
   passwordHash: string;
   sessionSecret: string;
   secureCookie: boolean;
+  siteUrl: string;
 }
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
@@ -42,11 +43,15 @@ export function loadConfig(): PortalConfig {
   };
 }
 
+// The login throttle and the concurrent-login cap live in the memory of each
+// process: with N replicas the limits apply N times. Dev runs one replica.
 export function loadAuthConfig(): AuthConfig {
+  const siteUrl = (process.env["LUME_PORTAL_SITE_URL"] ?? "http://localhost:3000").replace(/\/+$/, "");
   return {
     user: required("LUME_PORTAL_AUTH_USER"),
     passwordHash: required("LUME_PORTAL_AUTH_PASSWORD_HASH"),
     sessionSecret: required("LUME_PORTAL_SESSION_SECRET"),
-    secureCookie: secureCookie(process.env["LUME_PORTAL_SITE_URL"] ?? "http://localhost:3000"),
+    secureCookie: secureCookie(siteUrl),
+    siteUrl,
   };
 }

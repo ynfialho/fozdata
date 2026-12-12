@@ -1,10 +1,16 @@
 export const SESSION_COOKIE = "lume_session";
 export const SESSION_TTL_SECONDS = 12 * 60 * 60;
 export const LOGIN_PATH = "/entrar";
+export const PRIVATE_HEADERS: Readonly<Record<string, string>> = {
+  "Cache-Control": "private, no-store",
+  Vary: "Cookie",
+};
 export const LOGOUT_PATH = "/sair";
 export const MIN_ITERATIONS = 210_000;
 export const DEFAULT_ITERATIONS = 600_000;
-export const FAILED_LOGINS_PER_WINDOW = 5;
+export const FAILED_LOGINS_PER_ADDRESS = 5;
+export const FAILED_LOGINS_OVERALL = 20;
+export const MAX_CONCURRENT_LOGINS = 2;
 export const LOGIN_WINDOW_MS = 60_000;
 
 const HASH_SCHEME = "pbkdf2_sha256";
@@ -195,13 +201,17 @@ export function secureCookie(siteUrl: string): boolean {
   }
 }
 
+export function loginRedirect(siteUrl: string, path: string, search: string): string {
+  return new URL(loginUrl(path, search), siteUrl).toString();
+}
+
 export function clientIp(realIp: string | null, forwardedFor: string | null): string {
   const real = realIp?.trim();
   if (real !== undefined && real !== "") {
     return real;
   }
-  const first = forwardedFor?.split(",")[0]?.trim();
-  return first !== undefined && first !== "" ? first : "unknown";
+  const last = forwardedFor?.split(",").at(-1)?.trim();
+  return last !== undefined && last !== "" ? last : "unknown";
 }
 
 export class Throttle {
@@ -229,11 +239,62 @@ export class Throttle {
     entry.count += 1;
   }
 
+  release(key: string): void {
+    const entry = this.hits.get(key);
+    if (entry !== undefined) {
+      entry.count = Math.max(0, entry.count - 1);
+    }
+  }
+
+  clear(key: string): void {
+    this.hits.delete(key);
+  }
+
   private prune(nowMs: number): void {
     for (const [stored, entry] of this.hits) {
       if (nowMs - entry.start >= this.windowMs) {
         this.hits.delete(stored);
       }
+    }
+  }
+}
+
+export type LoginResult = "ok" | "invalid" | "throttled" | "busy";
+
+const EVERYONE = "*";
+
+// Limits are per process; see loadAuthConfig.
+export class LoginGuard {
+  private readonly perAddress: Throttle;
+  private readonly overall: Throttle;
+  private readonly maxConcurrent: number;
+  private running = 0;
+
+  constructor(perAddress: number, overall: number, windowMs: number, maxConcurrent: number) {
+    this.perAddress = new Throttle(perAddress, windowMs);
+    this.overall = new Throttle(overall, windowMs);
+    this.maxConcurrent = maxConcurrent;
+  }
+
+  async attempt(ip: string, nowMs: number, check: () => Promise<boolean>): Promise<LoginResult> {
+    if (this.perAddress.blocked(ip, nowMs) || this.overall.blocked(EVERYONE, nowMs)) {
+      return "throttled";
+    }
+    if (this.running >= this.maxConcurrent) {
+      return "busy";
+    }
+    this.running += 1;
+    this.perAddress.fail(ip, nowMs);
+    this.overall.fail(EVERYONE, nowMs);
+    try {
+      if (!(await check())) {
+        return "invalid";
+      }
+      this.perAddress.clear(ip);
+      this.overall.release(EVERYONE);
+      return "ok";
+    } finally {
+      this.running -= 1;
     }
   }
 }

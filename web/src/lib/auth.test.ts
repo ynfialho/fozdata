@@ -7,6 +7,8 @@ import {
   constantTimeEqual,
   createSession,
   hashPassword,
+  LoginGuard,
+  loginRedirect,
   loginUrl,
   MIN_ITERATIONS,
   parsePasswordHash,
@@ -152,6 +154,12 @@ describe("next parameter", () => {
     }
   });
 
+  it("redirects to the public site, not the host the server saw", () => {
+    const internal = new URL("http://localhost:8080/orgao/1?a=b");
+    const location = loginRedirect("https://portal.example.org", internal.pathname, internal.search);
+    expect(location).toBe("https://portal.example.org/entrar?next=%2Forgao%2F1%3Fa%3Db");
+  });
+
   it("builds the login URL with the current route", () => {
     expect(loginUrl("/orgao/1", "?a=b")).toBe("/entrar?next=%2Forgao%2F1%3Fa%3Db");
     expect(loginUrl("/", "")).toBe("/entrar");
@@ -166,9 +174,10 @@ describe("request helpers", () => {
     expect(secureCookie("not a url")).toBe(true);
   });
 
-  it("prefers the address the edge proxy sets", () => {
+  it("trusts the address the edge sets, never the client's first hop", () => {
     expect(clientIp("198.51.100.2", "203.0.113.1, 10.0.0.1")).toBe("198.51.100.2");
-    expect(clientIp(null, "203.0.113.1, 10.0.0.1")).toBe("203.0.113.1");
+    expect(clientIp(null, "203.0.113.1, 10.0.0.1")).toBe("10.0.0.1");
+    expect(clientIp(null, "forged-by-client")).toBe("forged-by-client");
     expect(clientIp(" ", "")).toBe("unknown");
     expect(clientIp(null, null)).toBe("unknown");
   });
@@ -182,5 +191,61 @@ describe("request helpers", () => {
     expect(throttle.blocked("1.1.1.1", 2_000)).toBe(true);
     expect(throttle.blocked("2.2.2.2", 2_000)).toBe(false);
     expect(throttle.blocked("1.1.1.1", 61_000)).toBe(false);
+  });
+});
+
+describe("login guard", () => {
+  const slow = (result: boolean, gate: Promise<undefined>) => async () => {
+    await gate;
+    return result;
+  };
+
+  it("reserves each attempt before checking, so parallel guesses cannot pass the limit", async () => {
+    const guard = new LoginGuard(5, 20, 60_000, 100);
+    const { promise: gate, resolve: open } = Promise.withResolvers<undefined>();
+    const attempts = Array.from({ length: 10 }, () => guard.attempt("1.1.1.1", 0, slow(false, gate)));
+    open(undefined);
+    const results = await Promise.all(attempts);
+    expect(results.filter((result) => result === "invalid")).toHaveLength(5);
+    expect(results.filter((result) => result === "throttled")).toHaveLength(5);
+  });
+
+  it("caps concurrent password checks and answers busy without checking", async () => {
+    const guard = new LoginGuard(5, 20, 60_000, 2);
+    const { promise: gate, resolve: open } = Promise.withResolvers<undefined>();
+    let checks = 0;
+    const counted = async () => {
+      checks += 1;
+      await gate;
+      return false;
+    };
+    const attempts = ["a", "b", "c", "d"].map((ip) => guard.attempt(ip, 0, counted));
+    open(undefined);
+    expect(await Promise.all(attempts)).toEqual(["invalid", "invalid", "busy", "busy"]);
+    expect(checks).toBe(2);
+    await expect(guard.attempt("e", 0, () => Promise.resolve(true))).resolves.toBe("ok");
+  });
+
+  it("limits failures overall, whatever the address", async () => {
+    const guard = new LoginGuard(5, 3, 60_000, 2);
+    for (const ip of ["a", "b", "c"]) {
+      await expect(guard.attempt(ip, 0, () => Promise.resolve(false))).resolves.toBe("invalid");
+    }
+    await expect(guard.attempt("d", 0, () => Promise.resolve(true))).resolves.toBe("throttled");
+    await expect(guard.attempt("d", 60_000, () => Promise.resolve(true))).resolves.toBe("ok");
+  });
+
+  it("clears the address after a success and does not count it overall", async () => {
+    const guard = new LoginGuard(2, 2, 60_000, 2);
+    await expect(guard.attempt("a", 0, () => Promise.resolve(false))).resolves.toBe("invalid");
+    await expect(guard.attempt("a", 0, () => Promise.resolve(true))).resolves.toBe("ok");
+    await expect(guard.attempt("a", 0, () => Promise.resolve(false))).resolves.toBe("invalid");
+    await expect(guard.attempt("b", 0, () => Promise.resolve(true))).resolves.toBe("throttled");
+  });
+
+  it("releases the slot when the check throws", async () => {
+    const guard = new LoginGuard(5, 20, 60_000, 1);
+    await expect(guard.attempt("a", 0, () => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
+    await expect(guard.attempt("a", 0, () => Promise.resolve(true))).resolves.toBe("ok");
   });
 });

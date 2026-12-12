@@ -1,9 +1,24 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import { constantTimeEqualText, LOGIN_PATH, loginUrl, LOGOUT_PATH, readSession, SESSION_COOKIE } from "@/lib/auth";
+import {
+  constantTimeEqualText,
+  LOGIN_PATH,
+  loginRedirect,
+  LOGOUT_PATH,
+  PRIVATE_HEADERS,
+  readSession,
+  SESSION_COOKIE,
+} from "@/lib/auth";
 import { loadAuthConfig } from "@/lib/config";
 
 const PUBLIC_PATHS = new Set([LOGIN_PATH, LOGOUT_PATH, "/robots.txt"]);
+
+function privately(response: NextResponse): NextResponse {
+  for (const [name, value] of Object.entries(PRIVATE_HEADERS)) {
+    response.headers.set(name, value);
+  }
+  return response;
+}
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname, search } = request.nextUrl;
@@ -14,9 +29,9 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   const user = await readSession(token, auth.sessionSecret, Math.floor(Date.now() / 1000));
   if (user !== null && constantTimeEqualText(user, auth.user)) {
-    return NextResponse.next();
+    return privately(NextResponse.next());
   }
-  return NextResponse.redirect(new URL(loginUrl(pathname, search), request.url), 307);
+  return privately(NextResponse.redirect(loginRedirect(auth.siteUrl, pathname, search), 307));
 }
 
 export const config = {

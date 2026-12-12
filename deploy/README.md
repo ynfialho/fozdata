@@ -196,14 +196,27 @@ and redeploy `web`.
 ### Portal login
 
 Every page of the portal needs a session. Without one, any route answers a 307
-to `/entrar?next=<route>`; only `/entrar`, `/robots.txt` (the health check) and
-Next's static assets are open. There is one user, set by the three secrets
-above; the portal fails every protected request while any of them is missing.
-A successful login sets the `lume_session` cookie (`HttpOnly`, `Secure` unless
-the site URL is localhost, `SameSite=Lax`), valid for 12 hours. `/sair`
-deletes it. After five failed logins from one address within a minute, the form
-refuses that address until the minute ends. The API keeps its own key and does
-not change.
+to `<LUME_PORTAL_SITE_URL>/entrar?next=<route>` (built from the site URL, never
+from the host the container saw); only `/entrar`, `/sair`, `/robots.txt` (the
+health check) and Next's static assets are open. Protected responses and the
+redirect carry `Cache-Control: private, no-store`. There is one user, set by
+the three secrets above; the portal fails every protected request while any of
+them is missing. A successful login sets the `lume_session` cookie
+(`HttpOnly`, `Secure` unless the site URL is localhost, `SameSite=Lax`), valid
+for 12 hours. `GET /sair` shows a "Sair" button; its `POST` deletes the cookie.
+
+Login limits, all kept **in the memory of each process** (with N replicas they
+apply N times; dev runs one replica, and a restart resets them):
+
+- five failed logins per client address per minute, the address being the
+  `X-Real-IP` header that Railway's edge sets (the last `X-Forwarded-For` hop
+  when it is absent); a successful login clears that address's count;
+- twenty failed logins per minute across all addresses, since there is one user;
+- at most two password checks at a time; further attempts get the generic
+  error without hashing. Each attempt is counted before its password check, so
+  parallel guesses cannot pass the limits.
+
+The API keeps its own key and does not change.
 
 The password hash is self-describing:
 `pbkdf2_sha256$<iterations>$<salt>$<hash>`, base64url without padding, at

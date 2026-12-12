@@ -38,6 +38,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def origin(self) -> str:
+        return f"http://{self.headers.get('Host', '')}"
+
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
         if path == "/privado":
@@ -45,7 +48,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, PRIVATE, {})
             else:
                 self.reply(
-                    307, "", {"Location": f"/entrar?next={quote(path, safe='')}"}
+                    307,
+                    "",
+                    {"Location": f"{self.origin()}/entrar?next={quote(path, safe='')}"},
                 )
             return
         body = self.pages.get(path)

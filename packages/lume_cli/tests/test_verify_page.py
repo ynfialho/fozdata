@@ -267,9 +267,9 @@ def test_a_wrong_redirect_is_named(tmp_path: Path, chromium: None) -> None:
     outcome = run_signed(
         tmp_path, "/privado", login=False, redirect_to="/entrar", contains=["Entrar"]
     )
-    assert outcome.reasons == (
-        "redirect to '/entrar?next=%2Fprivado', expected '/entrar'",
-    )
+    assert len(outcome.reasons) == 1
+    assert outcome.reasons[0].startswith("redirect to 'http://127.0.0.1:")
+    assert outcome.reasons[0].endswith("/entrar?next=%2Fprivado', expected '/entrar'")
     signed = run_signed(tmp_path, "/privado", redirect_to="/entrar")
     assert signed.reasons == ("status 200, expected a 307 to /entrar",)
 
