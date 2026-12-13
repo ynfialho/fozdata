@@ -71,6 +71,16 @@ if [[ "$fast" -eq 0 ]]; then
   trap 'rm -f "$req"' EXIT
   uv export --no-emit-workspace --no-hashes --no-dev -o "$req" >/dev/null
   uv run pip-audit --requirement "$req" --disable-pip --no-deps
+
+  echo "==> pnpm audit"
+  if command -v pnpm >/dev/null 2>&1; then
+    pnpm --dir web audit --audit-level high
+  elif [[ "${CI:-}" == "true" ]]; then
+    echo "pnpm is required in CI but was not found" >&2
+    exit 1
+  else
+    echo "WARNING: pnpm not installed locally; skipping pnpm audit (CI enforces it)." >&2
+  fi
 fi
 
 echo "==> gitleaks"

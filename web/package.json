@@ -33,6 +33,6 @@
     "eslint-config-next": "16.5.1",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.0.0",
-    "vitest": "^3.0.0"
+    "vitest": "^4.1.12"
   }
 }
