@@ -185,6 +185,9 @@ importers:
 
   .:
     dependencies:
+      '@fontsource-variable/bricolage-grotesque':
+        specifier: ^5.3.2
+        version: 5.3.2
       next:
         specifier: 16.5.1
         version: 16.5.1(@babel/core@7.29.17(supports-color@7.2.0))(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -497,6 +500,9 @@ packages:
   '@eslint/plugin-kit@0.4.1':
     resolution: {integrity: sha512-43/qtrDUokr7LJqoF2c3+RInu/t4zfrpYdoSDfYyhg52rwLV6TnOvdG4fXm7IkSB3wErkcmJS9iEhjVtOSEjjA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+
+  '@fontsource-variable/bricolage-grotesque@5.3.2':
+    resolution: {integrity: sha512-Q4zdPkiFwxUc4xSvYU5fUrmBErcyiB/Il1ovE91Esz5GG/IzVHRK5GJsYmc/TINqlWnoM8UVqJkpjP7x2awYIQ==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2794,6 +2800,8 @@ snapshots:
     dependencies:
       '@eslint/core': 0.17.0
       levn: 0.4.1
+
+  '@fontsource-variable/bricolage-grotesque@5.3.2': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

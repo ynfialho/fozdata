@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 24 166 166" role="img" aria-label="Lumescope">
+<style>
+.b{mix-blend-mode:multiply;stroke-width:12;stroke-linejoin:round}.o{fill:#006a64}
+@media (prefers-color-scheme: dark){.b{mix-blend-mode:screen}.o{fill:#DBDBDB}}
+</style>
+<g style="isolation:isolate">
+<path class="b" fill="#DBDBDB" stroke="#DBDBDB" d="M38 104 C86 112 128 120 172 128 C180 130 178 139 170 138 C126 133 84 121 38 104 Z"/>
+<path class="b" fill="#C592A8" stroke="#C592A8" d="M38 104 C80 80 120 62 168 50 C176 48 178 58 170 61 C124 78 84 92 38 104 Z"/>
+<path class="b" fill="#F4CC9C" stroke="#F4CC9C" d="M38 104 C84 100 124 98 172 100 C180 101 180 111 172 112 C124 112 84 110 38 104 Z"/>
+<path class="b" fill="#3EBCB3" stroke="#3EBCB3" d="M38 104 C80 118 120 136 164 154 C172 157 168 166 160 163 C116 148 80 128 38 104 Z"/>
+<circle class="o" cx="38" cy="104" r="17"/>
+</g>
+</svg>

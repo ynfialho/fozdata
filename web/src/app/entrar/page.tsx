@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { login } from "./actions";
+import { Logo } from "@/components/logo";
 import { safeNext } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +30,9 @@ export default async function LoginPage({
   const message = MESSAGES[single(params["erro"]) ?? ""];
   return (
     <main>
+      <div className="login-logo">
+        <Logo size={56} />
+      </div>
       <h1>Entrar</h1>
       <p>O Lumescope é restrito. Entre com seu usuário e senha.</p>
       {message === undefined ? null : <p role="alert">{message}</p>}

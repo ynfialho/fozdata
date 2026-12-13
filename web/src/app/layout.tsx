@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 
+import "@fontsource-variable/bricolage-grotesque/wght.css";
 import { SiteNav } from "@/components/site-nav";
 import { colorRoles } from "@/styles/m3-theme";
 import "@/styles/m3-tokens.css";

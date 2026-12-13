@@ -11,7 +11,12 @@ import {
 } from "@/lib/auth";
 import { loadAuthConfig } from "@/lib/config";
 
-const PUBLIC_PATHS = new Set([LOGIN_PATH, LOGOUT_PATH, "/robots.txt"]);
+const PUBLIC_PATHS = new Set([LOGIN_PATH, LOGOUT_PATH, "/robots.txt", "/icon.svg", "/apple-icon.png"]);
+const PUBLIC_PREFIXES = ["/brand/"];
+
+function isPublic(pathname: string): boolean {
+  return PUBLIC_PATHS.has(pathname) || PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+}
 
 function privately(response: NextResponse): NextResponse {
   for (const [name, value] of Object.entries(PRIVATE_HEADERS)) {
@@ -22,7 +27,7 @@ function privately(response: NextResponse): NextResponse {
 
 export async function proxy(request: NextRequest): Promise<NextResponse> {
   const { pathname, search } = request.nextUrl;
-  if (PUBLIC_PATHS.has(pathname)) {
+  if (isPublic(pathname)) {
     return NextResponse.next();
   }
   const auth = loadAuthConfig();
