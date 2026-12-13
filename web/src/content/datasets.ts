@@ -3,7 +3,11 @@ export interface DatasetCopy {
   summary: string;
   description: string;
   fields: Record<string, string>;
+  withoutSanctions?: { description: string };
 }
+
+export const SANCTIONS_DATASET = "sanctions";
+export const SANCTIONS_SOURCE = "cgu_sanctions";
 
 export const PLAN_LABELS: Record<string, string> = {
   free: "Free",
@@ -49,6 +53,10 @@ export const DATASETS: Record<string, DatasetCopy> = {
     summary: "Cadastro de CNPJ: razão social, situação cadastral, atividade principal e localização.",
     description:
       "Uma linha por estabelecimento (CNPJ de 14 dígitos) que aparece nas compras públicas ou nas listas de sanções, com os dados do cadastro aberto da Receita Federal. Serve como eixo para cruzar fornecedores e órgãos com os demais datasets.",
+    withoutSanctions: {
+      description:
+        "Uma linha por estabelecimento (CNPJ de 14 dígitos) que aparece nas compras públicas, com os dados do cadastro aberto da Receita Federal. Serve como eixo para cruzar fornecedores e órgãos com os demais datasets.",
+    },
     fields: {
       cnpj: "CNPJ do estabelecimento, só os 14 dígitos.",
       cnpj_root: "Raiz do CNPJ: os 8 primeiros dígitos, comuns à matriz e às filiais.",
@@ -207,8 +215,21 @@ export const DATASETS: Record<string, DatasetCopy> = {
   },
 };
 
-export function copyOf(name: string): DatasetCopy | undefined {
-  return DATASETS[name];
+export function copyOf(name: string, showSanctions = true): DatasetCopy | undefined {
+  const copy = DATASETS[name];
+  if (copy === undefined || showSanctions || copy.withoutSanctions === undefined) {
+    return copy;
+  }
+  return { ...copy, ...copy.withoutSanctions };
+}
+
+export function visibleCatalog<T extends { name: string; sources: string[] }>(datasets: T[], showSanctions: boolean): T[] {
+  if (showSanctions) {
+    return datasets;
+  }
+  return datasets
+    .filter((dataset) => dataset.name !== SANCTIONS_DATASET)
+    .map((dataset) => ({ ...dataset, sources: dataset.sources.filter((source) => source !== SANCTIONS_SOURCE) }));
 }
 
 export function fieldDescription(dataset: string, field: string): string {

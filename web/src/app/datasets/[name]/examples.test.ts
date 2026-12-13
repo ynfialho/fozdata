@@ -29,7 +29,7 @@ describe("call examples", () => {
     expect(python).toContain(`API_URL = "${API}"`);
     expect(python).toContain("/v1/datasets/contracts");
     expect(python).toContain(`params = {"limit": 1000}`);
-    expect(python).toContain(`page["next_cursor"]`);
+    expect(python).toContain(`cursor = page["next_cursor"] or cursor`);
     expect(python).toContain(`os.environ['LUME_API_KEY']`);
   });
 });

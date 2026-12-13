@@ -134,7 +134,8 @@ export default function AccessPage() {
           </li>
           <li>
             Guarde o último <code>next_cursor</code>. Na próxima execução, continue dele e receba só as linhas novas ou
-            alteradas.
+            alteradas. Se uma resposta trouxer <code>next_cursor</code> nulo (página vazia sem cursor de partida),
+            mantenha o cursor que você já tinha.
           </li>
           <li>
             Uma linha com <code>deleted_at</code> preenchido foi removida na fonte: apague-a da sua cópia.
@@ -188,7 +189,7 @@ export default function AccessPage() {
           para picos) e quantos registros a conta pode receber por mês. Registros contam pelas linhas entregues; quando
           a cota está perto do fim, a página encolhe para o que resta.
         </p>
-        <div className="table-scroll">
+        <div className="data-table">
           <table>
             <caption>Valores atuais. Os da sua conta estão em /v1/me.</caption>
             <thead>
@@ -224,7 +225,7 @@ export default function AccessPage() {
           <code>title</code>, <code>status</code> e <code>detail</code>. Use o final de <code>type</code> para tratar
           cada caso; o texto de <code>detail</code> é em inglês e pode mudar.
         </p>
-        <div className="table-scroll">
+        <div className="data-table">
           <table>
             <caption>Códigos de erro</caption>
             <thead>

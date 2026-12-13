@@ -4,6 +4,7 @@ import { loadConfig } from "./config";
 
 export const REVALIDATE_SECONDS = 86_400;
 export const CATALOG_REVALIDATE_SECONDS = 300;
+const CATALOG_PATH = "/v1/catalog";
 export const LOOKUP_LIMIT = 1000;
 
 export class ApiError extends Error {
@@ -79,11 +80,14 @@ export interface Catalog {
   data: CatalogDataset[];
 }
 
-async function get<T>(path: string, revalidate: number = REVALIDATE_SECONDS): Promise<T> {
+type Freshness = { revalidate: number } | "no-store";
+
+async function get<T>(path: string, freshness: Freshness = { revalidate: REVALIDATE_SECONDS }): Promise<T> {
   const config = loadConfig();
+  const cache = freshness === "no-store" ? { cache: "no-store" as const } : { next: freshness };
   const response = await fetch(`${config.apiUrl}${path}`, {
     headers: { Authorization: `Bearer ${config.apiKey}`, Accept: "application/json" },
-    next: { revalidate },
+    ...cache,
   });
   if (!response.ok) {
     throw new ApiError(response.status, path);
@@ -116,5 +120,9 @@ export async function listSanctions(cnpj: string): Promise<LookupPage<Sanction>>
 }
 
 export async function getCatalog(): Promise<Catalog> {
-  return get<Catalog>("/v1/catalog", CATALOG_REVALIDATE_SECONDS);
+  const cached = await get<Catalog>(CATALOG_PATH, { revalidate: CATALOG_REVALIDATE_SECONDS });
+  if (cached.data.every((dataset) => dataset.available)) {
+    return cached;
+  }
+  return get<Catalog>(CATALOG_PATH, "no-store");
 }

@@ -92,7 +92,7 @@ export function ProfileView({ role, profile }: { role: Role; profile: Profile })
               {" · "}
             </>
           )}
-          <a href={profile.apiDocsUrl}>Consultar estes dados pela API</a>
+          <a href="/acesso">Consultar estes dados pela API</a>
         </nav>
 
         <footer>

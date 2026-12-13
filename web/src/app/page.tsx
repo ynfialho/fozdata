@@ -11,7 +11,10 @@ export const metadata: Metadata = {
   title: "Início | Lumescope",
 };
 
-const PATHS: Record<string, string> = { fornecedor: "fornecedor", orgao: "orgao" };
+const PATHS = new Map([
+  ["fornecedor", "fornecedor"],
+  ["orgao", "orgao"],
+]);
 
 function single(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -26,19 +29,21 @@ export default async function Home({
   const typed = single(params["cnpj"]);
   const digits = (typed ?? "").replace(/\D/g, "");
   if (typed !== undefined && isCnpj(digits)) {
-    redirect(`/${PATHS[single(params["papel"]) ?? ""] ?? "fornecedor"}/${digits}`);
+    redirect(`/${PATHS.get(single(params["papel"]) ?? "") ?? "fornecedor"}/${digits}`);
   }
   const covered = loadConfig().showSanctions
     ? "contratações, itens, resultados, contratos, cadastro de empresas e sanções"
     : "contratações, itens, resultados, contratos e cadastro de empresas";
   return (
     <main>
-      <h1>Dados públicos de compras governamentais</h1>
-      <p className="lead">
-        O Lumescope reúne {covered} em datasets com o mesmo formato, prontos para sincronizar pela API.
-      </p>
+      <header className="hero">
+        <h1>Dados públicos de compras governamentais</h1>
+        <p className="lead">
+          O Lumescope reúne {covered} em datasets com o mesmo formato, prontos para sincronizar pela API.
+        </p>
+      </header>
       {typed !== undefined && (
-        <p className="notice notice--warn" role="alert">
+        <p className="notice notice--error" role="alert">
           CNPJ inválido: informe os 14 dígitos, com ou sem pontuação.
         </p>
       )}

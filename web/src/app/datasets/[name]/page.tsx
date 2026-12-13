@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 
 import { visibleDatasets } from "../catalog";
 import { curlExample, pythonExample, readRoutes } from "./examples";
+import { Chip } from "@/components/chip";
 import { CodeBlock } from "@/components/code-block";
 import { FieldTable } from "@/components/field-table";
 import { PLAN_LABELS, SOURCE_LABELS, copyOf, fieldDescription } from "@/content/datasets";
@@ -16,13 +17,14 @@ interface Props {
   params: Promise<{ name: string }>;
 }
 
-async function findDataset(name: string): Promise<CatalogDataset | undefined> {
-  return (await visibleDatasets()).find((dataset) => dataset.name === name);
+async function findDataset(name: string): Promise<{ dataset: CatalogDataset | undefined; showSanctions: boolean }> {
+  const { datasets, showSanctions } = await visibleDatasets();
+  return { dataset: datasets.find((dataset) => dataset.name === name), showSanctions };
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { name } = await params;
-  const dataset = await findDataset(name);
+  const { dataset } = await findDataset(name);
   if (dataset === undefined) {
     return { title: "Dataset não encontrado | Lumescope" };
   }
@@ -40,12 +42,12 @@ function codeList(names: string[]) {
 
 export default async function DatasetPage({ params }: Props) {
   const { name } = await params;
-  const dataset = await findDataset(name);
+  const { dataset, showSanctions } = await findDataset(name);
   if (dataset === undefined) {
     notFound();
   }
   const { publicApiUrl } = loadConfig();
-  const copy = copyOf(name);
+  const copy = copyOf(name, showSanctions);
   const primary = new Set(dataset.primary_key);
   const filters = new Set(dataset.filters);
   const routes = readRoutes(dataset.routes);
@@ -69,7 +71,7 @@ export default async function DatasetPage({ params }: Props) {
       <h1>{copy?.title ?? name}</h1>
       <p className="lead">{copy?.description ?? "Sem descrição."}</p>
       {!dataset.available && (
-        <p className="notice notice--warn">Este dataset ainda não tem dados carregados; os tipos dos campos aparecem quando a tabela existir.</p>
+        <p className="notice">Este dataset ainda não tem dados carregados; os tipos dos campos aparecem quando a tabela existir.</p>
       )}
 
       <ul className="toc" aria-label="Nesta página">
@@ -102,9 +104,15 @@ export default async function DatasetPage({ params }: Props) {
           <dt>Ligado a CNPJ por</dt>
           <dd>{dataset.entity_keys.length === 0 ? "nenhum campo" : codeList(dataset.entity_keys.map((key) => key.column))}</dd>
           <dt>Plano mínimo</dt>
-          <dd>{PLAN_LABELS[dataset.min_plan] ?? dataset.min_plan}</dd>
+          <dd>
+            <Chip tone="secondary">{PLAN_LABELS[dataset.min_plan] ?? dataset.min_plan}</Chip>
+          </dd>
           <dt>Fontes</dt>
-          <dd>{dataset.sources.map((source) => SOURCE_LABELS[source] ?? source).join("; ")}</dd>
+          <dd className="chips">
+            {dataset.sources.map((source) => (
+              <Chip key={source}>{SOURCE_LABELS[source] ?? source}</Chip>
+            ))}
+          </dd>
           <dt>Rotas</dt>
           <dd>
             {routes.map((route) => (

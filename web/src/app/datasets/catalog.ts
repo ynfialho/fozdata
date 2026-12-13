@@ -1,12 +1,11 @@
 import "server-only";
 
+import { visibleCatalog } from "@/content/datasets";
 import { getCatalog, type CatalogDataset } from "@/lib/api";
 import { loadConfig } from "@/lib/config";
 
-const SANCTIONS = "sanctions";
-
-export async function visibleDatasets(): Promise<CatalogDataset[]> {
+export async function visibleDatasets(): Promise<{ datasets: CatalogDataset[]; showSanctions: boolean }> {
   const { showSanctions } = loadConfig();
   const catalog = await getCatalog();
-  return catalog.data.filter((dataset) => showSanctions || dataset.name !== SANCTIONS);
+  return { datasets: visibleCatalog(catalog.data, showSanctions), showSanctions };
 }

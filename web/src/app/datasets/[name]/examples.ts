@@ -72,7 +72,7 @@ export function pythonExample(apiUrl: string, dataset: string, filters: string[]
     "                ...  # apague a linha da sua cópia",
     "            else:",
     "                ...  # grave ou atualize a linha",
-    `        cursor = page["next_cursor"]`,
+    `        cursor = page["next_cursor"] or cursor`,
     `        if not page["has_more"]:`,
     "            return cursor  # guarde para continuar daqui na próxima execução",
   ].join("\n");

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { visibleDatasets } from "./catalog";
+import { Chip } from "@/components/chip";
 import { PLAN_LABELS, SOURCE_LABELS, copyOf } from "@/content/datasets";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default async function DatasetsPage() {
-  const datasets = await visibleDatasets();
+  const { datasets, showSanctions } = await visibleDatasets();
   return (
     <main>
       <h1>Datasets</h1>
@@ -21,7 +22,7 @@ export default async function DatasetsPage() {
       </p>
       <ul className="cards">
         {datasets.map((dataset) => {
-          const copy = copyOf(dataset.name);
+          const copy = copyOf(dataset.name, showSanctions);
           return (
             <li key={dataset.name} className="card">
               <h2>
@@ -31,12 +32,13 @@ export default async function DatasetsPage() {
                 <code>{dataset.name}</code>
               </p>
               <p>{copy?.summary ?? "Sem descrição."}</p>
-              <p className="meta">
-                Fontes: {dataset.sources.map((source) => SOURCE_LABELS[source] ?? source).join("; ")}
-                <br />
-                Plano mínimo: {PLAN_LABELS[dataset.min_plan] ?? dataset.min_plan}
-                {dataset.available ? "" : " · ainda sem dados"}
-              </p>
+              <div className="chips card__chips" aria-label="Plano mínimo e fontes">
+                <Chip tone="secondary">{`Plano mínimo: ${PLAN_LABELS[dataset.min_plan] ?? dataset.min_plan}`}</Chip>
+                {dataset.sources.map((source) => (
+                  <Chip key={source}>{SOURCE_LABELS[source] ?? source}</Chip>
+                ))}
+                {dataset.available ? null : <Chip>ainda sem dados</Chip>}
+              </div>
             </li>
           );
         })}

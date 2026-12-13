@@ -1,3 +1,4 @@
+import { Chip } from "@/components/chip";
 import { TYPE_LABELS } from "@/content/datasets";
 
 export interface FieldRow {
@@ -9,7 +10,7 @@ export interface FieldRow {
 
 export function FieldTable({ caption, rows }: { caption: string; rows: FieldRow[] }) {
   return (
-    <div className="table-scroll">
+    <div className="data-table">
       <table className="field-table">
         <caption>{caption}</caption>
         <thead>
@@ -25,9 +26,9 @@ export function FieldTable({ caption, rows }: { caption: string; rows: FieldRow[
               <th scope="row">
                 <code>{row.name}</code>
                 {(row.tags ?? []).map((tag) => (
-                  <span key={tag} className="tag">
+                  <Chip key={tag} tone="tertiary">
                     {tag}
-                  </span>
+                  </Chip>
                 ))}
               </th>
               <td data-label="Tipo">{row.type === null ? "indefinido" : (TYPE_LABELS[row.type] ?? row.type)}</td>

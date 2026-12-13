@@ -3,7 +3,16 @@ import { describe, expect, it } from "vitest";
 import type { Catalog } from "@/lib/api";
 
 import fixture from "./catalog.fixture.json";
-import { DATASETS, PLAN_LABELS, SOURCE_LABELS, SYNC_FIELDS, TYPE_LABELS, fieldDescription } from "./datasets";
+import {
+  DATASETS,
+  PLAN_LABELS,
+  SOURCE_LABELS,
+  SYNC_FIELDS,
+  TYPE_LABELS,
+  copyOf,
+  fieldDescription,
+  visibleCatalog,
+} from "./datasets";
 
 const catalog: Catalog = fixture as Catalog;
 
@@ -55,5 +64,14 @@ describe("dataset descriptions", () => {
   it("falls back for a field nobody described", () => {
     expect(fieldDescription("awards", "unknown_column")).toBe("Sem descrição.");
     expect(fieldDescription("awards", "row_id")).toBe(SYNC_FIELDS["row_id"]);
+  });
+
+  it("hide sanctions, their source and their mention when the flag is off", () => {
+    const hidden = visibleCatalog(catalog.data, false);
+    expect(hidden.map((dataset) => dataset.name)).not.toContain("sanctions");
+    expect(hidden.flatMap((dataset) => dataset.sources)).not.toContain("cgu_sanctions");
+    expect(hidden.flatMap((dataset) => [copyOf(dataset.name, false)?.summary, copyOf(dataset.name, false)?.description]).join(" ")).not.toMatch(/sanç/i);
+    expect(visibleCatalog(catalog.data, true)).toBe(catalog.data);
+    expect(copyOf("company", true)?.description).toMatch(/sanções/);
   });
 });
