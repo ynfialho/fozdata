@@ -18,6 +18,7 @@
     "m3-tokens": "node --experimental-strip-types --no-warnings scripts/m3-tokens.ts"
   },
   "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
     "next": "16.5.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

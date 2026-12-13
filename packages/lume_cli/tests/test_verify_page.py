@@ -280,6 +280,48 @@ def test_the_page_signs_in_by_default_and_redirects_must_be_paths() -> None:
         item("/", redirect_to="https://evil.example/")
 
 
+def test_an_asset_check_needs_the_expected_status_and_content_type(
+    tmp_path: Path, chromium: None
+) -> None:
+    assert run(tmp_path, "/", content_type="text/html").status == PASSED
+    wrong = run(tmp_path, "/", content_type="image/")
+    assert wrong.status == FAILED
+    assert wrong.reasons == (
+        "content type 'text/html; charset=utf-8', expected 'image/'",
+    )
+
+
+def test_an_asset_check_fails_on_a_redirect_instead_of_following_it(
+    tmp_path: Path, chromium: None
+) -> None:
+    outcome = run_signed(tmp_path, "/privado", login=False, content_type="text/html")
+    assert outcome.status == FAILED
+    assert outcome.reasons == ("status 307, expected 200",)
+    signed = run_signed(tmp_path, "/privado", content_type="text/html")
+    assert signed.status == PASSED
+
+
+def test_an_asset_check_does_not_render_the_page(
+    tmp_path: Path, chromium: None
+) -> None:
+    outcome = run(tmp_path, "/nope", status=404, content_type="text/html")
+    assert outcome == Outcome(PASSED)
+    assert not (tmp_path / "screens").exists()
+
+
+def test_a_content_type_cannot_go_with_rendered_expectations() -> None:
+    extras: list[dict[str, Any]] = [
+        {"contains": ["x"]},
+        {"title_contains": ["x"]},
+        {"description_contains": ["x"]},
+        {"redirect_to": "/entrar"},
+        {"screenshot": True},
+    ]
+    for extra in extras:
+        with pytest.raises(ValidationError):
+            item("/", content_type="image/", **extra)
+
+
 def test_the_password_hash_matches_the_portal_format() -> None:
     salt = bytes(range(16))
     stored = password_hash("pw", salt)

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { Logo } from "@/components/logo";
+
 const ICON_PATHS: Record<string, ReactNode> = {
   home: <path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z" />,
   datasets: (
@@ -45,20 +47,14 @@ export function SiteNav() {
   const pathname = usePathname();
   if (HIDDEN_ON.has(pathname)) {
     return (
-      <header className="top-app-bar">
-        <div className="top-app-bar__row">
-          <span className="brand">Lumescope</span>
-        </div>
-      </header>
+      <header className="top-app-bar" />
     );
   }
   return (
     <>
       <header className="top-app-bar">
         <div className="top-app-bar__row">
-          <Link className="brand" href="/">
-            Lumescope
-          </Link>
+          <Logo />
           <form className="search-bar" action="/" method="get" role="search" aria-label="Buscar por CNPJ">
             <svg className="icon search-bar__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path d="M10.5 4a6.5 6.5 0 0 1 5.2 10.4l4.4 4.4-1.4 1.4-4.4-4.4A6.5 6.5 0 1 1 10.5 4Zm0 2a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Z" />

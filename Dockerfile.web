@@ -6,6 +6,7 @@ COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY web/next.config.ts web/tsconfig.json ./
 COPY web/src ./src
+COPY web/public ./public
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN pnpm build
 
@@ -15,6 +16,7 @@ WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 COPY --from=build --chown=lume:lume /app/.next/standalone ./
 COPY --from=build --chown=lume:lume /app/.next/static ./.next/static
+COPY --from=build --chown=lume:lume /app/public ./public
 USER lume
 EXPOSE 8080
 CMD ["sh", "-c", "exec env HOSTNAME=:: PORT=${PORT:-8080} node server.js"]

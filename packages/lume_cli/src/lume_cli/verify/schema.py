@@ -186,6 +186,21 @@ class PageExpect(_Strict):
     description_contains: tuple[Name, ...] = ()
     redirect_to: Annotated[str, StringConstraints(pattern=r"^/")] | None = None
     screenshot: bool = False
+    content_type: Name | None = None
+
+    @model_validator(mode="after")
+    def _an_asset_is_not_rendered(self) -> Self:
+        rendered = (
+            self.contains
+            or self.title_contains
+            or self.description_contains
+            or self.redirect_to is not None
+            or self.screenshot
+        )
+        if self.content_type is not None and rendered:
+            msg = "content_type cannot go with rendered page expectations"
+            raise ValueError(msg)
+        return self
 
 
 class PageItem(_Item):
@@ -196,6 +211,11 @@ class PageItem(_Item):
     ``contains`` texts must be visible, ``title_contains`` and
     ``description_contains`` must be in the ``<title>`` and the meta
     description, and ``screenshot`` saves a full-page PNG.
+
+    ``content_type`` turns the item into an asset check: the URL is fetched
+    without following redirects, nothing is rendered, and the answer must have
+    the expected ``status`` and a ``Content-Type`` starting with it (for example
+    ``image/svg+xml``). A redirect to the login therefore fails the item.
     """
 
     kind: Literal["page"]

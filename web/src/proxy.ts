@@ -11,7 +11,15 @@ import {
 } from "@/lib/auth";
 import { loadAuthConfig } from "@/lib/config";
 
-const PUBLIC_PATHS = new Set([LOGIN_PATH, LOGOUT_PATH, "/robots.txt"]);
+const PUBLIC_PATHS = new Set([
+  LOGIN_PATH,
+  LOGOUT_PATH,
+  "/robots.txt",
+  "/icon.svg",
+  "/apple-icon.png",
+  "/brand/lumescope-mark.svg",
+  "/brand/lumescope-mark-on-dark.svg",
+]);
 
 function privately(response: NextResponse): NextResponse {
   for (const [name, value] of Object.entries(PRIVATE_HEADERS)) {

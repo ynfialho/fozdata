@@ -6,6 +6,8 @@ first signs in through the login form. A check passes when a ``redirect_to`` URL
 answers a 307 to it, the status matches, every ``contains`` text is visible, the
 ``<title>`` and meta description hold their expected texts and, with
 ``screenshot: true``, a full-page PNG is written to ``<report dir>/screens``.
+An item with ``content_type`` is an asset check instead: the URL is fetched
+without following redirects and the page is not rendered.
 """
 
 from pathlib import Path
@@ -88,6 +90,19 @@ def redirect_problems(page: Page, site: WebSite, url: str, expected: str) -> lis
     return reasons
 
 
+def asset_problems(page: Page, site: WebSite, item: PageItem) -> list[str]:
+    """Return how the URL's raw answer differs from the expected asset."""
+    response = page.request.get(f"{site.base_url}{item.url}", max_redirects=0)
+    reasons: list[str] = []
+    if response.status != item.expect.status:
+        reasons.append(f"status {response.status}, expected {item.expect.status}")
+    wanted = item.expect.content_type or ""
+    kind = response.headers.get("content-type", "")
+    if not kind.startswith(wanted):
+        reasons.append(f"content type {kind!r}, expected {wanted!r}")
+    return reasons
+
+
 def screenshot_path(item: PageItem, folder: Path) -> Path:
     """Return where the item's screenshot is written."""
     return folder / f"{item.id}.png"
@@ -109,6 +124,9 @@ def check(item: PageItem, context: Context) -> Outcome:
                 login_failures = log_in(page, site)
                 if login_failures:
                     return failed(*login_failures)
+            if item.expect.content_type is not None:
+                reasons = asset_problems(page, site, item)
+                return failed(*reasons) if reasons else Outcome(PASSED)
             reasons: list[str] = []
             if item.expect.redirect_to is not None:
                 reasons.extend(
