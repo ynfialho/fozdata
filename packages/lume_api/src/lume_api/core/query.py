@@ -64,6 +64,13 @@ _COLUMN_TYPES = """
 SELECT column_name, data_type FROM information_schema.columns
 WHERE table_schema = $1 AND table_name = $2
 """
+_TABLES_TYPES = """
+SELECT table_schema, table_name, column_name, data_type
+FROM information_schema.columns
+WHERE (table_schema, table_name) IN (
+    SELECT * FROM unnest($1::text[], $2::text[])
+)
+"""
 
 
 def invalid(detail: str, slug: str = "invalid-request", **extra: Any) -> ApiError:
@@ -452,3 +459,28 @@ class DatasetAccess:
             if found:
                 self._types[spec.name] = found
             return found
+
+    async def all_column_types(self) -> dict[str, dict[str, str]]:
+        """Return the column types of every dataset, reading missing ones at once.
+
+        A dataset whose table does not exist maps to an empty dict and is not
+        cached, so it is read again once the table exists.
+        """
+        async with self._lock:
+            missing = [spec for spec in self.registry if spec.name not in self._types]
+            if missing:
+                rows = await self.pool.fetch(
+                    _TABLES_TYPES,
+                    [spec.schema_name for spec in missing],
+                    [spec.table_name for spec in missing],
+                )
+                for spec in missing:
+                    found = {
+                        str(row["column_name"]): str(row["data_type"])
+                        for row in rows
+                        if row["table_schema"] == spec.schema_name
+                        and row["table_name"] == spec.table_name
+                    }
+                    if found:
+                        self._types[spec.name] = found
+            return {spec.name: self._types.get(spec.name, {}) for spec in self.registry}

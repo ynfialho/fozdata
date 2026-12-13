@@ -2,7 +2,8 @@
 
 ``AccessMiddleware`` runs before any route. It resolves the bearer key (401),
 takes a token from the key's bucket (429), checks the monthly records quota
-(402; not on ``/v1/me``, so a client can always see its usage) and adds the
+(402; not on ``/v1/me`` or ``/v1/catalog``, so a client can always see its
+usage and the datasets) and adds the
 ``RateLimit-*`` headers to every response after the key resolves. Routes that
 return records call :func:`charge`. Errors are RFC 9457 problem documents.
 
@@ -46,6 +47,7 @@ Send = Callable[[Message], Awaitable[None]]
 ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 PRINCIPAL = "principal"
 ME_PATH = "/v1/me"
+CATALOG_PATH = "/v1/catalog"
 AUTHORIZATION = b"authorization"
 INTERNAL_ERROR = 500
 UNPROCESSABLE = 422
@@ -60,7 +62,7 @@ class Services:
     limiter: Limiter
     meter: Meter
     problem_base: str = DEFAULT_PROBLEM_BASE
-    quota_exempt: frozenset[str] = frozenset({ME_PATH})
+    quota_exempt: frozenset[str] = frozenset({ME_PATH, CATALOG_PATH})
 
 
 def problem_response(problem: Problem, base: str, instance: str = "") -> Response:

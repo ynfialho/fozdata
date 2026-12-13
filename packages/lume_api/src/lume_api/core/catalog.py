@@ -5,13 +5,20 @@ tables; nothing is written per dataset. A field's JSON type is the one its
 values have in a response: integers are numbers without a fraction, floats are
 numbers, booleans are booleans, an array stays an array, and everything else
 (text, dates, timestamps and numerics, which are sent as strings to keep their
-precision) is a string.
+precision) is a string. A dataset whose table does not exist yet is marked
+``available: false`` and its fields have no type.
 """
 
 from collections.abc import Mapping, Sequence
 from typing import Literal
 
-from lume_datasets.registry import DatasetRegistry, DatasetSpec, EntityType, Plan
+from lume_datasets.registry import (
+    SYNC_COLUMNS,
+    DatasetRegistry,
+    DatasetSpec,
+    EntityType,
+    Plan,
+)
 from pydantic import BaseModel
 
 JsonType = Literal["string", "integer", "number", "boolean", "array"]
@@ -26,7 +33,7 @@ class CatalogField(BaseModel):
     """A column a dataset returns, with its JSON type."""
 
     name: str
-    type: JsonType
+    type: JsonType | None
 
 
 class CatalogEntityKey(BaseModel):
@@ -43,7 +50,9 @@ class CatalogDataset(BaseModel):
     primary_key: list[str]
     entity_keys: list[CatalogEntityKey]
     filters: list[str]
+    available: bool
     fields: list[CatalogField]
+    sync_fields: list[CatalogField]
     min_plan: Plan
     sources: list[str]
     license: str
@@ -58,8 +67,10 @@ class Catalog(BaseModel):
     data: list[CatalogDataset]
 
 
-def json_type(data_type: str | None) -> JsonType:
-    """Return the JSON type of values of an SQL column type."""
+def json_type(data_type: str | None) -> JsonType | None:
+    """Return the JSON type of values of an SQL column type, None if unknown."""
+    if data_type is None:
+        return None
     if data_type in _INTEGER_TYPES:
         return "integer"
     if data_type in _FLOAT_TYPES:
@@ -69,6 +80,10 @@ def json_type(data_type: str | None) -> JsonType:
     if data_type == _ARRAY:
         return "array"
     return DEFAULT_TYPE
+
+
+def _fields(names: Sequence[str], types: Mapping[str, str]) -> list[CatalogField]:
+    return [CatalogField(name=name, type=json_type(types.get(name))) for name in names]
 
 
 def catalog_dataset(
@@ -83,10 +98,9 @@ def catalog_dataset(
             for key in spec.entity_keys
         ],
         filters=list(spec.filters),
-        fields=[
-            CatalogField(name=name, type=json_type(types.get(name)))
-            for name in spec.fields
-        ],
+        available=bool(types),
+        fields=_fields(spec.fields, types),
+        sync_fields=_fields(SYNC_COLUMNS, types),
         min_plan=spec.min_plan,
         sources=list(spec.sources),
         license=spec.license,

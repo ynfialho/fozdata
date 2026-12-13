@@ -2,7 +2,9 @@
 
 Any valid key may call it, whatever its plan. It returns no records, so it
 meters none. A dataset's routes are the ones this application serves: its
-sync route and, when it has a CNPJ entity key, its company route.
+sync, company and snapshot routes, read from the routes the application has
+installed. A dataset whose table does not exist yet is marked unavailable and
+the reply is not cached.
 """
 
 from collections.abc import Awaitable, Callable
@@ -11,18 +13,20 @@ from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
+from fastapi.routing import APIRoute
 from lume_datasets.registry import DatasetRegistry, DatasetSpec
 
 from lume_api.core.catalog import Catalog, build_catalog
 from lume_api.core.errors import PROBLEM_CONTENT_TYPE
 from lume_api.core.query import encode_json
+from lume_api.http.app import CATALOG_PATH
 from lume_api.http.openapi import PROBLEM, RATE_HEADERS, SCHEMAS
-from lume_api.http.routes.companies import HUB, company_columns
+from lume_api.http.routes.companies import HUB
 from lume_api.http.routes.datasets import JSON_TYPE, access_of
 
-CATALOG_PATH = "/v1/catalog"
 CACHE_CONTROL = "private, max-age=300"
-HUB_ROUTE = "/v1/companies/{cnpj}"
+UNAVAILABLE_CACHE_CONTROL = "no-store"
+ROUTE_PREFIXES = ("sync_", "company_", "snapshots_")
 Handler = Callable[..., Awaitable[Response]]
 ERROR_STATUSES = {
     "401": "Missing, malformed, unknown or revoked API key.",
@@ -31,14 +35,20 @@ ERROR_STATUSES = {
 }
 
 
-def routes_of(spec: DatasetSpec) -> list[str]:
-    """Return the paths that serve a dataset."""
-    routes = [f"/v1/datasets/{spec.name}"]
+def route_names(spec: DatasetSpec) -> list[str]:
+    """Return the names of the routes that serve a dataset, in display order."""
+    names = [f"{prefix}{spec.name}" for prefix in ROUTE_PREFIXES]
     if spec.name == HUB:
-        routes.append(HUB_ROUTE)
-    elif company_columns(spec):
-        routes.append(f"{HUB_ROUTE}/{spec.name}")
-    return routes
+        names.insert(1, HUB)
+    return names
+
+
+def routes_of(app: FastAPI, spec: DatasetSpec) -> list[str]:
+    """Return the paths ``app`` serves for a dataset."""
+    by_name = {
+        route.name: route.path for route in app.routes if isinstance(route, APIRoute)
+    }
+    return [by_name[name] for name in route_names(spec) if name in by_name]
 
 
 def catalog_responses() -> dict[int | str, dict[str, Any]]:
@@ -65,14 +75,16 @@ def catalog_handler(registry: DatasetRegistry) -> Handler:
 
     async def handler(request: Request) -> Response:
         access = access_of(request)
-        types = {spec.name: await access.column_types(spec) for spec in registry}
-        routes = {spec.name: routes_of(spec) for spec in registry}
+        types = await access.all_column_types()
+        routes = {spec.name: routes_of(request.app, spec) for spec in registry}
         catalog = build_catalog(registry, types, routes)
+        complete = all(item.available for item in catalog.data)
+        cache = CACHE_CONTROL if complete else UNAVAILABLE_CACHE_CONTROL
         return Response(
             encode_json(catalog.model_dump(mode="json")),
             status_code=HTTPStatus.OK,
             media_type=JSON_TYPE,
-            headers={"Cache-Control": CACHE_CONTROL},
+            headers={"Cache-Control": cache},
         )
 
     return handler

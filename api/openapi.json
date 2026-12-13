@@ -184,6 +184,10 @@
             "title": "Attribution",
             "type": "string"
           },
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
           "entity_keys": {
             "items": {
               "$ref": "#/components/schemas/CatalogEntityKey"
@@ -247,6 +251,13 @@
             },
             "title": "Sources",
             "type": "array"
+          },
+          "sync_fields": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogField"
+            },
+            "title": "Sync Fields",
+            "type": "array"
           }
         },
         "required": [
@@ -254,7 +265,9 @@
           "primary_key",
           "entity_keys",
           "filters",
+          "available",
           "fields",
+          "sync_fields",
           "min_plan",
           "sources",
           "license",
@@ -293,15 +306,22 @@
             "type": "string"
           },
           "type": {
-            "enum": [
-              "string",
-              "integer",
-              "number",
-              "boolean",
-              "array"
+            "anyOf": [
+              {
+                "enum": [
+                  "string",
+                  "integer",
+                  "number",
+                  "boolean",
+                  "array"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Type",
-            "type": "string"
+            "title": "Type"
           }
         },
         "required": [
