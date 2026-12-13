@@ -7,6 +7,7 @@ export interface PortalConfig {
   apiKey: string;
   siteUrl: string;
   apiDocsUrl: string;
+  publicApiUrl: string;
   alertsUrl: string | null;
   showSanctions: boolean;
 }
@@ -20,6 +21,7 @@ export interface AuthConfig {
 }
 
 const TRUE_VALUES = new Set(["1", "true", "yes", "on"]);
+const OPENAPI_SUFFIX = "/openapi.json";
 
 function required(name: string): string {
   const value = process.env[name];
@@ -29,15 +31,24 @@ function required(name: string): string {
   return value;
 }
 
+export function publicApiUrlOf(apiDocsUrl: string): string {
+  if (apiDocsUrl.endsWith(OPENAPI_SUFFIX)) {
+    return apiDocsUrl.slice(0, -OPENAPI_SUFFIX.length);
+  }
+  return new URL(apiDocsUrl).origin;
+}
+
 export function loadConfig(): PortalConfig {
   const apiUrl = required("LUME_PORTAL_API_URL").replace(/\/+$/, "");
+  const apiDocsUrl = process.env["LUME_PORTAL_API_DOCS_URL"] || `${apiUrl}${OPENAPI_SUFFIX}`;
   const alerts = process.env["LUME_PORTAL_ALERTS_URL"] ?? "";
   const flag = process.env["LUME_PORTAL_SHOW_SANCTIONS"] ?? "";
   return {
     apiUrl,
     apiKey: required("LUME_PORTAL_API_KEY"),
     siteUrl: (process.env["LUME_PORTAL_SITE_URL"] ?? "http://localhost:3000").replace(/\/+$/, ""),
-    apiDocsUrl: process.env["LUME_PORTAL_API_DOCS_URL"] || `${apiUrl}/openapi.json`,
+    apiDocsUrl,
+    publicApiUrl: publicApiUrlOf(apiDocsUrl),
     alertsUrl: alerts === "" ? null : alerts,
     showSanctions: TRUE_VALUES.has(flag.toLowerCase()),
   };

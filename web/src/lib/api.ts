@@ -3,6 +3,7 @@ import "server-only";
 import { loadConfig } from "./config";
 
 export const REVALIDATE_SECONDS = 86_400;
+export const CATALOG_REVALIDATE_SECONDS = 300;
 export const LOOKUP_LIMIT = 1000;
 
 export class ApiError extends Error {
@@ -50,11 +51,39 @@ export interface Sanction {
   ends_at: string | null;
 }
 
-async function get<T>(path: string): Promise<T> {
+export type Plan = "free" | "essential" | "pro" | "scale";
+export type JsonType = "string" | "integer" | "number" | "boolean" | "array";
+
+export interface CatalogField {
+  name: string;
+  type: JsonType | null;
+}
+
+export interface CatalogDataset {
+  name: string;
+  primary_key: string[];
+  entity_keys: { type: string; column: string }[];
+  filters: string[];
+  available: boolean;
+  fields: CatalogField[];
+  sync_fields: CatalogField[];
+  min_plan: Plan;
+  sources: string[];
+  license: string;
+  attribution: string;
+  redistributable: boolean;
+  routes: string[];
+}
+
+export interface Catalog {
+  data: CatalogDataset[];
+}
+
+async function get<T>(path: string, revalidate: number = REVALIDATE_SECONDS): Promise<T> {
   const config = loadConfig();
   const response = await fetch(`${config.apiUrl}${path}`, {
     headers: { Authorization: `Bearer ${config.apiKey}`, Accept: "application/json" },
-    next: { revalidate: REVALIDATE_SECONDS },
+    next: { revalidate },
   });
   if (!response.ok) {
     throw new ApiError(response.status, path);
@@ -84,4 +113,8 @@ export async function listAwards(
 
 export async function listSanctions(cnpj: string): Promise<LookupPage<Sanction>> {
   return get<LookupPage<Sanction>>(`/v1/companies/${cnpj}/sanctions?limit=100`);
+}
+
+export async function getCatalog(): Promise<Catalog> {
+  return get<Catalog>("/v1/catalog", CATALOG_REVALIDATE_SECONDS);
 }
