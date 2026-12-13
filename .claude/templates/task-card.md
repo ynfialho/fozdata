@@ -1,7 +1,5 @@
-### T<n> — <short title> (<model>)
-
 - **Goal:** one sentence on the observable outcome.
-- **Depends on:** task IDs that must be merged first (`T4, T5`), or `—`.
+- **Depends on:** issue ids that must be merged first (`LUMES-4, LUMES-5`), or `—`.
 - **Files:** every file or folder this task creates or changes. Nothing else may change.
 - **Steps:**
   1. Concrete step, naming the file it touches.

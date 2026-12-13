@@ -1,6 +1,6 @@
-## T<n> — <short title>
+## LUMES-<n>: <short title>
 
-Task card: <link to the card in the implementation plan>
+Task card: Plane issue `LUMES-<n>`
 
 ## What changed
 

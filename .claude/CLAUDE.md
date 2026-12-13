@@ -3,14 +3,18 @@
 Public-data platform (Brazilian public procurement first). Python 3.12 `uv`
 workspace. `AGENTS.md` at the repo root is a symlink to this file.
 
-Implementation plan (architecture, contracts, task cards):
+Implementation plan (architecture, contracts):
 https://claude.ai/artifact/Ez53VeKVefPj6LwH7DVS8T
+
+Task board: Plane, project `lumescope`, identifier `LUMES`. One issue per task.
 
 ## Before you start
 
-1. Read your task card in the plan. Implement that task and only that task.
+1. Read your task card in the Plane issue. Implement that task and only that task.
 2. Create or change only the files the card lists. Need another file? Stop and report.
-3. Work on a branch named after the task (`T5-pncp-procurements`). One PR per task.
+3. Work on a branch `LUMES-<n>/<slug>` (`LUMES-5/pncp-procurements`). One PR per
+   issue; the PR title starts with `LUMES-<n>:`. T1-T30 kept the old `T<n>-<slug>`
+   names.
 4. Read the plan sections on architecture, repo boundaries and the source contract
    before writing code. Cards do not repeat them.
 
