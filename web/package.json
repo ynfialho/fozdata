@@ -14,7 +14,8 @@
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "hash-password": "node --experimental-strip-types --no-warnings scripts/hash-password.ts"
+    "hash-password": "node --experimental-strip-types --no-warnings scripts/hash-password.ts",
+    "m3-tokens": "node --experimental-strip-types --no-warnings scripts/m3-tokens.ts"
   },
   "dependencies": {
     "next": "16.5.1",
@@ -23,6 +24,7 @@
     "server-only": "^0.0.1"
   },
   "devDependencies": {
+    "@material/material-color-utilities": "0.3.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",

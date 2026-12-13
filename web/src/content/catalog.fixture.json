@@ -1,0 +1,796 @@
+{
+  "data": [
+    {
+      "name": "company",
+      "primary_key": [
+        "cnpj"
+      ],
+      "entity_keys": [
+        {
+          "type": "cnpj",
+          "column": "cnpj"
+        }
+      ],
+      "filters": [
+        "uf",
+        "main_cnae",
+        "registration_status_code"
+      ],
+      "available": true,
+      "fields": [
+        {
+          "name": "cnpj",
+          "type": "string"
+        },
+        {
+          "name": "cnpj_root",
+          "type": "string"
+        },
+        {
+          "name": "legal_name",
+          "type": "string"
+        },
+        {
+          "name": "trade_name",
+          "type": "string"
+        },
+        {
+          "name": "is_headquarters",
+          "type": "boolean"
+        },
+        {
+          "name": "legal_nature_code",
+          "type": "string"
+        },
+        {
+          "name": "size_code",
+          "type": "string"
+        },
+        {
+          "name": "share_capital",
+          "type": "string"
+        },
+        {
+          "name": "registration_status_code",
+          "type": "string"
+        },
+        {
+          "name": "registration_status_date",
+          "type": "string"
+        },
+        {
+          "name": "activity_started_at",
+          "type": "string"
+        },
+        {
+          "name": "main_cnae",
+          "type": "string"
+        },
+        {
+          "name": "uf",
+          "type": "string"
+        },
+        {
+          "name": "receita_municipality_code",
+          "type": "string"
+        },
+        {
+          "name": "source_name",
+          "type": "string"
+        },
+        {
+          "name": "source_record_id",
+          "type": "string"
+        },
+        {
+          "name": "run_id",
+          "type": "string"
+        }
+      ],
+      "sync_fields": [
+        {
+          "name": "updated_at",
+          "type": "string"
+        },
+        {
+          "name": "row_id",
+          "type": "integer"
+        },
+        {
+          "name": "deleted_at",
+          "type": "string"
+        }
+      ],
+      "min_plan": "free",
+      "sources": [
+        "receita_cnpj",
+        "pncp",
+        "cgu_sanctions"
+      ],
+      "license": "UNVERIFIED. The Receita Federal site footer states CC BY-ND 3.0 for all site content; no dataset-specific licence for the CNPJ open data was confirmed. PNCP and CGU terms also apply to rows they supply.",
+      "attribution": "Fontes: Receita Federal do Brasil (dados abertos do CNPJ); Portal Nacional de Contratações Públicas (PNCP); Portal da Transparência (CGU).",
+      "redistributable": false,
+      "routes": [
+        "/v1/datasets/company",
+        "/v1/companies/{cnpj}",
+        "/v1/datasets/company/snapshots"
+      ]
+    },
+    {
+      "name": "procurements",
+      "primary_key": [
+        "procurement_id"
+      ],
+      "entity_keys": [
+        {
+          "type": "cnpj",
+          "column": "buyer_cnpj"
+        }
+      ],
+      "filters": [
+        "buyer_cnpj",
+        "uf",
+        "modality_id",
+        "published_at"
+      ],
+      "available": true,
+      "fields": [
+        {
+          "name": "procurement_id",
+          "type": "string"
+        },
+        {
+          "name": "buyer_cnpj",
+          "type": "string"
+        },
+        {
+          "name": "buyer_name",
+          "type": "string"
+        },
+        {
+          "name": "buyer_unit_code",
+          "type": "string"
+        },
+        {
+          "name": "buyer_unit_name",
+          "type": "string"
+        },
+        {
+          "name": "uf",
+          "type": "string"
+        },
+        {
+          "name": "municipality_ibge",
+          "type": "string"
+        },
+        {
+          "name": "procurement_year",
+          "type": "integer"
+        },
+        {
+          "name": "procurement_sequence",
+          "type": "integer"
+        },
+        {
+          "name": "procurement_number",
+          "type": "string"
+        },
+        {
+          "name": "process_number",
+          "type": "string"
+        },
+        {
+          "name": "modality_id",
+          "type": "integer"
+        },
+        {
+          "name": "modality_name",
+          "type": "string"
+        },
+        {
+          "name": "status_id",
+          "type": "integer"
+        },
+        {
+          "name": "status_name",
+          "type": "string"
+        },
+        {
+          "name": "dispute_mode_name",
+          "type": "string"
+        },
+        {
+          "name": "legal_basis",
+          "type": "string"
+        },
+        {
+          "name": "object_description",
+          "type": "string"
+        },
+        {
+          "name": "is_price_registration",
+          "type": "boolean"
+        },
+        {
+          "name": "estimated_value",
+          "type": "string"
+        },
+        {
+          "name": "awarded_value",
+          "type": "string"
+        },
+        {
+          "name": "published_at",
+          "type": "string"
+        },
+        {
+          "name": "proposals_open_at",
+          "type": "string"
+        },
+        {
+          "name": "proposals_close_at",
+          "type": "string"
+        },
+        {
+          "name": "source_updated_at",
+          "type": "string"
+        },
+        {
+          "name": "source_name",
+          "type": "string"
+        },
+        {
+          "name": "source_record_id",
+          "type": "string"
+        },
+        {
+          "name": "run_id",
+          "type": "string"
+        }
+      ],
+      "sync_fields": [
+        {
+          "name": "updated_at",
+          "type": "string"
+        },
+        {
+          "name": "row_id",
+          "type": "integer"
+        },
+        {
+          "name": "deleted_at",
+          "type": "string"
+        }
+      ],
+      "min_plan": "free",
+      "sources": [
+        "pncp"
+      ],
+      "license": "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence.",
+      "attribution": "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+      "redistributable": false,
+      "routes": [
+        "/v1/datasets/procurements",
+        "/v1/companies/{cnpj}/procurements",
+        "/v1/datasets/procurements/snapshots"
+      ]
+    },
+    {
+      "name": "procurement_items",
+      "primary_key": [
+        "procurement_id",
+        "item_no"
+      ],
+      "entity_keys": [
+        {
+          "type": "cnpj",
+          "column": "buyer_cnpj"
+        }
+      ],
+      "filters": [
+        "procurement_id",
+        "buyer_cnpj",
+        "uf"
+      ],
+      "available": true,
+      "fields": [
+        {
+          "name": "procurement_id",
+          "type": "string"
+        },
+        {
+          "name": "item_no",
+          "type": "integer"
+        },
+        {
+          "name": "buyer_cnpj",
+          "type": "string"
+        },
+        {
+          "name": "uf",
+          "type": "string"
+        },
+        {
+          "name": "description",
+          "type": "string"
+        },
+        {
+          "name": "item_kind",
+          "type": "string"
+        },
+        {
+          "name": "unit",
+          "type": "string"
+        },
+        {
+          "name": "quantity",
+          "type": "string"
+        },
+        {
+          "name": "estimated_unit_price",
+          "type": "string"
+        },
+        {
+          "name": "estimated_total_value",
+          "type": "string"
+        },
+        {
+          "name": "award_criterion",
+          "type": "string"
+        },
+        {
+          "name": "status_name",
+          "type": "string"
+        },
+        {
+          "name": "benefit_name",
+          "type": "string"
+        },
+        {
+          "name": "ncm_nbs_code",
+          "type": "string"
+        },
+        {
+          "name": "catalog_item_code",
+          "type": "string"
+        },
+        {
+          "name": "has_result",
+          "type": "boolean"
+        },
+        {
+          "name": "source_updated_at",
+          "type": "string"
+        },
+        {
+          "name": "source_name",
+          "type": "string"
+        },
+        {
+          "name": "source_record_id",
+          "type": "string"
+        },
+        {
+          "name": "run_id",
+          "type": "string"
+        }
+      ],
+      "sync_fields": [
+        {
+          "name": "updated_at",
+          "type": "string"
+        },
+        {
+          "name": "row_id",
+          "type": "integer"
+        },
+        {
+          "name": "deleted_at",
+          "type": "string"
+        }
+      ],
+      "min_plan": "free",
+      "sources": [
+        "pncp"
+      ],
+      "license": "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence.",
+      "attribution": "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+      "redistributable": false,
+      "routes": [
+        "/v1/datasets/procurement_items",
+        "/v1/companies/{cnpj}/procurement_items",
+        "/v1/datasets/procurement_items/snapshots"
+      ]
+    },
+    {
+      "name": "awards",
+      "primary_key": [
+        "procurement_id",
+        "item_no",
+        "supplier_cnpj"
+      ],
+      "entity_keys": [
+        {
+          "type": "cnpj",
+          "column": "supplier_cnpj"
+        },
+        {
+          "type": "cnpj",
+          "column": "buyer_cnpj"
+        }
+      ],
+      "filters": [
+        "supplier_cnpj",
+        "buyer_cnpj",
+        "uf",
+        "awarded_at"
+      ],
+      "available": true,
+      "fields": [
+        {
+          "name": "procurement_id",
+          "type": "string"
+        },
+        {
+          "name": "item_no",
+          "type": "integer"
+        },
+        {
+          "name": "supplier_cnpj",
+          "type": "string"
+        },
+        {
+          "name": "buyer_cnpj",
+          "type": "string"
+        },
+        {
+          "name": "result_no",
+          "type": "integer"
+        },
+        {
+          "name": "supplier_name",
+          "type": "string"
+        },
+        {
+          "name": "supplier_size",
+          "type": "string"
+        },
+        {
+          "name": "description",
+          "type": "string"
+        },
+        {
+          "name": "quantity",
+          "type": "string"
+        },
+        {
+          "name": "unit_price",
+          "type": "string"
+        },
+        {
+          "name": "total_value",
+          "type": "string"
+        },
+        {
+          "name": "discount_percent",
+          "type": "string"
+        },
+        {
+          "name": "awarded_at",
+          "type": "string"
+        },
+        {
+          "name": "uf",
+          "type": "string"
+        },
+        {
+          "name": "status_name",
+          "type": "string"
+        },
+        {
+          "name": "cancelled_at",
+          "type": "string"
+        },
+        {
+          "name": "source_updated_at",
+          "type": "string"
+        },
+        {
+          "name": "source_name",
+          "type": "string"
+        },
+        {
+          "name": "source_record_id",
+          "type": "string"
+        },
+        {
+          "name": "run_id",
+          "type": "string"
+        }
+      ],
+      "sync_fields": [
+        {
+          "name": "updated_at",
+          "type": "string"
+        },
+        {
+          "name": "row_id",
+          "type": "integer"
+        },
+        {
+          "name": "deleted_at",
+          "type": "string"
+        }
+      ],
+      "min_plan": "free",
+      "sources": [
+        "pncp"
+      ],
+      "license": "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence.",
+      "attribution": "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+      "redistributable": false,
+      "routes": [
+        "/v1/datasets/awards",
+        "/v1/companies/{cnpj}/awards",
+        "/v1/datasets/awards/snapshots"
+      ]
+    },
+    {
+      "name": "contracts",
+      "primary_key": [
+        "contract_id"
+      ],
+      "entity_keys": [
+        {
+          "type": "cnpj",
+          "column": "buyer_cnpj"
+        },
+        {
+          "type": "cnpj",
+          "column": "supplier_cnpj"
+        }
+      ],
+      "filters": [
+        "buyer_cnpj",
+        "supplier_cnpj",
+        "uf",
+        "signed_at"
+      ],
+      "available": true,
+      "fields": [
+        {
+          "name": "contract_id",
+          "type": "string"
+        },
+        {
+          "name": "procurement_id",
+          "type": "string"
+        },
+        {
+          "name": "buyer_cnpj",
+          "type": "string"
+        },
+        {
+          "name": "buyer_name",
+          "type": "string"
+        },
+        {
+          "name": "supplier_cnpj",
+          "type": "string"
+        },
+        {
+          "name": "supplier_name",
+          "type": "string"
+        },
+        {
+          "name": "uf",
+          "type": "string"
+        },
+        {
+          "name": "municipality_ibge",
+          "type": "string"
+        },
+        {
+          "name": "contract_type",
+          "type": "string"
+        },
+        {
+          "name": "category_name",
+          "type": "string"
+        },
+        {
+          "name": "contract_number",
+          "type": "string"
+        },
+        {
+          "name": "process_number",
+          "type": "string"
+        },
+        {
+          "name": "object_description",
+          "type": "string"
+        },
+        {
+          "name": "initial_value",
+          "type": "string"
+        },
+        {
+          "name": "global_value",
+          "type": "string"
+        },
+        {
+          "name": "amendment_count",
+          "type": "integer"
+        },
+        {
+          "name": "signed_at",
+          "type": "string"
+        },
+        {
+          "name": "starts_at",
+          "type": "string"
+        },
+        {
+          "name": "ends_at",
+          "type": "string"
+        },
+        {
+          "name": "published_at",
+          "type": "string"
+        },
+        {
+          "name": "source_updated_at",
+          "type": "string"
+        },
+        {
+          "name": "source_name",
+          "type": "string"
+        },
+        {
+          "name": "source_record_id",
+          "type": "string"
+        },
+        {
+          "name": "run_id",
+          "type": "string"
+        }
+      ],
+      "sync_fields": [
+        {
+          "name": "updated_at",
+          "type": "string"
+        },
+        {
+          "name": "row_id",
+          "type": "integer"
+        },
+        {
+          "name": "deleted_at",
+          "type": "string"
+        }
+      ],
+      "min_plan": "free",
+      "sources": [
+        "pncp"
+      ],
+      "license": "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence.",
+      "attribution": "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+      "redistributable": false,
+      "routes": [
+        "/v1/datasets/contracts",
+        "/v1/companies/{cnpj}/contracts",
+        "/v1/datasets/contracts/snapshots"
+      ]
+    },
+    {
+      "name": "sanctions",
+      "primary_key": [
+        "sanction_id"
+      ],
+      "entity_keys": [
+        {
+          "type": "cnpj",
+          "column": "supplier_cnpj"
+        }
+      ],
+      "filters": [
+        "supplier_cnpj",
+        "sanction_list",
+        "starts_at"
+      ],
+      "available": true,
+      "fields": [
+        {
+          "name": "sanction_id",
+          "type": "string"
+        },
+        {
+          "name": "supplier_cnpj",
+          "type": "string"
+        },
+        {
+          "name": "supplier_name",
+          "type": "string"
+        },
+        {
+          "name": "sanction_list",
+          "type": "string"
+        },
+        {
+          "name": "sanction_type",
+          "type": "string"
+        },
+        {
+          "name": "sanction_description",
+          "type": "string"
+        },
+        {
+          "name": "sanctioning_body",
+          "type": "string"
+        },
+        {
+          "name": "sanctioning_uf",
+          "type": "string"
+        },
+        {
+          "name": "process_number",
+          "type": "string"
+        },
+        {
+          "name": "starts_at",
+          "type": "string"
+        },
+        {
+          "name": "ends_at",
+          "type": "string"
+        },
+        {
+          "name": "published_at",
+          "type": "string"
+        },
+        {
+          "name": "fine_value",
+          "type": "string"
+        },
+        {
+          "name": "source_name",
+          "type": "string"
+        },
+        {
+          "name": "source_record_id",
+          "type": "string"
+        },
+        {
+          "name": "run_id",
+          "type": "string"
+        }
+      ],
+      "sync_fields": [
+        {
+          "name": "updated_at",
+          "type": "string"
+        },
+        {
+          "name": "row_id",
+          "type": "integer"
+        },
+        {
+          "name": "deleted_at",
+          "type": "string"
+        }
+      ],
+      "min_plan": "free",
+      "sources": [
+        "cgu_sanctions"
+      ],
+      "license": "UNVERIFIED. Portal da Transparência (CGU) terms of use were not reachable to confirm a licence.",
+      "attribution": "Fonte: Portal da Transparência do Governo Federal (CGU), CEIS e CNEP.",
+      "redistributable": false,
+      "routes": [
+        "/v1/datasets/sanctions",
+        "/v1/companies/{cnpj}/sanctions",
+        "/v1/datasets/sanctions/snapshots"
+      ]
+    }
+  ]
+}

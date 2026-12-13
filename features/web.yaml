@@ -40,3 +40,31 @@
   kind: page
   url: /fornecedor/00000000000000
   expect: {status: 404}
+- id: web.datasets_list
+  kind: page
+  url: /datasets
+  expect:
+    status: 200
+    contains: ["Datasets", "Contratações", "Resultados", "Contratos", "Plano mínimo", "Acesso à API", "Sair"]
+    title_contains: ["Datasets"]
+    screenshot: true
+- id: web.dataset_page
+  kind: page
+  url: /datasets/awards
+  expect:
+    status: 200
+    contains: ["Chave primária", "supplier_cnpj", "CNPJ do fornecedor vencedor.", "Campos de sincronização", "next_cursor", "$LUME_API_KEY", "import requests", "Licença e atribuição"]
+    title_contains: ["Resultados"]
+    screenshot: true
+- id: web.dataset_unknown
+  kind: page
+  url: /datasets/nao_existe
+  expect: {status: 404}
+- id: web.api_access
+  kind: page
+  url: /acesso
+  expect:
+    status: 200
+    contains: ["Obter uma chave", "administrador", "Authorization", "Bearer", "next_cursor", "Planos e limites", "quota-exceeded", "rate-limited", "OpenAPI"]
+    title_contains: ["Acesso à API"]
+    screenshot: true
