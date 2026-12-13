@@ -31,7 +31,7 @@ export default async function LoginPage({
   return (
     <main>
       <div className="login-logo">
-        <Logo size={56} />
+        <Logo size={56} linked={false} />
       </div>
       <h1>Entrar</h1>
       <p>O Lumescope é restrito. Entre com seu usuário e senha.</p>

@@ -1,7 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="24 28 158 158" role="img" aria-label="Lumescope">
 <style>
 .b{mix-blend-mode:multiply}.o{fill:#006a64}
-@media (prefers-color-scheme: dark){.b{mix-blend-mode:screen}.o{fill:#DBDBDB}}
 </style>
 <defs><filter id="r" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="2.6"/></filter></defs>
 <g filter="url(#r)" style="isolation:isolate">

@@ -68,8 +68,18 @@
     contains: ["Obter uma chave", "administrador", "Authorization", "Bearer", "next_cursor", "Planos e limites", "quota-exceeded", "rate-limited", "OpenAPI"]
     title_contains: ["Acesso à API"]
     screenshot: true
+- id: web.icon_public
+  kind: page
+  url: /icon.svg
+  login: false
+  expect: {status: 200, content_type: image/svg+xml}
 - id: web.apple_icon_public
   kind: page
   url: /apple-icon.png
   login: false
-  expect: {status: 200}
+  expect: {status: 200, content_type: image/png}
+- id: web.logo_public
+  kind: page
+  url: /brand/lumescope-mark.svg
+  login: false
+  expect: {status: 200, content_type: image/svg+xml}
