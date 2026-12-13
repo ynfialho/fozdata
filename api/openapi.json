@@ -160,6 +160,157 @@
         "x-attribution": "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "x-license": "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence."
       },
+      "Catalog": {
+        "description": "Every dataset of the registry.",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogDataset"
+            },
+            "title": "Data",
+            "type": "array"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "Catalog",
+        "type": "object"
+      },
+      "CatalogDataset": {
+        "description": "The structure of one dataset.",
+        "properties": {
+          "attribution": {
+            "title": "Attribution",
+            "type": "string"
+          },
+          "entity_keys": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntityKey"
+            },
+            "title": "Entity Keys",
+            "type": "array"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "filters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Filters",
+            "type": "array"
+          },
+          "license": {
+            "title": "License",
+            "type": "string"
+          },
+          "min_plan": {
+            "enum": [
+              "free",
+              "essential",
+              "pro",
+              "scale"
+            ],
+            "title": "Min Plan",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "primary_key": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Primary Key",
+            "type": "array"
+          },
+          "redistributable": {
+            "title": "Redistributable",
+            "type": "boolean"
+          },
+          "routes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "primary_key",
+          "entity_keys",
+          "filters",
+          "fields",
+          "min_plan",
+          "sources",
+          "license",
+          "attribution",
+          "redistributable",
+          "routes"
+        ],
+        "title": "CatalogDataset",
+        "type": "object"
+      },
+      "CatalogEntityKey": {
+        "description": "A column that links a dataset to an entity axis.",
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "string"
+          },
+          "type": {
+            "const": "cnpj",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "column"
+        ],
+        "title": "CatalogEntityKey",
+        "type": "object"
+      },
+      "CatalogField": {
+        "description": "A column a dataset returns, with its JSON type.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "string",
+              "integer",
+              "number",
+              "boolean",
+              "array"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type"
+        ],
+        "title": "CatalogField",
+        "type": "object"
+      },
       "CompanyLookup": {
         "properties": {
           "data": {
@@ -1386,6 +1537,78 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/catalog": {
+      "get": {
+        "description": "Name, keys, filters, fields with their JSON types, plan, sources, licence and routes of every dataset. Returns no rows and counts against no quota.",
+        "operationId": "get_catalog",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description": "The structure of every dataset, without rows.",
+            "headers": {
+              "RateLimit-Limit": {
+                "description": "Requests allowed in the current window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Remaining": {
+                "description": "Requests left in the current window.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "RateLimit-Reset": {
+                "description": "Seconds until the window resets.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing, malformed, unknown or revoked API key."
+          },
+          "402": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The monthly records quota is spent."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; see Retry-After."
+          }
+        },
+        "summary": "Dataset catalog",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
     "/v1/companies/{cnpj}": {
       "get": {
         "operationId": "get_company",

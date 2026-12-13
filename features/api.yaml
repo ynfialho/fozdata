@@ -45,3 +45,7 @@
   kind: api_route
   request: GET /v1/datasets/awards/snapshots
   expect: {status: 403}
+- id: api.catalog
+  kind: api_route
+  request: GET /v1/catalog
+  expect: {status: 200, max_ms: 300, min_records: 1}
