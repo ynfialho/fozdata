@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { loadConfig } from "@/lib/config";
 import { isCnpj } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -27,12 +28,14 @@ export default async function Home({
   if (typed !== undefined && isCnpj(digits)) {
     redirect(`/${PATHS[single(params["papel"]) ?? ""] ?? "fornecedor"}/${digits}`);
   }
+  const covered = loadConfig().showSanctions
+    ? "contratações, itens, resultados, contratos, cadastro de empresas e sanções"
+    : "contratações, itens, resultados, contratos e cadastro de empresas";
   return (
     <main>
       <h1>Dados públicos de compras governamentais</h1>
       <p className="lead">
-        O Lumescope reúne contratações, itens, resultados, contratos, cadastro de empresas e sanções em datasets com o
-        mesmo formato, prontos para sincronizar pela API.
+        O Lumescope reúne {covered} em datasets com o mesmo formato, prontos para sincronizar pela API.
       </p>
       {typed !== undefined && (
         <p className="notice notice--warn" role="alert">
