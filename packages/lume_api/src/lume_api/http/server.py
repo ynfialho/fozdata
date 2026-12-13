@@ -1,4 +1,4 @@
-"""The running API: access control, ``/v1/me``, dataset and export routes.
+"""The running API: access control, ``/v1/me``, catalog, dataset and export routes.
 
 Run it with ``uvicorn lume_api.http.server:create_app_from_settings --factory``.
 ``python -m lume_api.http.server api/openapi.json`` exports the OpenAPI document
@@ -28,6 +28,7 @@ from lume_api.http.app import (
     open_connections,
 )
 from lume_api.http.openapi import install_openapi
+from lume_api.http.routes.catalog import install_catalog_routes
 from lume_api.http.routes.companies import install_company_routes
 from lume_api.http.routes.datasets import install_dataset_routes
 from lume_api.http.routes.exports import install_export_routes
@@ -36,6 +37,7 @@ from lume_api.settings import ApiSettings
 
 def install_routes(app: FastAPI, registry: DatasetRegistry) -> None:
     """Add every dataset and company route of ``registry``, and its OpenAPI."""
+    install_catalog_routes(app, registry)
     install_dataset_routes(app, registry)
     install_company_routes(app, registry)
     install_export_routes(app, registry)
