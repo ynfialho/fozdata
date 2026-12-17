@@ -4,4 +4,4 @@
 ALTER TABLE billing.plans
 ADD COLUMN history boolean NOT NULL DEFAULT false;
 
-UPDATE billing.plans SET history = true WHERE id <> 'free';
+UPDATE billing.plans SET history = true WHERE tier <> 'free';

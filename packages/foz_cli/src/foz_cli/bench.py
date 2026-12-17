@@ -111,8 +111,10 @@ FROM generate_series($1::bigint, $2::bigint) AS g
 _BENCH_PLAN = """
 INSERT INTO billing.plans (
     id, name, requests_per_second, burst, records_per_month,
-    exports_per_month, snapshots, tier
-) VALUES ($1, 'Bench', $2::double precision, $2::integer, NULL, NULL, true, 'scale')
+    exports_per_month, snapshots, tier, history
+) VALUES (
+    $1, 'Bench', $2::double precision, $2::integer, NULL, NULL, true, 'scale', true
+)
 ON CONFLICT (id) DO NOTHING
 """
 _REVOKE = "UPDATE billing.api_keys SET revoked_at = now() WHERE id = $1"

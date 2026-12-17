@@ -141,6 +141,34 @@ async def test_seeded_plans_say_whether_they_read_history(stack: Stack) -> None:
     }
 
 
+async def test_history_backfill_follows_the_tier_not_the_id(stack: Stack) -> None:
+    backfill = next(
+        statement
+        for statement in migrations()[3].sql.split(";")
+        if statement.lstrip().startswith("UPDATE")
+    )
+    async with stack.pool.acquire() as connection:
+        transaction = connection.transaction()
+        await transaction.start()
+        try:
+            await connection.execute(
+                "INSERT INTO billing.plans (id, name, requests_per_second, burst, "
+                "tier, history) VALUES "
+                "('custom_free', 'Custom', 1, 1, 'free', false), "
+                "('custom_pro', 'Custom', 1, 1, 'pro', false)"
+            )
+            await connection.execute(backfill)
+            rows = await connection.fetch(
+                "SELECT id, history FROM billing.plans WHERE id LIKE 'custom_%'"
+            )
+        finally:
+            await transaction.rollback()
+    assert {row["id"]: row["history"] for row in rows} == {
+        "custom_free": False,
+        "custom_pro": True,
+    }
+
+
 async def test_resolved_key_carries_its_plans_history_flag(stack: Stack) -> None:
     issued = await stack.key("free")
     principal = await PostgresKeyStore(stack.pool).resolve(hash_key(issued.key))
