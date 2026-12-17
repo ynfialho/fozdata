@@ -1,4 +1,4 @@
-"""``lume bench``: measure the API performance target and record it.
+"""``foz bench``: measure the API performance target and record it.
 
 The target (plan, "Meta de desempenho"): 200 req/s on ``/v1/datasets/awards``
 walked by cursor with p95 under 200 ms, and an export of one million rows in
@@ -67,7 +67,7 @@ ROWS_PER_SPAN_SECOND = 1000
 SEED_START = "2026-01-01T00:00:00+00:00"
 BENCH_SOURCE = "bench"
 BENCH_PLAN = "bench"
-BENCH_ACCOUNT = "lume-bench"
+BENCH_ACCOUNT = "foz-bench"
 BENCH_RATE = 100_000
 OUTPUT = Path(".verify/bench.json")
 K6_SUMMARY = "bench-k6.json"
@@ -510,7 +510,7 @@ def bench_command(
     timezone: Callable[[], str],
     runners: Runners | None = None,
 ) -> click.Command:
-    """Return the ``lume bench`` command."""
+    """Return the ``foz bench`` command."""
 
     @click.command(name="bench")
     @click.option(

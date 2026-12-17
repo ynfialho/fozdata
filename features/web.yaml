@@ -1,4 +1,4 @@
-# Portal pages. `lume verify` serves the built portal (web/) over this
+# Portal pages. `foz verify` serves the built portal (web/) over this
 # repository's API, signs in through /entrar (unless `login: false`) and opens
 # each page in Chromium; screenshots go to .verify/screens/<id>.png. Build
 # first: pnpm --dir web build.

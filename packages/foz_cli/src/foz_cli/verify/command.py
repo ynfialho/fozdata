@@ -1,4 +1,4 @@
-"""The ``lume verify`` command.
+"""The ``foz verify`` command.
 
 Exit codes: 0 when every selected item passed or was skipped; 1 when an item
 failed or nothing matched the selection; 2 when a feature map is invalid or
@@ -144,7 +144,7 @@ def nothing_selected(
 
 
 def verify_command(context: Context) -> click.Command:
-    """Return ``lume verify``, running items through ``context``."""
+    """Return ``foz verify``, running items through ``context``."""
 
     @click.command(name="verify")
     @click.option("--kind", type=click.Choice(KINDS), help="Only items of this kind.")

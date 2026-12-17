@@ -1,4 +1,4 @@
-"""``lume transform``: build silver and gold with ``dbt build``.
+"""``foz transform``: build silver and gold with ``dbt build``.
 
 Before dbt runs, every registered dataset gets its bronze table created empty
 when missing, so a source that was never loaded yields empty models instead of
@@ -207,7 +207,7 @@ def transform_command(
     registry: Callable[[], Registry] = load_registry,
     connector: Connector = connect,
 ) -> click.Command:
-    """Build the ``lume transform`` command over a dbt runner."""
+    """Build the ``foz transform`` command over a dbt runner."""
 
     @click.command(name="transform")
     @click.option(

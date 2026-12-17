@@ -7,7 +7,7 @@
 # runner blocks them until the procurements partition is complete in the lake.
 - id: source.pncp.procurements
   kind: source_dataset
-  run: lume ingest pncp procurements --since 2026-12-06 --until 2026-12-06 --cassette
+  run: foz ingest pncp procurements --since 2026-12-06 --until 2026-12-06 --cassette
   expect:
     min_records: 61
     unique: [numeroControlePNCP]
@@ -22,15 +22,15 @@
   source: pncp
   dataset: procurements
   run:
-    - lume ingest pncp procurements --since 2026-12-06 --until 2026-12-06 --cassette
-    - lume load pncp procurements --since 2026-12-06 --until 2026-12-06
+    - foz ingest pncp procurements --since 2026-12-06 --until 2026-12-06 --cassette
+    - foz load pncp procurements --since 2026-12-06 --until 2026-12-06
   expect:
     min_records: 61
     unique: [numeroControlePNCP]
     not_null: [numeroControlePNCP, orgaoEntidade, dataPublicacaoPncp]
 - id: source.pncp.procurement_items
   kind: source_dataset
-  run: lume ingest pncp procurement_items --since 2026-12-06 --until 2026-12-06 --cassette
+  run: foz ingest pncp procurement_items --since 2026-12-06 --until 2026-12-06 --cassette
   expect:
     min_records: 419
     unique:
@@ -43,7 +43,7 @@
       - dataAtualizacao
 - id: source.pncp.awards
   kind: source_dataset
-  run: lume ingest pncp awards --since 2026-12-06 --until 2026-12-06 --cassette
+  run: foz ingest pncp awards --since 2026-12-06 --until 2026-12-06 --cassette
   expect:
     min_records: 73
     unique:
@@ -57,7 +57,7 @@
       - dataResultado
 - id: source.pncp.contracts
   kind: source_dataset
-  run: lume ingest pncp contracts --since 2026-12-06 --until 2026-12-06 --cassette
+  run: foz ingest pncp contracts --since 2026-12-06 --until 2026-12-06 --cassette
   expect:
     min_records: 115
     unique: [numeroControlePNCP]
@@ -73,8 +73,8 @@
   source: pncp
   dataset: procurement_items
   run:
-    - lume ingest pncp procurement_items --since 2026-12-06 --until 2026-12-06 --cassette
-    - lume load pncp procurement_items --since 2026-12-06 --until 2026-12-06
+    - foz ingest pncp procurement_items --since 2026-12-06 --until 2026-12-06 --cassette
+    - foz load pncp procurement_items --since 2026-12-06 --until 2026-12-06
   expect:
     min_records: 419
     unique:
@@ -85,8 +85,8 @@
   source: pncp
   dataset: awards
   run:
-    - lume ingest pncp awards --since 2026-12-06 --until 2026-12-06 --cassette
-    - lume load pncp awards --since 2026-12-06 --until 2026-12-06
+    - foz ingest pncp awards --since 2026-12-06 --until 2026-12-06 --cassette
+    - foz load pncp awards --since 2026-12-06 --until 2026-12-06
   expect:
     min_records: 73
     unique:
@@ -97,8 +97,8 @@
   source: pncp
   dataset: contracts
   run:
-    - lume ingest pncp contracts --since 2026-12-06 --until 2026-12-06 --cassette
-    - lume load pncp contracts --since 2026-12-06 --until 2026-12-06
+    - foz ingest pncp contracts --since 2026-12-06 --until 2026-12-06 --cassette
+    - foz load pncp contracts --since 2026-12-06 --until 2026-12-06
   expect:
     min_records: 115
     unique: [numeroControlePNCP]

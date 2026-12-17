@@ -338,7 +338,7 @@ def test_credentials_come_from_the_environment_or_are_made_up() -> None:
         "p",
     )
     user, password = verify_credentials({})
-    assert user == "lume-verify"
+    assert user == "foz-verify"
     assert len(password) >= MIN_MADE_UP_LENGTH
     assert verify_credentials({})[1] != password
 

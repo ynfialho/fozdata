@@ -1,4 +1,4 @@
-"""What executors share: the ``lume`` group, the registry and the stores."""
+"""What executors share: the ``foz`` group, the registry and the stores."""
 
 import io
 import logging
@@ -31,7 +31,7 @@ OUTPUT_TAIL_LINES = 20
 
 @dataclass(frozen=True)
 class CommandResult:
-    """The exit code and captured output of one in-process ``lume`` command."""
+    """The exit code and captured output of one in-process ``foz`` command."""
 
     command: str
     exit_code: int
@@ -151,21 +151,21 @@ SharedApi = Shared[ApiClient]
 
 def no_api() -> AbstractContextManager[ApiClient]:
     """Fail: this context was built without an API to call."""
-    msg = "this lume command group has no API to verify"
+    msg = "this foz command group has no API to verify"
     raise click.UsageError(msg)
 
 
 def no_web() -> AbstractContextManager[WebSite]:
     """Fail: this context was built without a site to open."""
-    msg = "this lume command group has no site to verify"
+    msg = "this foz command group has no site to verify"
     raise click.UsageError(msg)
 
 
 @dataclass(frozen=True)
 class Context:
-    """The ``lume`` group to run commands in, and where checks read from.
+    """The ``foz`` group to run commands in, and where checks read from.
 
-    ``runner_config`` is the one ``lume ingest`` runs with, so checks see the
+    ``runner_config`` is the one ``foz ingest`` runs with, so checks see the
     same clock.
     """
 
@@ -179,18 +179,18 @@ class Context:
     screens_dir: Path = Path(".verify/screens")
 
     def run(self, argv: Sequence[str]) -> CommandResult:
-        """Run ``lume <argv>`` in this process, capturing its output and logs.
+        """Run ``foz <argv>`` in this process, capturing its output and logs.
 
         A KeyboardInterrupt stops the caller instead of failing the command.
         """
         buffer = io.StringIO()
         with redirect_stdout(buffer), redirect_stderr(buffer), _logs_to(buffer):
             code = self._invoke(list(argv), buffer)
-        return CommandResult(" ".join(["lume", *argv]), code, buffer.getvalue())
+        return CommandResult(" ".join(["foz", *argv]), code, buffer.getvalue())
 
     def _invoke(self, argv: list[str], buffer: io.StringIO) -> int:
         try:
-            returned = self.cli.main(argv, prog_name="lume", standalone_mode=False)
+            returned = self.cli.main(argv, prog_name="foz", standalone_mode=False)
         except click.ClickException as error:
             buffer.write(f"Error: {error.format_message()}\n")
             return error.exit_code

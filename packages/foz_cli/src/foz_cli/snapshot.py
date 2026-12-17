@@ -1,6 +1,6 @@
-"""``lume snapshot``: a dataset as Parquet files in the lake, full or delta.
+"""``foz snapshot``: a dataset as Parquet files in the lake, full or delta.
 
-``lume snapshot DATASET --full`` writes every row up to the watermark;
+``foz snapshot DATASET --full`` writes every row up to the watermark;
 ``--delta`` writes the rows changed since the newest snapshot of the dataset
 (see :mod:`foz_api.core.exports` for the rules that make snapshot, deltas
 and sync add up to the table). Files are zstd Parquet of at most
@@ -494,7 +494,7 @@ class Stores:
 
 
 def snapshot_command(stores: Stores) -> click.Command:
-    """Return the ``lume snapshot`` command."""
+    """Return the ``foz snapshot`` command."""
 
     @click.command(name="snapshot")
     @click.argument("dataset")

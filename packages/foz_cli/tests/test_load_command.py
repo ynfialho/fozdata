@@ -1,4 +1,4 @@
-"""Tests for ``lume load`` with the fake source on MinIO and Postgres."""
+"""Tests for ``foz load`` with the fake source on MinIO and Postgres."""
 
 import json
 from typing import Any

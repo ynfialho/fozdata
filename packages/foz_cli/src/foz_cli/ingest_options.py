@@ -1,4 +1,4 @@
-"""The options of ``lume ingest`` and the clock they set, shared with verify.
+"""The options of ``foz ingest`` and the clock they set, shared with verify.
 
 "Today" is the system date in the source's timezone (else LUME_TIMEZONE)
 unless ``--today`` fixes it. With ``--cassette`` and no ``--today``, it is the
@@ -138,7 +138,7 @@ def clocked(
 
 @dataclass(frozen=True)
 class IngestOptions:
-    """The options of ``lume ingest``, as click parses them."""
+    """The options of ``foz ingest``, as click parses them."""
 
     since: datetime | None
     until: datetime | None

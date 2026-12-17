@@ -52,8 +52,8 @@ jobs:
         run: |
           set -euo pipefail
           pipeline() {
-            uv run lume ingest "$1" "$2" --since "$3" --cassette
-            uv run lume load "$1" "$2" --since "$3"
+            uv run foz ingest "$1" "$2" --since "$3" --cassette
+            uv run foz load "$1" "$2" --since "$3"
           }
           for dataset in procurements procurement_items awards contracts; do
             pipeline pncp "$dataset" 2026-12-06
@@ -64,15 +64,15 @@ jobs:
           for dataset in ceis cnep; do
             pipeline cgu_sanctions "$dataset" 2026-12-10
           done
-          uv run lume transform
+          uv run foz transform
       - name: Run all checks
         run: scripts/check.sh
       - name: Verify the API routes over the built gold tables
-        run: uv run lume verify --kind api_route
+        run: uv run foz verify --kind api_route
       - name: Build the portal
         run: pnpm --dir web build
       - name: Verify the portal pages over the built gold tables
-        run: uv run lume verify --kind page
+        run: uv run foz verify --kind page
       - name: Keep the page screenshots
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,4 +1,4 @@
-"""Tests for ``lume keys create`` against a scratch billing database."""
+"""Tests for ``foz keys create`` against a scratch billing database."""
 
 import asyncio
 import json
@@ -23,7 +23,7 @@ def billing_db() -> Generator[str]:
         yield url
 
 
-def lume(dsn: str, *args: str) -> Result:
+def foz(dsn: str, *args: str) -> Result:
     cli = build_cli(
         load=lambda: Registry(sources={}), providers=Providers(dsn=lambda: dsn)
     )
@@ -45,7 +45,7 @@ async def stored(dsn: str, key_id: int) -> asyncpg.Record | None:
 
 def test_create_prints_the_key_once_and_stores_its_hash(billing_db: str) -> None:
     account = f"acme-{uuid.uuid4().hex[:8]}"
-    result = lume(billing_db, "--account", account, "--plan", "free")
+    result = foz(billing_db, "--account", account, "--plan", "free")
     assert result.exit_code == 0, result.output
     issued = json.loads(result.stdout.strip().splitlines()[0])
     assert issued["key"].startswith("lume_live_")
@@ -61,9 +61,9 @@ def test_create_prints_the_key_once_and_stores_its_hash(billing_db: str) -> None
 
 def test_create_issues_test_keys_and_reuses_the_account(billing_db: str) -> None:
     account = f"acme-{uuid.uuid4().hex[:8]}"
-    first = json.loads(lume(billing_db, "--account", account, "--plan", "pro").stdout)
+    first = json.loads(foz(billing_db, "--account", account, "--plan", "pro").stdout)
     second = json.loads(
-        lume(billing_db, "--account", account, "--plan", "pro", "--test").stdout
+        foz(billing_db, "--account", account, "--plan", "pro", "--test").stdout
     )
     assert second["key"].startswith("lume_test_")
     assert second["account_id"] == first["account_id"]
@@ -72,22 +72,22 @@ def test_create_issues_test_keys_and_reuses_the_account(billing_db: str) -> None
 
 def test_create_refuses_unknown_plans_and_plan_changes(billing_db: str) -> None:
     account = f"acme-{uuid.uuid4().hex[:8]}"
-    unknown = lume(billing_db, "--account", account, "--plan", "gold")
+    unknown = foz(billing_db, "--account", account, "--plan", "gold")
     assert unknown.exit_code == EXIT_ERROR
     assert "unknown plan 'gold'" in unknown.output
-    assert lume(billing_db, "--account", account, "--plan", "free").exit_code == 0
-    moved = lume(billing_db, "--account", account, "--plan", "pro")
+    assert foz(billing_db, "--account", account, "--plan", "free").exit_code == 0
+    moved = foz(billing_db, "--account", account, "--plan", "pro")
     assert moved.exit_code == EXIT_ERROR
     assert "is on plan 'free'" in moved.output
 
 
 def test_create_requires_account_and_plan(billing_db: str) -> None:
-    assert lume(billing_db, "--plan", "free").exit_code == EXIT_USAGE
-    assert lume(billing_db, "--account", "x").exit_code == EXIT_USAGE
+    assert foz(billing_db, "--plan", "free").exit_code == EXIT_USAGE
+    assert foz(billing_db, "--account", "x").exit_code == EXIT_USAGE
 
 
 def test_create_reports_an_unreachable_database() -> None:
-    result = lume(
+    result = foz(
         "postgresql://nobody@127.0.0.1:1/none", "--account", "a", "--plan", "free"
     )
     assert result.exit_code == EXIT_ERROR

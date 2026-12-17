@@ -4,7 +4,7 @@
 # tests/cassettes/cgu_sanctions/ (no API key was available to record real ones).
 - id: source.cgu_sanctions.ceis
   kind: source_dataset
-  run: lume ingest cgu_sanctions ceis --since 2026-12-10 --until 2026-12-10 --cassette
+  run: foz ingest cgu_sanctions ceis --since 2026-12-10 --until 2026-12-10 --cassette
   expect:
     min_records: 52
     unique: [id]
@@ -18,8 +18,8 @@
   source: cgu_sanctions
   dataset: ceis
   run:
-    - lume ingest cgu_sanctions ceis --since 2026-12-10 --until 2026-12-10 --cassette
-    - lume load cgu_sanctions ceis --since 2026-12-10 --until 2026-12-10
+    - foz ingest cgu_sanctions ceis --since 2026-12-10 --until 2026-12-10 --cassette
+    - foz load cgu_sanctions ceis --since 2026-12-10 --until 2026-12-10
   expect:
     min_records: 52
     unique: [id]
@@ -30,7 +30,7 @@
       - tipoSancao
 - id: source.cgu_sanctions.cnep
   kind: source_dataset
-  run: lume ingest cgu_sanctions cnep --since 2026-12-10 --until 2026-12-10 --cassette
+  run: foz ingest cgu_sanctions cnep --since 2026-12-10 --until 2026-12-10 --cassette
   expect:
     min_records: 40
     unique: [id]
@@ -44,8 +44,8 @@
   source: cgu_sanctions
   dataset: cnep
   run:
-    - lume ingest cgu_sanctions cnep --since 2026-12-10 --until 2026-12-10 --cassette
-    - lume load cgu_sanctions cnep --since 2026-12-10 --until 2026-12-10
+    - foz ingest cgu_sanctions cnep --since 2026-12-10 --until 2026-12-10 --cassette
+    - foz load cgu_sanctions cnep --since 2026-12-10 --until 2026-12-10
   expect:
     min_records: 40
     unique: [id]

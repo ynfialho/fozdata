@@ -1,4 +1,4 @@
-"""Tests for ``lume ingest`` with the fake source on MinIO (acceptance item 5)."""
+"""Tests for ``foz ingest`` with the fake source on MinIO (acceptance item 5)."""
 
 import json
 from importlib.metadata import EntryPoint
@@ -229,7 +229,7 @@ def test_main_runs_the_console_script(
         del level
 
     monkeypatch.setattr(main, "configure_logging", quiet)
-    monkeypatch.setattr("sys.argv", ["lume", "ingest", "--help"])
+    monkeypatch.setattr("sys.argv", ["foz", "ingest", "--help"])
     with pytest.raises(SystemExit) as exit_info:
         main.main()
     assert exit_info.value.code == 0

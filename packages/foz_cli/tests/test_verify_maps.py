@@ -57,7 +57,7 @@ def test_bronze_item_accepts_one_command_or_a_list(tmp_path: Path) -> None:
         tmp_path,
         "map.yaml",
         "- id: bronze.a\n  kind: bronze_table\n  source: a\n  dataset: b\n"
-        "  run: lume load a b --since 2026-11-03\n",
+        "  run: foz load a b --since 2026-11-03\n",
     )
     (located,) = load_maps([path])
     assert isinstance(located.item, BronzeTableItem)
@@ -96,7 +96,7 @@ def test_unknown_expect_key_points_at_its_line(tmp_path: Path) -> None:
         "typo.yaml",
         "- id: source.a.b\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest a b --since 2026-11-03\n"
+        "  run: foz ingest a b --since 2026-11-03\n"
         "  expect:\n"
         "    min_records: 1\n"
         "    min_recrods: 2\n",
@@ -110,7 +110,7 @@ def test_every_problem_is_listed_with_its_line(tmp_path: Path) -> None:
         "bad.yaml",
         "- id: source.a.b\n"
         "  kind: source_dataset\n"
-        "  run: lume load a b --since 2026-11-03\n"
+        "  run: foz load a b --since 2026-11-03\n"
         "- id: Bad Id\n"
         "  kind: page\n"
         "  url: /x\n"
@@ -118,11 +118,11 @@ def test_every_problem_is_listed_with_its_line(tmp_path: Path) -> None:
         "  kind: widget\n"
         "- id: source.a.c\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest a --since 2026-11-03\n"
+        "  run: foz ingest a --since 2026-11-03\n"
         "  expect: {min_records: -1, unique: [[]]}\n",
     )
     found = problems([path])
-    assert found[0].startswith(f"{path}:3: run: Value error, must be a 'lume ingest'")
+    assert found[0].startswith(f"{path}:3: run: Value error, must be a 'foz ingest'")
     assert found[1].startswith(f"{path}:4: id: String should match pattern")
     assert found[2].startswith(f"{path}:7: Input tag 'widget' found using 'kind'")
     assert found[3].startswith(f"{path}:11: run: Value error, must name one dataset")
@@ -159,7 +159,7 @@ def test_samples_fill_placeholders(tmp_path: Path) -> None:
         "map.yaml",
         "- id: web.supplier\n  kind: page\n  url: /fornecedor/{sample.supplier}\n"
         "- id: source.a.b\n  kind: source_dataset\n"
-        "  run: lume ingest a b --since {sample.day}\n",
+        "  run: foz ingest a b --since {sample.day}\n",
     )
     page, source = (located.item for located in load_maps([path]))
     assert isinstance(page, PageItem)

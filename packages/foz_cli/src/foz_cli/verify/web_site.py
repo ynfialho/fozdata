@@ -34,7 +34,7 @@ from foz_api.settings import ApiSettings
 from foz_common.settings import Settings
 from redis.asyncio import from_url
 
-ACCOUNT = "lume-verify-portal"
+ACCOUNT = "foz-verify-portal"
 PLAN = "pro"
 WEB_DIR = Path("web")
 BUILD_MARKER = Path(".next") / "BUILD_ID"
@@ -46,7 +46,7 @@ POLL_SECONDS = 0.25
 STOP_TIMEOUT_SECONDS = 10.0
 CREDENTIAL_ENVS = ("LUME_VERIFY_PORTAL_USER", "LUME_VERIFY_PORTAL_PASSWORD")
 MADE_UP_BYTES = 24
-DEFAULT_USER = "lume-verify"
+DEFAULT_USER = "foz-verify"
 HASH_SCHEME = "pbkdf2_sha256"
 HASH_ITERATIONS = 210_000
 SALT_BYTES = 16

@@ -1,4 +1,4 @@
-"""Tests for ``lume transform`` and the gold tables the registry describes.
+"""Tests for ``foz transform`` and the gold tables the registry describes.
 
 The unit tests drive the command with a fake dbt runner. The integration
 test creates a throwaway database, fills its bronze tables with a sample of
@@ -47,7 +47,7 @@ REPO = Path(__file__).resolve().parents[3]
 PROJECT = REPO / "transform"
 SAMPLE = Path(__file__).resolve().parent / "bronze_sample.ndjson"
 DECODED_AT_SIGN = "s@cret"
-URL = "postgresql://lume:s%40cret@db.local:6543/lake"
+URL = "postgresql://foz:s%40cret@db.local:6543/lake"
 EXIT_USAGE = 2
 NEVER_LOADED_TABLES = ("never_loaded__rows", "never_loaded__more")
 DOWN = "postgresql://nobody@127.0.0.1:1/none?connect_timeout=2"
@@ -105,14 +105,14 @@ def test_environment_splits_the_database_url() -> None:
     environment = dbt_environment(URL)
     assert environment["LUME_DBT_HOST"] == "db.local"
     assert environment["LUME_DBT_PORT"] == "6543"
-    assert environment["LUME_DBT_USER"] == "lume"
+    assert environment["LUME_DBT_USER"] == "foz"
     assert environment["LUME_DBT_PASSWORD"] == DECODED_AT_SIGN
     assert environment["LUME_DBT_DBNAME"] == "lake"
     assert environment["DO_NOT_TRACK"] == "1"
 
 
 def test_environment_defaults_the_port_and_password() -> None:
-    environment = dbt_environment("postgres://lume@db.local/lake")
+    environment = dbt_environment("postgres://foz@db.local/lake")
     assert environment["LUME_DBT_PORT"] == "5432"
     assert environment["LUME_DBT_PASSWORD"] == ""
     assert environment["LUME_DBT_SSLMODE"] == "prefer"
@@ -127,13 +127,13 @@ def test_environment_passes_ssl_and_timeout_parameters() -> None:
 @pytest.mark.parametrize(
     "url",
     [
-        "mysql://lume@db.local/lake",
-        "postgresql://lume@db.local/",
+        "mysql://foz@db.local/lake",
+        "postgresql://foz@db.local/",
         "postgresql://db.local/lake",
         "postgresql:///lake",
-        "postgresql://lume@db.local:port/lake",
-        "postgresql://lume@db.local:99999/lake",
-        "postgresql://lume@db.local/lake?application_name=x",
+        "postgresql://foz@db.local:port/lake",
+        "postgresql://foz@db.local:99999/lake",
+        "postgresql://foz@db.local/lake?application_name=x",
     ],
 )
 def test_environment_rejects_other_urls(url: str) -> None:
@@ -308,7 +308,7 @@ def test_the_pre_dbt_connection_uses_the_dbt_defaults() -> None:
     )
 
 
-def test_lume_lists_the_transform_command() -> None:
+def test_foz_lists_the_transform_command() -> None:
     cli = build_cli(load=lambda: Registry(sources={}))
     result = CliRunner().invoke(cli, ["transform", "--help"])
     assert result.exit_code == 0

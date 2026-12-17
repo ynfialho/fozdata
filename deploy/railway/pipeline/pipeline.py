@@ -1,15 +1,15 @@
 """The hourly ``pipeline`` cron: the daily pipeline once a day, then the queue.
 
 At ``LUME_JOBS_DAILY_HOUR`` (UTC) the run first does the daily part over the
-window from ``LUME_JOBS_LOOKBACK_DAYS`` days ago to yesterday: ``lume ingest``
-and ``lume load`` for each ``LUME_JOBS_DAILY`` item, the same for today only for
+window from ``LUME_JOBS_LOOKBACK_DAYS`` days ago to yesterday: ``foz ingest``
+and ``foz load`` for each ``LUME_JOBS_DAILY`` item, the same for today only for
 each ``LUME_JOBS_TODAY`` item (sources that publish a snapshot of the current
-day), ``lume load`` for each
-``LUME_JOBS_QUEUE`` item, ``lume transform`` once and ``lume snapshot --delta``
+day), ``foz load`` for each
+``LUME_JOBS_QUEUE`` item, ``foz transform`` once and ``foz snapshot --delta``
 for each redistributable dataset. A failed step is recorded and the run goes on.
 
 Every run then advances the queue: day by day from ``LUME_JOBS_QUEUE_SINCE`` to
-yesterday, ``lume ingest`` and then ``lume load`` of each queue item that has no
+yesterday, ``foz ingest`` and then ``foz load`` of each queue item that has no
 marker for that day yet, whether the ingest fetched the day or skipped it as
 already complete. A load that succeeds writes the marker
 ``state/pipeline/queue/<source>/<dataset>/<day>`` to the lake, so the next run
@@ -195,8 +195,8 @@ class Pipeline:
         self._started = clock()
         self.failed = False
 
-    def _lume(self, *args: str) -> int:
-        code = self._run(["lume", *args])
+    def _foz(self, *args: str) -> int:
+        code = self._run(["foz", *args])
         if code != 0:
             self.failed = True
         return code
@@ -204,7 +204,7 @@ class Pipeline:
     def _ingest(self, *args: str) -> int:
         cap = self._config.max_records
         sample = () if cap is None else ("--max-records", str(cap))
-        return self._lume("ingest", *args, *sample)
+        return self._foz("ingest", *args, *sample)
 
     def _today(self) -> date:
         return datetime.fromtimestamp(self._clock(), self._config.timezone).date()
@@ -224,19 +224,19 @@ class Pipeline:
         window = ("--since", since, "--until", until.isoformat())
         for item in self._config.daily:
             self._ingest(item.source, item.dataset, *window)
-            self._lume("load", item.source, item.dataset, *window)
+            self._foz("load", item.source, item.dataset, *window)
         today = ("--since", self._today().isoformat())
         for item in self._config.today:
             self._ingest(item.source, item.dataset, *today)
-            self._lume("load", item.source, item.dataset, *today)
+            self._foz("load", item.source, item.dataset, *today)
         for item in self._config.queue:
-            self._lume("load", item.source, item.dataset, *window)
-        self._lume("transform")
+            self._foz("load", item.source, item.dataset, *window)
+        self._foz("transform")
         names = self._datasets()
         if not names:
             _say("no redistributable dataset; no snapshot written")
         for name in names:
-            self._lume("snapshot", name, "--delta")
+            self._foz("snapshot", name, "--delta")
 
     def queue(self) -> None:
         """Advance the queue day by day until it fails, blocks or runs out of time."""
@@ -266,7 +266,7 @@ class Pipeline:
             window = (item.source, item.dataset, "--since", day)
             if self._ingest(*window) != 0:
                 return False
-            if self._lume("load", *window) != 0:
+            if self._foz("load", *window) != 0:
                 return False
             self._markers.mark(item, day)
         return True

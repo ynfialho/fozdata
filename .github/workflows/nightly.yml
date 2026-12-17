@@ -134,7 +134,7 @@ jobs:
               for id in $rest; do args+=(--id "$id"); done
               started=$SECONDS
               timeout --kill-after=30 "${SOURCE_TIMEOUT_MINUTES}m" \
-                uv run lume verify --live "${args[@]}" --report-dir "$folder" > "$folder/output.txt" 2>&1 &
+                uv run foz verify --live "${args[@]}" --report-dir "$folder" > "$folder/output.txt" 2>&1 &
               child=$!
               wait "$child" || rc=$?
               while kill -0 "$child" 2>/dev/null; do
@@ -150,7 +150,7 @@ jobs:
                 echo "TIMEOUT ${name} after ${SOURCE_TIMEOUT_MINUTES} min"
                 write_timeout_report "$folder" "$SOURCE_TIMEOUT_MINUTES"
               elif [[ $rc -ne 0 && ! -f "$folder/report.md" ]]; then
-                { echo '# lume verify did not finish'; echo; echo '```'; tail -n 40 "$folder/output.txt"; echo '```'; } > "$folder/report.md"
+                { echo '# foz verify did not finish'; echo; echo '```'; tail -n 40 "$folder/output.txt"; echo '```'; } > "$folder/report.md"
               fi
             fi
             rm -f .verify/current

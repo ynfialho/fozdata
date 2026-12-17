@@ -11,7 +11,7 @@ load time instead of a check that silently never runs.
 - ``not_null``: fields that must be present and not null in every record.
 
 A ``source_dataset`` item may set ``live: false`` with a ``live_reason`` to be
-skipped by ``lume verify --live`` (for example a dump too big to download
+skipped by ``foz verify --live`` (for example a dump too big to download
 nightly).
 
 Fields are top-level keys of a record (lake) or of the ``payload`` column
@@ -47,18 +47,18 @@ _COMMAND_WORDS = 2
 _INGEST_WORDS = 3
 
 
-def lume_argv(command: str, allowed: frozenset[str]) -> tuple[str, ...]:
-    """Return the arguments after ``lume`` of a command line.
+def foz_argv(command: str, allowed: frozenset[str]) -> tuple[str, ...]:
+    """Return the arguments after ``foz`` of a command line.
 
-    Raises ValueError unless the command is ``lume <one of allowed> ...``.
+    Raises ValueError unless the command is ``foz <one of allowed> ...``.
     """
     try:
         words = shlex.split(command)
     except ValueError as error:
         msg = f"cannot split {command!r}: {error}"
         raise ValueError(msg) from error
-    choices = " or ".join(f"'lume {name}'" for name in sorted(allowed))
-    if len(words) < _COMMAND_WORDS or words[0] != "lume" or words[1] not in allowed:
+    choices = " or ".join(f"'foz {name}'" for name in sorted(allowed))
+    if len(words) < _COMMAND_WORDS or words[0] != "foz" or words[1] not in allowed:
         msg = f"must be a {choices} command, got {command!r}"
         raise ValueError(msg)
     return tuple(words[1:])
@@ -115,21 +115,21 @@ class SourceDatasetItem(_Item):
     @field_validator("run")
     @classmethod
     def _ingest_command(cls, value: str) -> str:
-        argv = lume_argv(value, frozenset({INGEST}))
+        argv = foz_argv(value, frozenset({INGEST}))
         named = argv[1:_INGEST_WORDS]
         if len(named) < _INGEST_WORDS - 1 or any(w.startswith("-") for w in named):
-            msg = "must name one dataset: lume ingest SOURCE DATASET --since DAY"
+            msg = "must name one dataset: foz ingest SOURCE DATASET --since DAY"
             raise ValueError(msg)
         return value
 
     @property
     def argv(self) -> tuple[str, ...]:
-        """Return the ``lume`` arguments of ``run``."""
-        return lume_argv(self.run, frozenset({INGEST}))
+        """Return the ``foz`` arguments of ``run``."""
+        return foz_argv(self.run, frozenset({INGEST}))
 
 
 class BronzeTableItem(_Item):
-    """Run ``lume ingest`` / ``lume load`` commands, then check a bronze table."""
+    """Run ``foz ingest`` / ``foz load`` commands, then check a bronze table."""
 
     kind: Literal["bronze_table"]
     source: Annotated[str, StringConstraints(pattern=_SNAKE)]
@@ -144,15 +144,15 @@ class BronzeTableItem(_Item):
 
     @field_validator("run")
     @classmethod
-    def _lume_commands(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+    def _foz_commands(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         for command in value:
-            lume_argv(command, frozenset({INGEST, LOAD}))
+            foz_argv(command, frozenset({INGEST, LOAD}))
         return value
 
     @property
     def commands(self) -> list[tuple[str, ...]]:
-        """Return the ``lume`` arguments of each command in ``run``."""
-        return [lume_argv(command, frozenset({INGEST, LOAD})) for command in self.run]
+        """Return the ``foz`` arguments of each command in ``run``."""
+        return [foz_argv(command, frozenset({INGEST, LOAD})) for command in self.run]
 
 
 class ApiRouteExpect(_Strict):

@@ -1,8 +1,8 @@
-"""``lume bench``: seeding, the k6 command, the verdict and the report.
+"""``foz bench``: seeding, the k6 command, the verdict and the report.
 
 k6 and the API server are replaced by fakes here; the seeding, the key and
 the timed export run for real on a scratch database, Valkey and MinIO. The
-real run is ``uv run lume bench`` against a bench database.
+real run is ``uv run foz bench`` against a bench database.
 """
 
 import asyncio
