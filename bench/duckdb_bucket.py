@@ -26,7 +26,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from multiprocessing import get_context
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import boto3
 import duckdb
@@ -85,9 +85,37 @@ def secret_sql(target: LakeTarget) -> str:
     )
 
 
+def dataset_prefix(name: str) -> str:
+    """Return the object key prefix of a dataset under the scratch prefix."""
+    return f"{SCRATCH_PREFIX}{name}/"
+
+
 def dataset_url(target: LakeTarget, name: str) -> str:
     """Return the s3:// URL of a dataset under the scratch prefix."""
-    return f"s3://{target.bucket}/{SCRATCH_PREFIX}{name}"
+    return f"s3://{target.bucket}/{dataset_prefix(name).rstrip('/')}"
+
+
+def postgres_secret_sql(database_url: str) -> str:
+    """Return a CREATE SECRET statement for the Postgres in ``database_url``."""
+    url = urlsplit(database_url)
+    parts = {
+        "HOST": url.hostname or "localhost",
+        "PORT": str(url.port or 5432),
+        "DATABASE": unquote(url.path.lstrip("/")),
+        "USER": unquote(url.username or ""),
+        "PASSWORD": unquote(url.password or ""),
+    }
+    fields = ", ".join(f"{name} {quote(value)}" for name, value in parts.items())
+    return f"CREATE OR REPLACE SECRET source (TYPE postgres, {fields})"
+
+
+def run_secret(con: Any, sql: str, what: str) -> None:
+    """Run a statement that carries credentials, hiding them from any error."""
+    try:
+        con.execute(sql)
+    except duckdb.Error:
+        msg = f"could not {what}; details hidden because they may hold credentials"
+        raise RuntimeError(msg) from None
 
 
 def scaled_columns(key: str, time_column: str) -> list[str]:
@@ -128,7 +156,7 @@ def connect(target: LakeTarget, memory_limit: str, threads: int) -> Any:
     con.execute("INSTALL httpfs")
     con.execute("LOAD httpfs")
     con.execute("SET enable_external_file_cache = false")
-    con.execute(secret_sql(target))
+    run_secret(con, secret_sql(target), "create the lake secret")
     return con
 
 
@@ -138,7 +166,8 @@ def write_phase(options: dict[str, Any], url: str) -> dict[str, Any]:
     con = connect(lake_target(settings), options["memory_limit"], options["threads"])
     con.execute("INSTALL postgres")
     con.execute("LOAD postgres")
-    con.execute(f"ATTACH {quote(settings.database_url)} AS src (TYPE postgres)")
+    run_secret(con, postgres_secret_sql(settings.database_url), "create the pg secret")
+    run_secret(con, "ATTACH '' AS src (TYPE postgres, SECRET source)", "attach pg")
     copies = con.sql(
         "FROM range($scale) AS copies(i)", params={"scale": options["scale"]}
     )
@@ -166,7 +195,9 @@ def probe(rel: Any, options: dict[str, Any], kind: str, month: str, key: str) ->
     key_is = duckdb.ColumnExpression(options["key"]) == duckdb.ConstantExpression(key)
     value = options["value_column"]
     probes: dict[str, Callable[[], Any]] = {
-        "first_query": lambda: rel.aggregate("max(month)"),
+        "first_query": lambda: rel.aggregate(
+            "max(month) FILTER (WHERE month <> 'unknown')"
+        ),
         "pick_key": lambda: rel.filter(month_is).project(options["key"]).limit(1),
         "full_scan": lambda: rel.aggregate(
             f"count(*), sum({value}), count(DISTINCT {options['key']})"
@@ -223,8 +254,14 @@ def run_step(
 def read_benchmarks(options: dict[str, Any], url: str) -> None:
     """Time each read in its own process."""
     first = run_step("first_query", probe_phase, options, url, "first_query")
-    month = first["first_row"][0]
+    month = first["first_row"][0] if first["first_row"] else "None"
+    if month == "None":
+        msg = "no rows with a known month were written; nothing to read"
+        raise SystemExit(msg)
     picked = run_step("pick_key", probe_phase, options, url, "pick_key", month)
+    if not picked["first_row"] or picked["first_row"][0] == "None":
+        msg = f"month {month} has no row with a key; nothing to look up"
+        raise SystemExit(msg)
     key = picked["first_row"][0]
     for kind in ("full_scan", "one_month", "key_lookup", "key_lookup_in_month"):
         run_step(kind, probe_phase, options, url, kind, month, key)
@@ -243,20 +280,23 @@ def s3_client(target: LakeTarget) -> Any:
     )
 
 
-def scratch_objects(target: LakeTarget) -> list[dict[str, Any]]:
-    """Return every object under the scratch prefix."""
+def scratch_objects(target: LakeTarget, prefix: str) -> list[dict[str, Any]]:
+    """Return every object under ``prefix``, which must be in the scratch area."""
+    if not prefix.startswith(SCRATCH_PREFIX) or prefix == SCRATCH_PREFIX:
+        msg = f"refusing to touch {prefix!r}: not a dataset under {SCRATCH_PREFIX}"
+        raise ValueError(msg)
     pages = (
         s3_client(target)
         .get_paginator("list_objects_v2")
-        .paginate(Bucket=target.bucket, Prefix=SCRATCH_PREFIX)
+        .paginate(Bucket=target.bucket, Prefix=prefix)
     )
     return [item for page in pages for item in page.get("Contents", [])]
 
 
-def delete_scratch(target: LakeTarget) -> int:
-    """Delete every object under the scratch prefix and return the count."""
+def delete_scratch(target: LakeTarget, prefix: str) -> int:
+    """Delete every object under a scratch dataset prefix and return the count."""
     client = s3_client(target)
-    keys = [{"Key": item["Key"]} for item in scratch_objects(target)]
+    keys = [{"Key": item["Key"]} for item in scratch_objects(target, prefix)]
     for start in range(0, len(keys), 1000):
         batch = keys[start : start + 1000]
         client.delete_objects(Bucket=target.bucket, Delete={"Objects": batch})
@@ -281,19 +321,21 @@ def main(argv: list[str] | None = None) -> None:
     """Run the benchmark end to end."""
     options = vars(parse_args(argv))
     target = lake_target(Settings.load())
-    url = dataset_url(target, options["table"].replace(".", "_"))
+    name = options["table"].replace(".", "_")
+    prefix = dataset_prefix(name)
+    url = dataset_url(target, name)
     header = {key: options[key] for key in ("scale", "memory_limit", "threads")}
     emit({"duckdb": duckdb.__version__, **header})
     try:
         run_step("write", write_phase, options, url)
-        objects = scratch_objects(target)
+        objects = scratch_objects(target, prefix)
         size = sum(item.get("Size", 0) for item in objects)
         emit({"objects": len(objects), "mib": round(size / MIB, 2)})
         read_benchmarks(options, url)
     finally:
         if not options["keep"]:
-            deleted = delete_scratch(target)
-            remaining = len(scratch_objects(target))
+            deleted = delete_scratch(target, prefix)
+            remaining = len(scratch_objects(target, prefix))
             emit({"deleted": deleted, "remaining": remaining})
 
 
