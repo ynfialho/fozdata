@@ -1,5 +1,6 @@
 """Bronze Parquet tests: the loader's dual write to MinIO and Postgres."""
 
+import logging
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -64,6 +65,13 @@ class Harness:
 
     def partition(self, dataset: str, key: str = DAY) -> Partition:
         return Partition(self.source, dataset, key)
+
+    def latest(self, dataset: str, key: str) -> str:
+        return max(
+            path.rpartition("/")[2]
+            for path in self.files(dataset)
+            if path.startswith(f"{key}/")
+        )
 
     def files(self, dataset: str) -> list[str]:
         return sorted(
@@ -139,13 +147,9 @@ def test_row_groups_hold_122880_rows() -> None:
         def fetchone(self) -> tuple[int]:
             return (0,)
 
-    writer = PartitionWriter(
-        cast("duckdb.DuckDBPyConnection", Recording()),
-        "s3://b/f.parquet",
-        "s3://b",
-        (DAY, "R1", LOADED_AT),
-    )
-    writer.write()
+    con = cast("duckdb.DuckDBPyConnection", Recording())
+    store = BronzeParquet(con, "s3://b/")
+    store.writer(Partition("fake", "rows", DAY), "R1", LOADED_AT).write()
     assert any(f"ROW_GROUP_SIZE {ROW_GROUP_SIZE}" in query for query in seen)
     assert any("COMPRESSION zstd" in query for query in seen)
 
@@ -161,7 +165,7 @@ def test_duplicates_are_dropped_as_in_postgres(h: Harness) -> None:
     assert [(row[0], row[1], row[3], row[5]) for row in stored] == h.postgres("items")
 
 
-def test_reloading_a_new_run_replaces_the_partition_file(h: Harness) -> None:
+def test_reloading_a_new_run_adds_a_newer_file(h: Harness) -> None:
     old = ListDataset("items", [{"id": 1}, {"id": 2}], source=h.source)
     h.ingest(old, SECOND)
     first = h.load(old)
@@ -169,14 +173,18 @@ def test_reloading_a_new_run_replaces_the_partition_file(h: Harness) -> None:
     new = ListDataset("items", [{"id": 9}], source=h.source)
     h.ingest(new, force=True)
     second = h.load(new)
-    assert first.run_id != second.run_id
     assert second.run_id is not None
+    assert first.run_id is not None
+    assert first.run_id < second.run_id
     assert h.files("items") == [
+        f"{DAY}/{first.run_id}.parquet",
         f"{DAY}/{second.run_id}.parquet",
         f"{NEXT_DAY}/{kept.run_id}.parquet",
     ]
+    assert h.latest("items", DAY) == f"{second.run_id}.parquet"
     stored = h.read(file_path(h.partition("items"), second.run_id))
     assert [row[4] for row in stored] == [canonical_json({"id": 9})]
+    assert {row[1] for row in h.postgres("items") if row[0] == DAY} == {second.run_id}
 
 
 def test_loading_twice_keeps_one_file_and_no_duplicate_rows(h: Harness) -> None:
@@ -199,38 +207,111 @@ def test_rows_are_staged_in_batches(
     assert summary.rows == BIG
 
 
-def test_a_parquet_failure_rolls_back_postgres(
+def two_runs(h: Harness) -> tuple[ListDataset, str]:
+    old = ListDataset("items", [{"id": 1}, {"id": 2}], source=h.source)
+    h.ingest(old)
+    first = h.load(old)
+    assert first.run_id is not None
+    new = ListDataset("items", [{"id": 9}], source=h.source)
+    h.ingest(new, force=True)
+    return new, first.run_id
+
+
+def assert_old_run_kept(
+    h: Harness, old_run: str, before: list[tuple[Any, ...]]
+) -> None:
+    assert h.files("items") == [f"{DAY}/{old_run}.parquet"]
+    assert h.latest("items", DAY) == f"{old_run}.parquet"
+    assert h.postgres("items") == before
+    assert {row[1] for row in before} == {old_run}
+
+
+def test_a_count_mismatch_uploads_nothing_and_keeps_postgres(
     h: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    rows = RowsDataset("rows", source=h.source, rows=ROWS)
-    h.ingest(rows)
-    h.load(rows)
-    before = h.postgres("rows")
+    new, old_run = two_runs(h)
+    before = h.postgres("items")
+    uploads: list[str] = []
+    original_count = PartitionWriter.count
 
-    def broken(_self: PartitionWriter) -> int:
+    def short(self: PartitionWriter) -> int:
+        return original_count(self) + 1
+
+    def write(self: PartitionWriter) -> int:
+        uploads.append("write")
+        return 0
+
+    monkeypatch.setattr(PartitionWriter, "count", short)
+    monkeypatch.setattr(PartitionWriter, "write", write)
+    result = h.load(new)
+    assert result.status == "failed"
+    assert "Parquet got 2 rows but Postgres got 1" in str(result.error)
+    assert uploads == []
+    assert_old_run_kept(h, old_run, before)
+
+
+def test_an_upload_failure_leaves_no_file_and_keeps_postgres(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    new, old_run = two_runs(h)
+    before = h.postgres("items")
+
+    def broken(self: PartitionWriter) -> int:
         msg = "bucket is down"
         raise OSError(msg)
 
     monkeypatch.setattr(PartitionWriter, "write", broken)
-    result = h.load(rows)
+    result = h.load(new)
     assert result.status == "failed"
     assert "bucket is down" in str(result.error)
-    assert h.postgres("rows") == before
+    assert_old_run_kept(h, old_run, before)
 
 
-def test_a_row_count_mismatch_fails_the_partition(
-    h: Harness, monkeypatch: pytest.MonkeyPatch
+def test_a_failed_copy_to_the_bucket_leaves_no_object(h: Harness) -> None:
+    key = h.parquet.key(f"bronze/{h.source}/rows/{DAY}/R1.parquet")
+    url = h.parquet.url_of_key(key)
+    with pytest.raises(duckdb.Error, match="boom"):
+        h.duck.execute(
+            "COPY (SELECT i, repeat(md5(i::VARCHAR), 4) AS p, "
+            "CASE WHEN i = 300000 THEN error('boom') END AS e "
+            "FROM range(400000) AS t(i)) TO $1 (FORMAT parquet, ROW_GROUP_SIZE 2048)",
+            [url],
+        )
+    assert not h.lake.inner.exists(key)
+
+
+def test_a_failed_commit_after_the_upload_keeps_the_newer_file(
+    h: Harness, caplog: pytest.LogCaptureFixture
 ) -> None:
-    rows = RowsDataset("rows", source=h.source, rows=ROWS)
-    h.ingest(rows)
-
-    def short(_self: PartitionWriter) -> int:
-        return ROWS - 1
-
-    monkeypatch.setattr(PartitionWriter, "write", short)
-    result = h.load(rows)
+    new, old_run = two_runs(h)
+    before = h.postgres("items")
+    table = table_identifier(h.source, "items")
+    function = sql.Identifier(f"{h.source}_refuse_commit")
+    h.db.execute(
+        sql.SQL(
+            "CREATE FUNCTION {}() RETURNS trigger LANGUAGE plpgsql AS "
+            "$$BEGIN RAISE EXCEPTION 'commit refused'; END$$"
+        ).format(function)
+    )
+    h.db.execute(
+        sql.SQL(
+            "CREATE CONSTRAINT TRIGGER refuse_commit AFTER INSERT ON {} "
+            "DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION {}()"
+        ).format(table, function)
+    )
+    try:
+        with caplog.at_level(logging.WARNING, logger="foz_bronze"):
+            result = h.load(new)
+    finally:
+        h.db.execute(sql.SQL("DROP TRIGGER refuse_commit ON {}").format(table))
+        h.db.execute(sql.SQL("DROP FUNCTION {}()").format(function))
     assert result.status == "failed"
-    assert f"Parquet got {ROWS - 1} rows but Postgres got {ROWS}" in str(result.error)
+    assert "commit refused" in str(result.error)
+    assert h.postgres("items") == before
+    newest = h.latest("items", DAY)
+    assert newest != f"{old_run}.parquet"
+    assert len(h.files("items")) == len(["old", "new"])
+    assert "the file stays as a newer snapshot" in caplog.text
 
 
 def test_summaries_of_a_dataset_without_files_are_empty(h: Harness) -> None:
@@ -239,9 +320,23 @@ def test_summaries_of_a_dataset_without_files_are_empty(h: Harness) -> None:
 
 def test_run_id_must_be_alphanumeric() -> None:
     with pytest.raises(ValueError, match="ASCII alphanumeric"):
-        file_path(Partition("fake", "rows", DAY), "../x")
+        file_path(Partition("fake", "rows", DAY), "R-1")
 
 
-def test_root_gets_a_trailing_slash(h: Harness) -> None:
-    store = BronzeParquet(h.duck, "s3://bucket/prefix")
-    assert store.url("bronze/a") == "s3://bucket/prefix/bronze/a"
+@pytest.mark.parametrize("bad", ["", "a/b", "..", "x..y", ".hidden"])
+def test_path_segments_are_checked_before_any_lake_call(bad: str) -> None:
+    store = BronzeParquet(cast("duckdb.DuckDBPyConnection", object()), "s3://b/")
+    with pytest.raises(ValueError, match="plain path segment"):
+        file_path(Partition("fake", "rows", DAY), bad)
+    with pytest.raises(ValueError, match="plain path segment"):
+        store.summaries(bad, "rows")
+    with pytest.raises(ValueError, match="plain path segment"):
+        store.summaries("fake", bad)
+
+
+def test_keys_and_urls_go_under_the_prefix() -> None:
+    store = BronzeParquet(
+        cast("duckdb.DuckDBPyConnection", object()), "s3://bucket", "t/"
+    )
+    assert store.key("bronze/a") == "t/bronze/a"
+    assert store.url("bronze/a") == "s3://bucket/t/bronze/a"

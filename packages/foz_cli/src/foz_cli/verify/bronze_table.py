@@ -5,12 +5,12 @@ unique keys and not-null fields, read from the ``payload`` column. A key
 missing from a payload counts as null. Field names are bound as query
 parameters, never formatted into SQL.
 
-The table's Parquet copy on the lake is checked too: every partition and run
-in the table must have exactly the file
-``bronze/<source>/<dataset>/<partition_key>/<run_id>.parquet``, holding that
-partition and run only, with the same row count and the same payload hashes
-(compared by an md5 over the sorted hashes). Any other file of the dataset is
-reported as stale.
+The table's Parquet copy on the lake is checked too. For every partition in
+the table, the latest file of its folder
+``bronze/<source>/<dataset>/<partition_key>/`` (the highest run_id) must be
+the table's run, ``<run_id>.parquet``, holding that partition and run only,
+with the same row count and the same payload hashes (compared by an md5 over
+the sorted hashes). Older run files are expected and ignored.
 """
 
 from typing import Any
@@ -94,40 +94,55 @@ def _table_contents(
         sql.SQL(
             "SELECT partition_key, run_id, count(*), "
             "md5(string_agg(payload_hash, ',' ORDER BY payload_hash)) "
-            "FROM {} GROUP BY partition_key, run_id"
+            "FROM {} GROUP BY partition_key, run_id ORDER BY partition_key, run_id"
         ).format(table)
     ).fetchall()
     return {
-        f"{key}/{run}{PARQUET_SUFFIX}": (key, run, int(count), digest)
-        for key, run, count, digest in rows
+        str(key): (key, run, int(count), digest) for key, run, count, digest in rows
     }
+
+
+def _latest_files(
+    parquet: BronzeParquet, item: BronzeTableItem
+) -> dict[str, tuple[str, list[Content]]]:
+    found: dict[str, dict[str, list[Content]]] = {}
+    for summary in parquet.summaries(item.source, item.dataset):
+        key, _, name = summary.path.rpartition("/")
+        found.setdefault(key, {}).setdefault(name, []).append(
+            (summary.partition_key, summary.run_id, summary.rows, summary.digest)
+        )
+    latest: dict[str, tuple[str, list[Content]]] = {}
+    for key, files in found.items():
+        name = max(files)
+        latest[key] = (name, files[name])
+    return latest
 
 
 def audit_parquet(
     connection: Connection[Any], parquet: BronzeParquet, item: BronzeTableItem
 ) -> list[str]:
-    """Return why the dataset's Parquet files differ from its bronze table."""
+    """Return why the latest Parquet file of each partition differs from the table."""
     folder = f"{BRONZE_PREFIX}/{item.source}/{item.dataset}"
-    expected = _table_contents(connection, table_identifier(item.source, item.dataset))
-    found: dict[str, list[Content]] = {}
-    for summary in parquet.summaries(item.source, item.dataset):
-        found.setdefault(summary.path, []).append(
-            (summary.partition_key, summary.run_id, summary.rows, summary.digest)
-        )
-    reasons = [
-        f"parquet {folder}/{path} is missing"
-        for path in sorted(expected.keys() - found.keys())
-    ]
-    reasons += [
-        f"parquet {folder}/{path} is stale: no such partition run in the table"
-        for path in sorted(found.keys() - expected.keys())
-    ]
-    for path in sorted(expected.keys() & found.keys()):
-        want = expected[path]
-        got = found[path]
-        if got != [want]:
+    table = table_identifier(item.source, item.dataset)
+    latest = _latest_files(parquet, item)
+    reasons: list[str] = []
+    for key, want in _table_contents(connection, table).items():
+        run = want[1]
+        if key not in latest:
             reasons.append(
-                f"parquet {folder}/{path} holds {_describe(got)}, "
+                f"parquet {folder}/{key}/ has no file; the table holds run {run}"
+            )
+            continue
+        name, got = latest[key]
+        path = f"{folder}/{key}/{name}"
+        if name != f"{run}{PARQUET_SUFFIX}":
+            reasons.append(
+                f"latest parquet {path} is run {name.removesuffix(PARQUET_SUFFIX)}, "
+                f"the table holds run {run}"
+            )
+        elif got != [want]:
+            reasons.append(
+                f"latest parquet {path} holds {_describe(got)}, "
                 f"the table holds {_describe([want])}"
             )
     return reasons

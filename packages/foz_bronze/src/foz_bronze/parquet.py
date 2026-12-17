@@ -1,4 +1,4 @@
-"""Bronze Parquet files on the lake bucket, one per loaded partition.
+"""Bronze Parquet files on the lake bucket, one per loaded partition run.
 
 Every complete partition is written to
 ``bronze/<source>/<dataset>/<partition_key>/<run_id>.parquet`` under the
@@ -8,11 +8,15 @@ Files are zstd-compressed with row groups of 122880 rows.
 
 Rows are staged in a DuckDB temporary table, which spills to the configured
 temp directory, and written with duplicates removed by ``payload_hash`` (the
-lowest ``record_no`` is kept), ordered by ``record_no``. Before writing, the
-partition's folder is emptied: a COPY that writes no rows with ``OVERWRITE``
-removes every earlier file of the partition, whatever its run_id, so a
-partition never has rows of two runs. Every value, the file URL included, is
-bound as a query parameter.
+lowest ``record_no`` is kept), ordered by ``record_no``. Every value, the file
+URL included, is bound as a query parameter.
+
+The lake never deletes. Each run gets its own file and superseded runs stay
+in the bucket: readers take the latest run_id of a partition (run_ids are
+ULIDs, which sort by time). ``count`` gives the rows the file will hold, so
+the caller can compare them with Postgres before anything is uploaded; a
+failed upload leaves no object. Source, dataset, partition key and run_id are
+checked to be plain path segments before any lake call.
 """
 
 from collections.abc import Callable
@@ -40,13 +44,31 @@ STAGE_SCHEMA = pa.schema(
 )
 
 
+def check_segment(label: str, value: str) -> str:
+    """Return ``value`` if it is one plain path segment, or raise ValueError."""
+    if not value or "/" in value or ".." in value or value.startswith("."):
+        msg = f"{label} must be a plain path segment, got {value!r}"
+        raise ValueError(msg)
+    return value
+
+
+def dataset_path(source: str, dataset: str) -> str:
+    """Return the folder of a dataset's Parquet files, relative to the bucket."""
+    return (
+        f"{BRONZE_PREFIX}/{check_segment('source', source)}/"
+        f"{check_segment('dataset', dataset)}"
+    )
+
+
 def partition_path(partition: Partition) -> str:
-    """Return the folder of a partition's Parquet file, relative to the bucket."""
-    return f"{BRONZE_PREFIX}/{partition.source}/{partition.dataset}/{partition.key}"
+    """Return the folder of a partition's Parquet files, relative to the bucket."""
+    key = check_segment("partition key", partition.key)
+    return f"{dataset_path(partition.source, partition.dataset)}/{key}"
 
 
 def file_path(partition: Partition, run_id: str) -> str:
     """Return the key of a partition run's Parquet file, relative to the bucket."""
+    check_segment("run_id", run_id)
     if not (run_id.isascii() and run_id.isalnum()):
         msg = f"run_id must be ASCII alphanumeric, got {run_id!r}"
         raise ValueError(msg)
@@ -65,27 +87,25 @@ class FileSummary:
 
 
 class PartitionWriter:
-    """Stages one partition's rows, then replaces its Parquet file."""
+    """Stages one partition run's rows, then uploads them as the run's file."""
 
     def __init__(
         self,
-        connection: duckdb.DuckDBPyConnection,
-        url: str,
-        folder: str,
-        values: tuple[str, str, datetime],
+        store: "BronzeParquet",
+        partition: Partition,
+        run_id: str,
+        loaded_at: datetime,
     ) -> None:
-        """Stage rows in ``connection``.
-
-        ``values`` are the partition_key, run_id and loaded_at of every row.
-        """
-        self._connection = connection
-        self._url = url
-        self._folder = folder
-        self._values = values
+        """Stage rows of ``partition`` run ``run_id`` in the store's DuckDB."""
+        self._store = store
+        self._connection = store.connection
+        self._url = store.url(file_path(partition, run_id))
+        self._values = (partition.key, run_id, loaded_at)
+        self.uploaded = False
         self._numbers: list[int] = []
         self._payloads: list[str] = []
         self._hashes: list[str] = []
-        connection.execute(
+        self._connection.execute(
             "CREATE OR REPLACE TEMPORARY TABLE bronze_parquet_stage "
             "(record_no INTEGER, payload VARCHAR, payload_hash VARCHAR)"
         )
@@ -120,17 +140,17 @@ class PartitionWriter:
         self._payloads.clear()
         self._hashes.clear()
 
-    def write(self) -> int:
-        """Replace the partition's Parquet files with the staged rows.
-
-        Returns the number of rows written, duplicates removed.
-        """
+    def count(self) -> int:
+        """Return the rows the file will hold: staged rows, duplicates removed."""
         self._flush()
-        self._connection.execute(
-            "COPY (SELECT * FROM bronze_parquet_stage WHERE false) TO $1 "
-            "(FORMAT parquet, OVERWRITE, PARTITION_BY (payload_hash))",
-            [self._folder],
-        )
+        row = self._connection.execute(
+            "SELECT count(DISTINCT payload_hash) FROM bronze_parquet_stage"
+        ).fetchone()
+        return 0 if row is None else int(row[0])
+
+    def write(self) -> int:
+        """Upload the staged rows as this run's file and return its row count."""
+        self._flush()
         row = self._connection.execute(
             "COPY (SELECT $1::VARCHAR AS partition_key, $2::VARCHAR AS run_id, "
             "$3::TIMESTAMPTZ AS loaded_at, record_no, payload, payload_hash "
@@ -140,6 +160,7 @@ class PartitionWriter:
             "(FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 122880)",
             [*self._values, self._url],
         ).fetchone()
+        self.uploaded = True
         return 0 if row is None else int(row[0])
 
     def close(self) -> None:
@@ -166,40 +187,49 @@ class PartitionWriter:
 class BronzeParquet:
     """Writes and reads bronze Parquet files through one DuckDB connection."""
 
-    def __init__(self, connection: duckdb.DuckDBPyConnection, root: str) -> None:
-        """Use ``connection``; ``root`` is the URL every bronze path is under."""
-        self._connection = connection
-        self._root = root if root.endswith("/") else f"{root}/"
+    def __init__(
+        self, connection: duckdb.DuckDBPyConnection, bucket_url: str, prefix: str = ""
+    ) -> None:
+        """Use ``connection``; keys go under ``prefix`` in the bucket.
+
+        ``bucket_url`` is the URL of the bucket root, such as ``s3://lake/``.
+        """
+        self.connection = connection
+        self._bucket_url = bucket_url if bucket_url.endswith("/") else f"{bucket_url}/"
+        self._prefix = prefix
 
     @classmethod
     def from_settings(cls, settings: Settings, prefix: str = "") -> "BronzeParquet":
-        """Open DuckDB on the lake bucket; paths go under ``prefix`` in it."""
-        return cls(connect(settings), lake_url(settings, prefix))
+        """Open DuckDB on the configured bucket."""
+        return cls(connect(settings), lake_url(settings, ""), prefix)
+
+    def key(self, path: str) -> str:
+        """Return the bucket key of ``path``."""
+        return f"{self._prefix}{path}"
+
+    def url_of_key(self, key: str) -> str:
+        """Return the URL of a bucket key."""
+        return f"{self._bucket_url}{key}"
 
     def url(self, path: str) -> str:
-        """Return the URL of ``path`` under the root."""
-        return f"{self._root}{path}"
+        """Return the URL of ``path``."""
+        return self.url_of_key(self.key(path))
 
     def writer(
         self, partition: Partition, run_id: str, loaded_at: datetime
     ) -> PartitionWriter:
-        """Return a writer that replaces ``partition``'s file with run ``run_id``."""
-        return PartitionWriter(
-            self._connection,
-            self.url(file_path(partition, run_id)),
-            self.url(partition_path(partition)),
-            (partition.key, run_id, loaded_at),
-        )
+        """Return a writer of ``partition``'s file for run ``run_id``."""
+        return PartitionWriter(self, partition, run_id, loaded_at)
 
     def summaries(self, source: str, dataset: str) -> list[FileSummary]:
         """Return, per file and run, the rows and payload digest of a dataset."""
-        folder = self.url(f"{BRONZE_PREFIX}/{source}/{dataset}/")
-        files = self._connection.execute(
+        folder = self.url(f"{dataset_path(source, dataset)}/")
+        files = self.connection.execute(
             "SELECT count(*) FROM glob($1)", [f"{folder}*/*{PARQUET_SUFFIX}"]
         ).fetchone()
         if files is None or not files[0]:
             return []
-        rows = self._connection.execute(
+        rows = self.connection.execute(
             "SELECT filename, partition_key, run_id, count(*), "
             "md5(string_agg(payload_hash, ',' ORDER BY payload_hash)) "
             "FROM read_parquet($1, filename = true) GROUP BY ALL "
@@ -215,7 +245,7 @@ class BronzeParquet:
 
     def close(self) -> None:
         """Close the DuckDB connection."""
-        self._connection.close()
+        self.connection.close()
 
     def __enter__(self) -> Self:
         """Return this store."""

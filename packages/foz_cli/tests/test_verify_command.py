@@ -647,11 +647,11 @@ def test_bronze_item_fails_when_the_parquet_files_are_missing(
     assert result.exit_code == EXIT_FAILED, result.output
     (item,) = report_of(out)["items"]
     assert len(item["reasons"]) == len(["2026-11-03", "2026-11-04"])
-    assert all(reason.endswith("is missing") for reason in item["reasons"])
-    assert item["reasons"][0].startswith(f"parquet bronze/{source}/rows/2026-11-03/")
+    assert all("/ has no file; the table holds run " in r for r in item["reasons"])
+    assert item["reasons"][0].startswith(f"parquet bronze/{source}/rows/2026-11-03/ ")
 
 
-def test_bronze_item_reports_stale_and_different_parquet_files(
+def test_bronze_item_reports_a_latest_file_of_another_run_or_content(
     lake: PrefixedLake, tmp_path: Path, db: Connection[Any], source: str
 ) -> None:
     path = bronze_rows_map(tmp_path, source)
@@ -685,13 +685,12 @@ def test_bronze_item_reports_stale_and_different_parquet_files(
             dataset="rows",
         )
         reasons = audit_parquet(db, store, item)
-    assert reasons[0] == (
-        f"parquet bronze/{source}/rows/2026-11-03/OTHER.parquet is missing"
-    )
-    assert reasons[1].endswith("is stale: no such partition run in the table")
-    assert reasons[2].startswith(f"parquet bronze/{source}/rows/2026-11-04/")
-    assert "3 row(s)" in reasons[2]
-    assert "2 row(s)" in reasons[2]
+    assert len(reasons) == len(["2026-11-03", "2026-11-04"])
+    assert reasons[0].startswith(f"latest parquet bronze/{source}/rows/2026-11-03/")
+    assert reasons[0].endswith(", the table holds run OTHER")
+    assert reasons[1].startswith(f"latest parquet bronze/{source}/rows/2026-11-04/")
+    assert "3 row(s)" in reasons[1]
+    assert "2 row(s)" in reasons[1]
 
 
 def test_bronze_item_without_a_parquet_store_fails(tmp_path: Path) -> None:
