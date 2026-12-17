@@ -36,8 +36,8 @@
 {% macro duckdb__silver_integer(expression) -%}
     case
         when {{ expression }} is null then null
-        when regexp_full_match(trim({{ expression }}), '[+-]?[0-9]+')
-            then trim({{ expression }})::integer
+        when regexp_full_match(trim({{ expression }}), '[+-]?[0-9]+([.]0+)?')
+            then regexp_replace(trim({{ expression }}), '[.]0+$', '')::integer
         else error('silver_integer: not a whole number: ' || {{ expression }})
     end
 {%- endmacro %}

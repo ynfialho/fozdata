@@ -373,6 +373,7 @@ def test_ambiguous_timestamps_raise_on_both_targets(raw: str, engine: Engine) ->
 
 WHOLE = 12
 WHOLE_NEGATIVE = 7
+EXPONENT = 1000
 EXACT_NUMBERS = [
     ("1500.00", Decimal("1500")),
     ("123456789012.345", Decimal("123456789012.345")),
@@ -464,10 +465,38 @@ def test_silver_integer_reads_whole_numbers_and_null(engine: Engine) -> None:
     assert literal_result(engine, null, "12") is None
 
 
-@pytest.mark.parametrize("raw", ["12.5", "12.0", "", "abc", "3000000000", "1e3"])
+@pytest.mark.parametrize("raw", ["12.5", "", "abc", "3000000000", "12.", "1.05"])
 def test_silver_integer_rejects_what_is_not_a_whole_number(
     raw: str, engine: Engine
 ) -> None:
     expression = engine.namespace["silver_integer"]("cases.raw_value")
     with pytest.raises((psycopg.Error, duckdb.Error)):
         literal_result(engine, expression, raw)
+
+
+def test_silver_integer_reads_a_json_exponent_on_both_targets(engine: Engine) -> None:
+    expression = engine.namespace["silver_integer"](
+        engine.namespace[PAYLOAD_MACRO]("n", "cases")
+    )
+    assert literal_result(engine, expression, '{"n":1e3}', "payload") == EXPONENT
+
+
+def test_silver_integer_reads_zero_decimals_only_on_duckdb(
+    postgres: Engine, duck: Engine
+) -> None:
+    pg_integer = postgres.namespace["silver_integer"]("cases.raw_value")
+    duck_integer = duck.namespace["silver_integer"]("cases.raw_value")
+    for raw in ("12.0", "12.000"):
+        with pytest.raises(psycopg.Error):
+            literal_result(postgres, pg_integer, raw)
+        assert literal_result(duck, duck_integer, raw) == WHOLE
+
+
+def test_duplicate_json_keys_read_differently_by_target(
+    postgres: Engine, duck: Engine
+) -> None:
+    duplicated = '{"n":"first","n":"last"}'
+    pg_read = postgres.namespace[PAYLOAD_MACRO]("n", "cases")
+    duck_read = duck.namespace[PAYLOAD_MACRO]("n", "cases")
+    assert literal_result(postgres, pg_read, duplicated, "payload") == "last"
+    assert literal_result(duck, duck_read, duplicated, "payload") == "first"

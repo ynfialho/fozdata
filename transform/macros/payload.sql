@@ -6,7 +6,9 @@
     so use payload_number for numbers and never hash the raw text. Objects and arrays
     are not compared across targets. Integer parts are non-negative array indexes
     only: negative integers raise a compile error and numeric object keys are
-    unsupported.
+    unsupported. An object with a duplicate key reads as the last value on
+    Postgres (jsonb keeps the last) and as the first on DuckDB; nothing
+    normalizes it.
 #}
 
 {% macro payload_column(relation) -%}
