@@ -58,18 +58,22 @@ Only after the user approves the plan:
 - Send findings and CI failures to the SAME developer subagent with
   `SendMessage`. It has the context. The manager does not fix them itself.
 - If that subagent cannot be resumed, spawn a fresh Agent WITHOUT isolation.
-  Tell it to `cd` to the recorded worktree path and keep working on branch
-  `FOZ-<n>/<slug>`.
+  Tell it to keep working on branch `FOZ-<n>/<slug>` in the recorded worktree
+  path. The working directory resets between calls, so it must use absolute
+  paths under the worktree for every Read, Edit and Write, and prefix every
+  shell command with `cd <worktree> &&` (or use `git -C <worktree>`).
 
 ## 5. Merge
 
 - Push the branch and open the PR with `.claude/templates/pr-body.md`. The title
   starts with `FOZ-<n>:`.
 - Every PR merges when CI is green, strong (`opus`) tasks included.
-- Start a background watcher: a haiku Agent, or a background
-  `gh pr checks --watch`. When every check is green it runs
-  `gh pr merge --squash --delete-branch`. When a check is red it reports to the
-  manager, who routes the failure back to the developer.
+- Start a background watcher: a haiku Agent, or a background shell. It polls
+  `gh pr checks <n>` with short sleeps until at least one check is listed (a
+  "no checks reported" state is not a failure), then runs
+  `gh pr checks <n> --watch && gh pr merge <n> --squash --delete-branch`. When a
+  check is red it reports to the manager, who routes the failure back to the
+  developer.
 - Judge the merge by `gh pr view <n> --json state` being `MERGED`, not by the
   exit code of `gh pr merge`: deleting the local branch fails while the worktree
   exists.
@@ -81,7 +85,8 @@ Only after the user approves the plan:
 
 - Move the issue to Done and comment minimal evidence: PR link, `scripts/check.sh`
   result, decisions taken.
-- Remove the worktree, then delete the local branch.
+- After `MERGED`, run `git worktree remove <path>`, then `git branch -D <branch>`
+  (squash merges are never "fully merged", so `-d` fails).
 - Pull the next unblocked task and repeat from step 3.
 - After two failures with the same cause, stop and report the cause.
 
