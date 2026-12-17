@@ -24,6 +24,12 @@ from foz_lake.duckdb import (
 HIDDEN_VALUE = "not-a-real-credential-value"
 DEFAULT_THREADS = 2
 CUSTOM_THREADS = 4
+DUCKDB_ENV = (
+    "FOZ_LAKE_DUCKDB_MEMORY_LIMIT",
+    "FOZ_LAKE_DUCKDB_THREADS",
+    "FOZ_LAKE_DUCKDB_EXTENSION_DIRECTORY",
+    "FOZ_LAKE_DUCKDB_TEMP_DIRECTORY",
+)
 
 
 def _settings(**overrides: object) -> Settings:
@@ -56,8 +62,10 @@ def test_lake_url_joins_bucket_and_path() -> None:
     assert lake_url(settings, "/gold/x.parquet") == "s3://lumescope-lake/gold/x.parquet"
 
 
-def test_settings_defaults_for_duckdb() -> None:
-    settings = Settings.model_validate({})
+def test_settings_defaults_for_duckdb(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in DUCKDB_ENV:
+        monkeypatch.delenv(name, raising=False)
+    settings = Settings.load(env_file=None)
     assert settings.lake_duckdb_memory_limit == "256MB"
     assert settings.lake_duckdb_threads == DEFAULT_THREADS
     assert settings.lake_duckdb_extension_directory is None
