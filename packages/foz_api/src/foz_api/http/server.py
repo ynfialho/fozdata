@@ -1,4 +1,4 @@
-"""The running API: access control, ``/v1/me``, catalog, dataset and export routes.
+"""The running API: access control, ``/v1/me``, catalog, dataset, export, MCP.
 
 Run it with ``uvicorn foz_api.http.server:create_app_from_settings --factory``.
 ``python -m foz_api.http.server api/openapi.json`` exports the OpenAPI document
@@ -32,16 +32,18 @@ from foz_api.http.routes.catalog import install_catalog_routes
 from foz_api.http.routes.companies import install_company_routes
 from foz_api.http.routes.datasets import install_dataset_routes
 from foz_api.http.routes.exports import install_export_routes
+from foz_api.mcp.server import app_catalog, install_mcp
 from foz_api.settings import ApiSettings
 
 
 def install_routes(app: FastAPI, registry: DatasetRegistry) -> None:
-    """Add every dataset and company route of ``registry``, and its OpenAPI."""
+    """Add every route of ``registry``, its OpenAPI and, last, the MCP server."""
     install_catalog_routes(app, registry)
     install_dataset_routes(app, registry)
     install_company_routes(app, registry)
     install_export_routes(app, registry)
     install_openapi(app, registry)
+    install_mcp(app, app_catalog(app, registry))
 
 
 def create_documented_app(registry: DatasetRegistry | None = None) -> FastAPI:

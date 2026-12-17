@@ -9,6 +9,7 @@ dependencies = [
     "foz-common",
     "foz-datasets",
     "foz-lake",
+    "mcp>=2.3.0",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "redis>=5.2",
