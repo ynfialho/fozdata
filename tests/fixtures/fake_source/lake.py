@@ -15,13 +15,13 @@ LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
 
 
 def minio_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
-    endpoint = os.environ.get("LUME_LAKE_ENDPOINT_URL") or "http://localhost:9000"
+    endpoint = os.environ.get("FOZ_LAKE_ENDPOINT_URL") or "http://localhost:9000"
     if urlparse(endpoint).hostname not in LOCAL_HOSTS:
         pytest.fail(f"lake tests only run against a local MinIO, not {endpoint}")
-    monkeypatch.setenv("LUME_LAKE_ENDPOINT_URL", endpoint)
-    monkeypatch.setenv("LUME_LAKE_BUCKET", "lumescope-lake")
-    monkeypatch.setenv("LUME_LAKE_ACCESS_KEY", "lumescope-dev")
-    monkeypatch.setenv("LUME_LAKE_SECRET_KEY", "lumescope-dev-secret")
+    monkeypatch.setenv("FOZ_LAKE_ENDPOINT_URL", endpoint)
+    monkeypatch.setenv("FOZ_LAKE_BUCKET", "lumescope-lake")
+    monkeypatch.setenv("FOZ_LAKE_ACCESS_KEY", "lumescope-dev")
+    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "lumescope-dev-secret")
     return Settings.load(env_file=None)
 
 

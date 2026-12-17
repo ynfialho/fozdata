@@ -2,7 +2,7 @@
 
 A snapshot listing gives the latest full snapshot of a dataset and every
 later delta, with signed URLs valid for ``expires_in`` seconds (the
-``LUME_API_SIGNED_URL_SECONDS`` setting), then the ``updated_since`` to sync
+``FOZ_API_SIGNED_URL_SECONDS`` setting), then the ``updated_since`` to sync
 from. ``POST /v1/exports`` queues a filtered export, counted against the
 plan's monthly exports; ``GET /v1/exports/{id}`` shows its status and, once
 complete, its files. The export is queued once its row is committed; waking a

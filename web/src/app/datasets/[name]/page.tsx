@@ -169,7 +169,7 @@ export default async function DatasetPage({ params }: Props) {
           A rota de sincronização devolve as linhas em ordem de <code>updated_at</code> e <code>row_id</code>. Cada
           resposta traz <code>next_cursor</code> e <code>has_more</code>: repita a chamada com{" "}
           <code>cursor=&lt;next_cursor&gt;</code> enquanto <code>has_more</code> for verdadeiro. Defina a variável de
-          ambiente <code>LUME_API_KEY</code> com a sua chave. Veja <Link href="/acesso">Acesso à API</Link> para limites e
+          ambiente <code>FOZ_API_KEY</code> com a sua chave. Veja <Link href="/acesso">Acesso à API</Link> para limites e
           erros.
         </p>
         <CodeBlock label="curl" code={curlExample(publicApiUrl, name, dataset.filters)} />

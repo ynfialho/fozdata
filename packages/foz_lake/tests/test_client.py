@@ -114,7 +114,7 @@ def fake_client(fake: FakeS3) -> LakeClient:
 
 def test_from_settings_requires_credentials() -> None:
     settings = Settings.load(env_file=None).model_copy(update={"lake_access_key": None})
-    with pytest.raises(ValueError, match="LUME_LAKE_ACCESS_KEY"):
+    with pytest.raises(ValueError, match="FOZ_LAKE_ACCESS_KEY"):
         LakeClient.from_settings(settings)
 
 

@@ -16,7 +16,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-manifest="${LUME_RAILWAY_MANIFEST:-$here/environment.toml}"
+manifest="${FOZ_RAILWAY_MANIFEST:-$here/environment.toml}"
 
 dry_run=0
 secrets_stdin=0

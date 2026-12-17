@@ -60,7 +60,7 @@ def lake_or_none(settings: Settings) -> SnapshotStore | None:
 
 
 def create_app_from_settings() -> FastAPI:
-    """Return the API configured by ``LUME_*`` and ``LUME_API_*`` settings."""
+    """Return the API configured by ``FOZ_*`` and ``FOZ_API_*`` settings."""
     settings = Settings.load()
     api = ApiSettings.load()
     registry = load_registry()

@@ -1,6 +1,6 @@
 """The options of ``lume ingest`` and the clock they set, shared with verify.
 
-"Today" is the system date in the source's timezone (else LUME_TIMEZONE)
+"Today" is the system date in the source's timezone (else FOZ_TIMEZONE)
 unless ``--today`` fixes it. With ``--cassette`` and no ``--today``, it is the
 day the replayed cassettes were recorded on: every cassette carries a
 top-level ``recorded_on`` date, and the cassettes of the partitions a dataset

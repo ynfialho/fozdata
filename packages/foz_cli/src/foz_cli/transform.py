@@ -5,8 +5,8 @@ when missing, so a source that was never loaded yields empty models instead of
 a missing relation.
 
 The dbt project lives in ``transform/`` at the repository root. Its profile
-reads the connection from LUME_DBT_* variables, which this command derives
-from LUME_DATABASE_URL, so the password never sits in a file. dbt's usage
+reads the connection from FOZ_DBT_* variables, which this command derives
+from FOZ_DATABASE_URL, so the password never sits in a file. dbt's usage
 tracking and version check are turned off: a transform never calls out.
 """
 
@@ -33,8 +33,8 @@ DEFAULT_PORT = 5432
 DEFAULT_SSLMODE = "prefer"
 DEFAULT_CONNECT_TIMEOUT = "10"
 QUERY_PARAMETERS = {
-    "sslmode": "LUME_DBT_SSLMODE",
-    "connect_timeout": "LUME_DBT_CONNECT_TIMEOUT",
+    "sslmode": "FOZ_DBT_SSLMODE",
+    "connect_timeout": "FOZ_DBT_CONNECT_TIMEOUT",
 }
 URL_FORMAT = "postgresql://user:password@host:port/db[?sslmode=&connect_timeout=]"
 QUIET_ENV = {
@@ -48,7 +48,7 @@ Connector = Callable[[str], Connection[Any]]
 
 
 def dbt_environment(database_url: str) -> dict[str, str]:
-    """Return the LUME_DBT_* variables the dbt profile reads for a URL.
+    """Return the FOZ_DBT_* variables the dbt profile reads for a URL.
 
     ``sslmode`` and ``connect_timeout`` query parameters pass through to the
     profile. Raises click.UsageError when the URL is not a postgres URL with a
@@ -60,7 +60,7 @@ def dbt_environment(database_url: str) -> dict[str, str]:
     try:
         port = parts.port or DEFAULT_PORT
     except ValueError as error:
-        msg = f"LUME_DATABASE_URL has an invalid port; expected {URL_FORMAT}"
+        msg = f"FOZ_DATABASE_URL has an invalid port; expected {URL_FORMAT}"
         raise click.UsageError(msg) from error
     if (
         parts.scheme not in {"postgres", "postgresql"}
@@ -68,21 +68,21 @@ def dbt_environment(database_url: str) -> dict[str, str]:
         or not parts.username
         or not database
     ):
-        msg = f"LUME_DATABASE_URL must be {URL_FORMAT}"
+        msg = f"FOZ_DATABASE_URL must be {URL_FORMAT}"
         raise click.UsageError(msg)
     environment = {
-        "LUME_DBT_HOST": parts.hostname,
-        "LUME_DBT_PORT": str(port),
-        "LUME_DBT_USER": unquote(parts.username),
-        "LUME_DBT_PASSWORD": unquote(parts.password or ""),
-        "LUME_DBT_DBNAME": unquote(database),
-        "LUME_DBT_SSLMODE": DEFAULT_SSLMODE,
-        "LUME_DBT_CONNECT_TIMEOUT": DEFAULT_CONNECT_TIMEOUT,
+        "FOZ_DBT_HOST": parts.hostname,
+        "FOZ_DBT_PORT": str(port),
+        "FOZ_DBT_USER": unquote(parts.username),
+        "FOZ_DBT_PASSWORD": unquote(parts.password or ""),
+        "FOZ_DBT_DBNAME": unquote(database),
+        "FOZ_DBT_SSLMODE": DEFAULT_SSLMODE,
+        "FOZ_DBT_CONNECT_TIMEOUT": DEFAULT_CONNECT_TIMEOUT,
         **QUIET_ENV,
     }
     for name, value in parse_qsl(parts.query, keep_blank_values=True):
         if name not in QUERY_PARAMETERS:
-            msg = f"LUME_DATABASE_URL has unsupported parameter {name!r}"
+            msg = f"FOZ_DATABASE_URL has unsupported parameter {name!r}"
             raise click.UsageError(msg)
         environment[QUERY_PARAMETERS[name]] = value
     return environment
@@ -144,8 +144,8 @@ def connection_url(database_url: str, environment: Mapping[str, str]) -> str:
     """Return the URL with the sslmode and connect_timeout dbt will use."""
     query = urlencode(
         {
-            "sslmode": environment["LUME_DBT_SSLMODE"],
-            "connect_timeout": environment["LUME_DBT_CONNECT_TIMEOUT"],
+            "sslmode": environment["FOZ_DBT_SSLMODE"],
+            "connect_timeout": environment["FOZ_DBT_CONNECT_TIMEOUT"],
         }
     )
     return urlunsplit(urlsplit(database_url)._replace(query=query))

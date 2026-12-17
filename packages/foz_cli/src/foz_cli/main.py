@@ -48,17 +48,17 @@ EXIT_UNHEALTHY = 1
 
 
 def lake_from_settings() -> Lake:
-    """Return the lake configured by LUME_LAKE_* settings."""
+    """Return the lake configured by FOZ_LAKE_* settings."""
     return LakeClient.from_settings(Settings.load())
 
 
 def timezone_from_settings() -> str:
-    """Return the timezone configured by LUME_TIMEZONE."""
+    """Return the timezone configured by FOZ_TIMEZONE."""
     return Settings.load().timezone
 
 
 def connection_from_settings() -> Connection[Any]:
-    """Return a connection to the database configured by LUME_DATABASE_URL."""
+    """Return a connection to the database configured by FOZ_DATABASE_URL."""
     return connect(Settings.load().database_url)
 
 

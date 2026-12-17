@@ -8,9 +8,9 @@ from foz_common.settings import Settings
 
 
 def test_settings_read_lume_prefixed_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LUME_LAKE_ACCESS_KEY", "key")
-    monkeypatch.setenv("LUME_LAKE_SECRET_KEY", "hunter2-value")
-    monkeypatch.setenv("LUME_LAKE_BUCKET", "other")
+    monkeypatch.setenv("FOZ_LAKE_ACCESS_KEY", "key")
+    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "hunter2-value")
+    monkeypatch.setenv("FOZ_LAKE_BUCKET", "other")
     settings = Settings.load(env_file=None)
     assert settings.lake_access_key == "key"
     assert settings.lake_secret_key is not None
@@ -23,7 +23,7 @@ def test_credentials_and_endpoint_are_optional(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for name in ("ACCESS_KEY", "SECRET_KEY", "ENDPOINT_URL"):
-        monkeypatch.delenv(f"LUME_LAKE_{name}", raising=False)
+        monkeypatch.delenv(f"FOZ_LAKE_{name}", raising=False)
     monkeypatch.setenv("LAKE_ACCESS_KEY", "key")
     settings = Settings.load(env_file=None)
     assert settings.lake_access_key is None
@@ -32,7 +32,7 @@ def test_credentials_and_endpoint_are_optional(
 
 
 def test_timezone_defaults_to_sao_paulo(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("LUME_TIMEZONE", raising=False)
+    monkeypatch.delenv("FOZ_TIMEZONE", raising=False)
     assert Settings.load(env_file=None).timezone == "America/Sao_Paulo"
 
 
@@ -40,13 +40,13 @@ def test_timezone_defaults_to_sao_paulo(monkeypatch: pytest.MonkeyPatch) -> None
 def test_unknown_timezone_is_rejected(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
-    monkeypatch.setenv("LUME_TIMEZONE", value)
+    monkeypatch.setenv("FOZ_TIMEZONE", value)
     with pytest.raises(ValueError, match=r"timezone|key"):
         Settings.load(env_file=None)
 
 
 def test_blank_endpoint_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LUME_LAKE_ENDPOINT_URL", "")
+    monkeypatch.setenv("FOZ_LAKE_ENDPOINT_URL", "")
     assert Settings.load(env_file=None).lake_endpoint_url is None
 
 

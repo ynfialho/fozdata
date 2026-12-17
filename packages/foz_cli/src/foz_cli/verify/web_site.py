@@ -3,8 +3,8 @@
 It starts the API with uvicorn and the built portal (``web/``) with
 ``next start``, each on a free local port, and gives the portal a key of the
 pro plan, the one the real portal holds, plus the sanctions flag on. The
-portal's single user is ``LUME_VERIFY_PORTAL_USER`` with the password
-``LUME_VERIFY_PORTAL_PASSWORD``; either one missing gets a value made for the
+portal's single user is ``FOZ_VERIFY_PORTAL_USER`` with the password
+``FOZ_VERIFY_PORTAL_PASSWORD``; either one missing gets a value made for the
 run, and the portal receives only the password's hash and a fresh session
 secret. On exit
 both processes are stopped, the key is revoked and the run's Redis keys are
@@ -44,7 +44,7 @@ CONNECT_TIMEOUT_SECONDS = 2.0
 START_TIMEOUT_SECONDS = 60.0
 POLL_SECONDS = 0.25
 STOP_TIMEOUT_SECONDS = 10.0
-CREDENTIAL_ENVS = ("LUME_VERIFY_PORTAL_USER", "LUME_VERIFY_PORTAL_PASSWORD")
+CREDENTIAL_ENVS = ("FOZ_VERIFY_PORTAL_USER", "FOZ_VERIFY_PORTAL_PASSWORD")
 MADE_UP_BYTES = 24
 DEFAULT_USER = "lume-verify"
 HASH_SCHEME = "pbkdf2_sha256"
@@ -93,9 +93,9 @@ def auth_env(credentials: tuple[str, str]) -> dict[str, str]:
     """Return the portal variables that admit exactly these credentials."""
     user, password = credentials
     return {
-        "LUME_PORTAL_AUTH_USER": user,
-        "LUME_PORTAL_AUTH_PASSWORD_HASH": password_hash(password),
-        "LUME_PORTAL_SESSION_SECRET": secrets.token_urlsafe(SECRET_BYTES),
+        "FOZ_PORTAL_AUTH_USER": user,
+        "FOZ_PORTAL_AUTH_PASSWORD_HASH": password_hash(password),
+        "FOZ_PORTAL_SESSION_SECRET": secrets.token_urlsafe(SECRET_BYTES),
     }
 
 
@@ -214,8 +214,8 @@ def portal() -> Generator[Site]:
         api_url = f"http://{HOST}:{api_port}"
         api_env = {
             **os.environ,
-            "LUME_API_REDIS_PREFIX": prefix,
-            "LUME_API_SYNC_LAG_SECONDS": "0",
+            "FOZ_API_REDIS_PREFIX": prefix,
+            "FOZ_API_SYNC_LAG_SECONDS": "0",
         }
         api = subprocess.Popen(  # noqa: S603
             [
@@ -241,10 +241,10 @@ def portal() -> Generator[Site]:
         web_env = {
             **os.environ,
             **auth_env(credentials),
-            "LUME_PORTAL_API_URL": api_url,
-            "LUME_PORTAL_API_KEY": key,
-            "LUME_PORTAL_SHOW_SANCTIONS": "1",
-            "LUME_PORTAL_SITE_URL": site_url,
+            "FOZ_PORTAL_API_URL": api_url,
+            "FOZ_PORTAL_API_KEY": key,
+            "FOZ_PORTAL_SHOW_SANCTIONS": "1",
+            "FOZ_PORTAL_SITE_URL": site_url,
             "NEXT_TELEMETRY_DISABLED": "1",
         }
         site = subprocess.Popen(  # noqa: S603

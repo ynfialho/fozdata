@@ -174,7 +174,7 @@ jobs:
             --retry 10 --retry-delay 6 --retry-all-errors "https://${domain}/" >/dev/null
           robots="$(curl --fail --silent --show-error --proto '=https' --max-redirs 0 "https://${domain}/robots.txt")"
           echo "$robots"
-          indexing="$(railway variable list --service web --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.LUME_PORTAL_INDEXING // "false"')"
+          indexing="$(railway variable list --service web --environment "$RAILWAY_ENVIRONMENT" --json | jq -r '.FOZ_PORTAL_INDEXING // "false"')"
           if [[ "${indexing,,}" == "true" ]]; then
             grep -qx 'Allow: /' <<<"$robots"
           else

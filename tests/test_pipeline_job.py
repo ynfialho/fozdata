@@ -19,16 +19,16 @@ DAILY_HOUR = 9
 BUDGET = 3000.0
 DAY_SECONDS = 1000.0
 ENVIRONMENT = {
-    "LUME_JOBS_DAILY": "acme:readings acme:stations",
-    "LUME_JOBS_TODAY": "acme:alerts",
-    "LUME_JOBS_QUEUE": "acme:items acme:results",
-    "LUME_JOBS_QUEUE_SINCE": "2026-12-08",
-    "LUME_JOBS_LOOKBACK_DAYS": "7",
-    "LUME_JOBS_DAILY_HOUR": str(DAILY_HOUR),
-    "LUME_JOBS_TIME_BUDGET_SECONDS": str(BUDGET),
-    "LUME_TIMEZONE": "America/Sao_Paulo",
+    "FOZ_JOBS_DAILY": "acme:readings acme:stations",
+    "FOZ_JOBS_TODAY": "acme:alerts",
+    "FOZ_JOBS_QUEUE": "acme:items acme:results",
+    "FOZ_JOBS_QUEUE_SINCE": "2026-12-08",
+    "FOZ_JOBS_LOOKBACK_DAYS": "7",
+    "FOZ_JOBS_DAILY_HOUR": str(DAILY_HOUR),
+    "FOZ_JOBS_TIME_BUDGET_SECONDS": str(BUDGET),
+    "FOZ_TIMEZONE": "America/Sao_Paulo",
 }
-UNLIMITED = {"LUME_JOBS_TIME_BUDGET_SECONDS": "1e9"}
+UNLIMITED = {"FOZ_JOBS_TIME_BUDGET_SECONDS": "1e9"}
 
 
 def load_module() -> ModuleType:
@@ -145,7 +145,7 @@ def test_daily_hour_runs_the_daily_part_then_the_queue() -> None:
 
 def test_record_cap_is_passed_to_every_ingest() -> None:
     fake = FakeLume(at(DAILY_HOUR))
-    environment = {"LUME_JOBS_MAX_RECORDS": "500", **UNLIMITED}
+    environment = {"FOZ_JOBS_MAX_RECORDS": "500", **UNLIMITED}
     assert run(make(fake, environment=environment)) == 0
     ingests = [call for call in fake.calls if call.startswith("ingest")]
     assert ingests
@@ -193,7 +193,7 @@ def test_failed_day_stops_the_queue_and_exits_1() -> None:
         at(DAILY_HOUR + 1),
         failing=frozenset({"ingest acme results --since 2026-12-08"}),
     )
-    assert run(make(fake, environment={"LUME_JOBS_TIME_BUDGET_SECONDS": "1e9"})) == 1
+    assert run(make(fake, environment={"FOZ_JOBS_TIME_BUDGET_SECONDS": "1e9"})) == 1
     assert fake.calls[-1] == "ingest acme results --since 2026-12-08"
     assert "load acme results --since 2026-12-08" not in fake.calls
     assert "ingest acme items --since 2026-12-09" not in fake.calls
@@ -249,10 +249,10 @@ def test_lake_markers_list_and_write_under_their_prefix() -> None:
 @pytest.mark.parametrize(
     ("variable", "value", "message"),
     [
-        ("LUME_JOBS_DAILY_HOUR", "24", "between 0 and 23"),
-        ("LUME_JOBS_DAILY_HOUR", "-1", "between 0 and 23"),
-        ("LUME_JOBS_LOOKBACK_DAYS", "0", "at least 1"),
-        ("LUME_JOBS_MAX_RECORDS", "0", "at least 1"),
+        ("FOZ_JOBS_DAILY_HOUR", "24", "between 0 and 23"),
+        ("FOZ_JOBS_DAILY_HOUR", "-1", "between 0 and 23"),
+        ("FOZ_JOBS_LOOKBACK_DAYS", "0", "at least 1"),
+        ("FOZ_JOBS_MAX_RECORDS", "0", "at least 1"),
     ],
 )
 def test_out_of_range_settings_are_refused(
@@ -264,13 +264,13 @@ def test_out_of_range_settings_are_refused(
 
 def test_queue_without_a_start_day_fails() -> None:
     fake = FakeLume(at(DAILY_HOUR + 1))
-    assert run(make(fake, environment={"LUME_JOBS_QUEUE_SINCE": ""})) == 1
+    assert run(make(fake, environment={"FOZ_JOBS_QUEUE_SINCE": ""})) == 1
     assert fake.calls == []
 
 
 def test_empty_lists_do_nothing() -> None:
     fake = FakeLume(at(DAILY_HOUR + 1))
-    environment = {"LUME_JOBS_QUEUE": "", "LUME_JOBS_DAILY": "", "LUME_JOBS_TODAY": ""}
+    environment = {"FOZ_JOBS_QUEUE": "", "FOZ_JOBS_DAILY": "", "FOZ_JOBS_TODAY": ""}
     assert run(make(fake, environment=environment)) == 0
     assert fake.calls == []
 
@@ -292,17 +292,17 @@ def test_main_runs_lume_from_path(tmp_path: Path) -> None:
     )
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     log = tmp_path / "log"
-    environ = {k: v for k, v in os.environ.items() if not k.startswith("LUME_")}
+    environ = {k: v for k, v in os.environ.items() if not k.startswith("FOZ_")}
     result = subprocess.run(
         [sys.executable, str(SCRIPT)],
         env={
             **environ,
             "PATH": f"{tmp_path}:{os.environ['PATH']}",
             "FAKE_LOG": str(log),
-            "LUME_JOBS_QUEUE": "acme:items",
-            "LUME_JOBS_QUEUE_SINCE": "2026-01-01",
-            "LUME_JOBS_TIME_BUDGET_SECONDS": "0",
-            "LUME_JOBS_DAILY_HOUR": str((datetime.now(UTC).hour + 12) % 24),
+            "FOZ_JOBS_QUEUE": "acme:items",
+            "FOZ_JOBS_QUEUE_SINCE": "2026-01-01",
+            "FOZ_JOBS_TIME_BUDGET_SECONDS": "0",
+            "FOZ_JOBS_DAILY_HOUR": str((datetime.now(UTC).hour + 12) % 24),
         },
         capture_output=True,
         text=True,
