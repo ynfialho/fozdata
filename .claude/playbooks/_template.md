@@ -38,14 +38,14 @@ Each step names the file it creates or changes and the command that confirms it.
    against the cassette.
    Confirm: `uv run pytest sources/<source>` exits 0.
 4. Add the item `source.<source>.<dataset>` to `features/<source>.yaml`.
-   Confirm: `lume verify --id source.<source>.<dataset>` exits 0.
+   Confirm: `foz verify --id source.<source>.<dataset>` exits 0.
 
 Example of step 1 with the fictitious params:
 `sources/acme_weather/src/foz_source_acme_weather/daily_readings.py`.
 
 ## Proof
 
-What `lume verify` must show, pasted into the PR body.
+What `foz verify` must show, pasted into the PR body.
 
 ```text
 source.<source>.<dataset>   PASS   min_records>=1  unique[<key>]  not_null[...]
@@ -54,5 +54,5 @@ source.<source>.<dataset>   PASS   min_records>=1  unique[<key>]  not_null[...]
 ## Done when
 
 - [ ] `scripts/check.sh` exits 0.
-- [ ] `lume verify --id source.<source>.<dataset>` exits 0 and its summary is in the PR.
+- [ ] `foz verify --id source.<source>.<dataset>` exits 0 and its summary is in the PR.
 - [ ] Only files named in the steps changed (`git diff --stat main...HEAD`).

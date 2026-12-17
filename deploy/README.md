@@ -1,4 +1,4 @@
-# Deploying Lumescope on Railway
+# Deploying Foz Data on Railway
 
 The API, the Next.js portal (`web/`) and the scheduled jobs run on Railway in
 the `lumescope` project.
@@ -12,7 +12,7 @@ the `lumescope` project.
 override (`[environments.dev.services.pipeline.variables]` in
 `deploy/railway/environment.toml`) sets a 2-day lookback, starts the queue on a
 recent day and sets `FOZ_JOBS_MAX_RECORDS=500`. With that cap every
-`lume ingest` passes `--max-records 500`, so each partition is completed with at
+`foz ingest` passes `--max-records 500`, so each partition is completed with at
 most 500 records. Every component still runs end to end: ingest, load,
 transform and snapshot. A sampled partition stays sampled; its data lives only
 in dev. `prod` takes no cap. Volume and scale problems belong to the prod
@@ -65,17 +65,17 @@ yesterday.
 **Daily part:** only in the run that starts at `FOZ_JOBS_DAILY_HOUR` (UTC, 9 by
 default). It runs these steps in order:
 
-1. For each `source:dataset` in `FOZ_JOBS_DAILY`, `lume ingest`, then
-   `lume load` of the window. The load runs even when the ingest reported a
+1. For each `source:dataset` in `FOZ_JOBS_DAILY`, `foz ingest`, then
+   `foz load` of the window. The load runs even when the ingest reported a
    failed partition, because it only loads complete partitions.
 2. The same for each `source:dataset` in `FOZ_JOBS_TODAY`, for today only.
    These are sources that publish a snapshot of the current day, so a window
    ending yesterday holds no partition they can fetch.
-3. `lume load` of each `source:dataset` in `FOZ_JOBS_QUEUE` over the window.
+3. `foz load` of each `source:dataset` in `FOZ_JOBS_QUEUE` over the window.
    This recovers a day whose queue load failed.
-4. `lume transform`, once, even if a source failed. A late source should not
+4. `foz transform`, once, even if a source failed. A late source should not
    hold back the others.
-5. `lume snapshot <dataset> --delta` for each dataset with `redistributable: true`
+5. `foz snapshot <dataset> --delta` for each dataset with `redistributable: true`
    in `packages/foz_datasets/src/foz_datasets/registry.yaml`. While no dataset
    has that flag, the step logs that it wrote nothing.
 
@@ -84,7 +84,7 @@ day.
 
 - It goes day by day from `FOZ_JOBS_QUEUE_SINCE` to yesterday. For each
   `source:dataset` in `FOZ_JOBS_QUEUE` without a marker for that day, it runs
-  `lume ingest` and then `lume load`. The load runs whether the ingest fetched
+  `foz ingest` and then `foz load`. The load runs whether the ingest fetched
   the day or skipped it as already complete, so a day whose load failed, or
   whose run was killed between the two steps, is loaded on the next run.
 - A successful load writes the marker
@@ -121,8 +121,8 @@ queue reports items for that day as `blocked` and stops there. Re-run that day
 by hand:
 
 ```sh
-lume ingest pncp procurements --since <day>
-lume load pncp procurements --since <day>
+foz ingest pncp procurements --since <day>
+foz load pncp procurements --since <day>
 ```
 
 **Receita CNPJ** (`receita_cnpj:companies receita_cnpj:establishments`) is in
@@ -244,7 +244,7 @@ To change the password, generate a new hash, overwrite it with
 expire; to end them at once, overwrite `FOZ_PORTAL_SESSION_SECRET` the same
 way. Changing `FOZ_PORTAL_AUTH_USER` also ends every session.
 
-`lume verify --kind page` signs in as `FOZ_VERIFY_PORTAL_USER` with
+`foz verify --kind page` signs in as `FOZ_VERIFY_PORTAL_USER` with
 `FOZ_VERIFY_PORTAL_PASSWORD`. When either is unset it makes one up for the
 run; the local portal receives only the hash and a fresh session secret.
 
@@ -279,7 +279,7 @@ railway up --ci --service api --environment dev
 
 ## Creating an API key
 
-The API image has no `lume` CLI. Open a shell in the running API with
+The API image has no `foz` CLI. Open a shell in the running API with
 `railway ssh --service api --environment dev`, which needs an SSH key registered
 with Railway, then run:
 
@@ -301,7 +301,7 @@ asyncio.run(main())
 PY
 ```
 
-To run `lume keys create` from a laptop instead, Postgres needs a public TCP
+To run `foz keys create` from a laptop instead, Postgres needs a public TCP
 proxy. Then point `FOZ_DATABASE_URL` at its public URL.
 
 ## Checking a deploy
@@ -327,7 +327,7 @@ To run a cron job outside its schedule, use *Run now* in the dashboard or the
    still runs against a newer schema. Do not restore a Postgres backup or reset
    credentials without a human decision. Those actions are destructive.
 3. **Gold tables:** after a bad transform, roll `pipeline` back to the good
-   commit and run it now. That reruns `lume transform` from the good commit.
+   commit and run it now. That reruns `foz transform` from the good commit.
    Only a `--full-refresh` renumbers `row_id`. After one, clients must resync
    from a snapshot.
 4. **Portal:** `web` is stateless. Roll it back like any service: re-run the
@@ -339,7 +339,7 @@ To run a cron job outside its schedule, use *Run now* in the dashboard or the
    --yes`, then redeploy the commit before it; the `web` service can stay, idle,
    and costs nothing while it has no deployment.
 5. **Lake:** the lake is append-only. A bad ingest run is replaced by running
-   `lume ingest --force` for the affected partitions. Readers use the latest
+   `foz ingest --force` for the affected partitions. Readers use the latest
    complete run.
 
 ## Cost

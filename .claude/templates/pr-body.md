@@ -1,6 +1,6 @@
-## LUMES-<n>: <short title>
+## FOZ-<n>: <short title>
 
-Task card: Plane issue `LUMES-<n>`
+Task card: Plane issue `FOZ-<n>`
 
 ## What changed
 
@@ -18,10 +18,10 @@ All checks passed.
 exit 0
 ```
 
-## `lume verify` summary
+## `foz verify` summary
 
 ```text
-$ lume verify --id <feature id>
+$ foz verify --id <feature id>
 <id>   PASS   ...
 exit 0
 ```

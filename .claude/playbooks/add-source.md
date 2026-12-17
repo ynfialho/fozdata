@@ -117,7 +117,7 @@ Each step names the file it creates or changes and the command that confirms it.
      source. With `today`, return only what can be fetched on that day (a
      snapshot of the current state only on `today` itself, so a past range
      returns nothing; a month only up to `today`'s month). Without it
-     (`lume load` reading the lake), return every partition the range covers.
+     (`foz load` reading the lake), return every partition the range covers.
    - `fetch` (ndjson) yields the **raw upstream records**, unchanged: bronze
      stores the payload as is, and only silver (dbt) knows the shape. Drop
      repeats of the natural key inside a partition.
@@ -250,9 +250,9 @@ Each step names the file it creates or changes and the command that confirms it.
 
 10. Create `features/<source>.yaml` with, per dataset, a `source_dataset`
     item `source.<source>.<dataset>` running
-    `lume ingest <source> <dataset> --since <sample_partition> --until <sample_partition> --cassette`
+    `foz ingest <source> <dataset> --since <sample_partition> --until <sample_partition> --cassette`
     and a `bronze_table` item `bronze.<source>.<dataset>` running that
-    ingest and then `lume load` for the same range. `expect` uses top-level
+    ingest and then `foz load` for the same range. `expect` uses top-level
     keys of the raw records: `min_records` = the recorded count, `unique` =
     the natural key, `not_null` = the key plus the fields silver relies on.
     Confirm: `uv run python -c "from pathlib import Path; from foz_cli.verify.loader import load_maps; load_maps([Path('features/<source>.yaml')])"`
@@ -262,10 +262,10 @@ Each step names the file it creates or changes and the command that confirms it.
 
     ```sh
     set -a; . ./.env.example; set +a
-    uv run lume ingest <source> <dataset> --since <sample_partition> --until <sample_partition> --cassette
-    uv run lume load <source> <dataset> --since <sample_partition> --until <sample_partition>
-    uv run lume verify --id source.<source>.<dataset>
-    uv run lume verify --id bronze.<source>.<dataset>
+    uv run foz ingest <source> <dataset> --since <sample_partition> --until <sample_partition> --cassette
+    uv run foz load <source> <dataset> --since <sample_partition> --until <sample_partition>
+    uv run foz verify --id source.<source>.<dataset>
+    uv run foz verify --id bronze.<source>.<dataset>
     ```
 
     Replay obeys `http.rate`, so a cassette of N requests takes about
@@ -274,7 +274,7 @@ Each step names the file it creates or changes and the command that confirms it.
 
 ## Proof
 
-The `lume verify` summary, with one PASS line per item, pasted into the PR body:
+The `foz verify` summary, with one PASS line per item, pasted into the PR body:
 
 ```text
 PASS   source.<source>.<dataset>  source_dataset
@@ -287,7 +287,7 @@ Add the ingest and load JSON lines from step 11 and the step 1 findings.
 
 - [ ] `scripts/check.sh` exits 0.
 - [ ] `uv run lint-imports` exits 0: the source imports only common, http and the ingest contract.
-- [ ] Every `lume verify --id` of step 11 exits 0 and its summary is in the PR body.
+- [ ] Every `foz verify --id` of step 11 exits 0 and its summary is in the PR body.
 - [ ] Only these paths changed (`git diff --stat main...HEAD`):
       `sources/<source>/`, `tests/cassettes/<source>/`, `features/<source>.yaml`,
       root `pyproject.toml`, `uv.lock`, `.importlinter`, and `.env.example`

@@ -1,4 +1,4 @@
-# Lumescope
+# Foz Data
 
 Public-data platform. Python monorepo managed with [uv](https://docs.astral.sh/uv/).
 
