@@ -1,5 +1,8 @@
 {% macro cnpj(expression) -%}
-    {{ adapter.dispatch('cnpj')(expression) }}
+    {%- if adapter is defined -%}
+        {{ return(adapter.dispatch('cnpj')(expression)) }}
+    {%- endif -%}
+    {{ return(postgres__cnpj(expression)) }}
 {%- endmacro %}
 
 {% macro postgres__cnpj(expression) -%}
@@ -23,7 +26,10 @@
 {%- endmacro %}
 
 {% macro local_timestamp(expression) -%}
-    {{ adapter.dispatch('local_timestamp')(expression) }}
+    {%- if adapter is defined -%}
+        {{ return(adapter.dispatch('local_timestamp')(expression)) }}
+    {%- endif -%}
+    {{ return(postgres__local_timestamp(expression)) }}
 {%- endmacro %}
 
 {% macro postgres__local_timestamp(expression) -%}
@@ -31,11 +37,22 @@
 {%- endmacro %}
 
 {% macro duckdb__local_timestamp(expression) -%}
-    (({{ expression }})::timestamp at time zone '{{ var("source_timezone") }}')
+    (
+        (
+            regexp_replace(
+                {{ expression }},
+                '^(.*[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?)\s*([zZ]|[+-][0-9]{2}(:?[0-9]{2})?)$',
+                '\1'
+            )
+        )::timestamp at time zone '{{ var("source_timezone") }}'
+    )
 {%- endmacro %}
 
 {% macro brazilian_number(expression) -%}
-    {{ adapter.dispatch('brazilian_number')(expression) }}
+    {%- if adapter is defined -%}
+        {{ return(adapter.dispatch('brazilian_number')(expression)) }}
+    {%- endif -%}
+    {{ return(postgres__brazilian_number(expression)) }}
 {%- endmacro %}
 
 {% macro postgres__brazilian_number(expression) -%}
@@ -59,7 +76,10 @@
 {%- endmacro %}
 
 {% macro compact_date(expression) -%}
-    {{ adapter.dispatch('compact_date')(expression) }}
+    {%- if adapter is defined -%}
+        {{ return(adapter.dispatch('compact_date')(expression)) }}
+    {%- endif -%}
+    {{ return(postgres__compact_date(expression)) }}
 {%- endmacro %}
 
 {% macro postgres__compact_date(expression) -%}
@@ -83,7 +103,10 @@
 {%- endmacro %}
 
 {% macro day_month_year(expression) -%}
-    {{ adapter.dispatch('day_month_year')(expression) }}
+    {%- if adapter is defined -%}
+        {{ return(adapter.dispatch('day_month_year')(expression)) }}
+    {%- endif -%}
+    {{ return(postgres__day_month_year(expression)) }}
 {%- endmacro %}
 
 {% macro postgres__day_month_year(expression) -%}

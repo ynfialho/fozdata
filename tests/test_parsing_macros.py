@@ -97,22 +97,48 @@ class Dispatcher:
         return self.namespace[f"{self.target}__{name}"]
 
 
-def macro_namespace(target: str) -> dict[str, Any]:
+class MacroReturnError(Exception):
+    def __init__(self, value: Any) -> None:
+        super().__init__()
+        self.value = value
+
+
+def raise_return(value: Any) -> None:
+    raise MacroReturnError(value)
+
+
+def returning(macro: Callable[..., Any]) -> Callable[..., Any]:
+    def call(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return macro(*args, **kwargs)
+        except MacroReturnError as stop:
+            return stop.value
+
+    return call
+
+
+def macro_namespace(target: str, dbt_adapter: bool = True) -> dict[str, Any]:
     namespace: dict[str, Any] = {}
     environment = jinja2.Environment(extensions=["jinja2.ext.do"], autoescape=True)
     environment_globals: dict[str, Any] = environment.globals
-    environment_globals["adapter"] = Dispatcher(target, namespace)
+    if dbt_adapter:
+        environment_globals["adapter"] = Dispatcher(target, namespace)
     environment_globals["var"] = VARIABLES.__getitem__
+    environment_globals["return"] = raise_return
     for path in MACRO_FILES:
         module = environment.from_string(path.read_text(encoding="utf-8")).module
-        namespace.update(
-            {
-                name: getattr(module, name)
-                for name in dir(module)
-                if not name.startswith("_")
-            }
-        )
+        for name in dir(module):
+            if not name.startswith("_"):
+                macro = getattr(module, name)
+                namespace[name] = macro if "__" in name else returning(macro)
     return namespace
+
+
+def payload_field(argument: str) -> str | int | list[str | int]:
+    parts: list[str | int] = [
+        int(part) if part.isdigit() else part for part in argument.split(",")
+    ]
+    return parts[0] if len(parts) == 1 else parts
 
 
 QUERY = jinja2.Environment(autoescape=True).from_string(
@@ -131,10 +157,8 @@ def value_query(namespace: dict[str, Any], macro: str) -> str:
 
 
 def payload_query(namespace: dict[str, Any], case: Case) -> str:
-    fields = case.argument.split(",")
-    field: str | list[str] = fields[0] if len(fields) == 1 else fields
     return QUERY.render(
-        expression=namespace[PAYLOAD_MACRO](field, "cases"),
+        expression=namespace[PAYLOAD_MACRO](payload_field(case.argument), "cases"),
         table="payload_cases",
         column="case_id",
         key=case.case_id,
@@ -254,11 +278,64 @@ def test_macros_match_the_case_file(case: Case, engine: Engine) -> None:
     assert actual(engine, case) == case.expected
 
 
+LITERAL_QUERY = jinja2.Environment(autoescape=True).from_string(
+    "select {{ expression | safe }} from "
+    "(select '{{ literal | safe }}'{{ cast }} as {{ column }}) as cases"
+)
+
+
+def literal_result(
+    engine: Engine, expression: str, literal: str, column: str = "raw_value"
+) -> Any:
+    cast = "::jsonb" if column == "payload" and engine.target == "postgres" else ""
+    query = LITERAL_QUERY.render(
+        expression=expression, literal=literal, column=column, cast=cast
+    )
+    return engine.run(query)[0][0]
+
+
 @pytest.mark.parametrize("macro", ["compact_date", "day_month_year"])
 def test_impossible_calendar_dates_raise_on_both_targets(
     macro: str, engine: Engine
 ) -> None:
     raw = "20240230" if macro == "compact_date" else "30/02/2024"
-    expression = engine.namespace[macro](f"'{raw}'")
-    with pytest.raises((psycopg.Error, duckdb.Error)):
-        engine.run(f"select {expression}")
+    with pytest.raises((psycopg.Error, duckdb.Error), match="out of range"):
+        literal_result(engine, engine.namespace[macro]("cases.raw_value"), raw)
+
+
+@pytest.mark.parametrize("macro", sorted(MACRO_NAMES))
+@pytest.mark.parametrize("target", TARGETS)
+def test_macros_without_an_adapter_render_the_postgres_variant(
+    macro: str, target: str
+) -> None:
+    plain = macro_namespace(target, dbt_adapter=False)
+    postgres = macro_namespace("postgres")
+    arguments: tuple[Any, ...] = (
+        ("a", "cases") if macro == PAYLOAD_MACRO else ("cases.raw_value",)
+    )
+    assert plain[macro](*arguments) == postgres[f"postgres__{macro}"](*arguments)
+
+
+def test_json_numbers_differ_by_target(postgres: Engine, duck: Engine) -> None:
+    big = '{"n":12345678901234567890.123456789}'
+    pg_read = postgres.namespace[PAYLOAD_MACRO]("n", "cases")
+    duck_read = duck.namespace[PAYLOAD_MACRO]("n", "cases")
+    assert literal_result(postgres, pg_read, '{"n":1.50}', "payload") == "1.50"
+    assert literal_result(duck, duck_read, '{"n":1.50}', "payload") == "1.5"
+    expected = "12345678901234567890.123456789"
+    assert literal_result(postgres, pg_read, big, "payload") == expected
+    assert literal_result(duck, duck_read, big, "payload") != expected
+
+
+def test_brazilian_number_limits_on_duckdb(postgres: Engine, duck: Engine) -> None:
+    pg_number = postgres.namespace["brazilian_number"]("cases.raw_value")
+    duck_number = duck.namespace["brazilian_number"]("cases.raw_value")
+    precise = "0,123456789012"
+    large = "10000000000000000000000000000,5"
+    assert literal_result(postgres, pg_number, precise) == Decimal("0.123456789012")
+    assert literal_result(duck, duck_number, precise) == Decimal("0.1234567890")
+    assert literal_result(postgres, pg_number, large) == Decimal(
+        "10000000000000000000000000000.5"
+    )
+    with pytest.raises(duckdb.Error):
+        literal_result(duck, duck_number, large)
