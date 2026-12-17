@@ -1,6 +1,6 @@
 """Tests of the MCP server at ``/mcp``: the SDK client in process, over HTTP."""
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -8,10 +8,11 @@ from http import HTTPStatus
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import anyio
 import httpx2
 import pytest
 from api_testing import call, post_json
-from api_testing.gold import BUYER, SUPPLIER, Gold, make_gold
+from api_testing.gold import BUYER, OTHER, SUPPLIER, Gold, make_gold
 from api_testing.stack import RECORDS_ROUTE, Stack
 from fastapi import FastAPI
 from foz_api.core.catalog import Catalog, CatalogDataset
@@ -19,14 +20,19 @@ from foz_api.core.query import DEFAULT_LIMIT, coerce
 from foz_api.http.app import MCP_PATH
 from foz_api.http.routes.catalog import install_catalog_routes
 from foz_api.http.routes.exports import install_export_routes
-from foz_api.mcp.server import app_catalog, app_column_types, install_mcp
-from foz_api.mcp.tools import TOOLS, describe_dataset, get_company
+from foz_api.mcp.server import (
+    app_catalog,
+    app_column_types,
+    build_server,
+    install_mcp,
+)
+from foz_api.mcp.tools import TOOLS, ToolDeps, describe_dataset, get_company
 from foz_api.mcp.tools.describe_dataset import (
     example_path,
     sample_value,
 )
 from foz_api.mcp.tools.search_catalog import NAME, search
-from foz_datasets.registry import load_registry
+from foz_datasets.registry import DatasetRegistry, load_registry
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import TextContent
@@ -305,12 +311,14 @@ def test_sample_value_is_none_for_an_unknown_type() -> None:
     assert sample_value("jsonb") is None
 
 
-NUMBER_OF_AWARDS = 12
+NUMBER_OF_AWARDS = 15
 CANCELLED = 2
 LIVE_AWARDS = NUMBER_OF_AWARDS - CANCELLED
 AWARD_VALUE = Decimal("10.5")
 SANCTION_ROWS = 2
 RECENT = 10
+COUNTERPARTIES = 2
+UNDATED_LIVE = 3
 PUNCTUATED = "11.222.333/0001-81"
 BAD_DIGITS = "11222333000182"
 OVERSHOOT = 6
@@ -327,6 +335,13 @@ async def seed_company(gold: Gold) -> None:
     await gold.stack.pool.execute(
         "UPDATE gold.awards SET cancelled_at = now() WHERE procurement_id IN "
         "('p000000', 'p000001')"
+    )
+    await gold.stack.pool.execute(
+        "UPDATE gold.awards SET buyer_cnpj = $1 WHERE procurement_id = 'p000005'",
+        OTHER,
+    )
+    await gold.stack.pool.execute(
+        "UPDATE gold.awards SET awarded_at = NULL WHERE procurement_id = 'p000002'"
     )
     for number in range(SANCTION_ROWS):
         await gold.stack.pool.execute(
@@ -355,15 +370,17 @@ async def test_get_company_returns_the_record_and_the_summary(gold: Gold) -> Non
     assert found["company"]["cnpj"] == SUPPLIER
     assert found["company"]["legal_name"] == "ACME"
     assert Decimal(found["awards"]["total_value"]) == AWARD_VALUE * LIVE_AWARDS
-    assert found["awards"]["counterparties"] == 1
-    assert len(found["awards"]["recent"]) == RECENT
+    assert found["awards"]["counterparties"] == COUNTERPARTIES
+    assert [award["procurement_id"] for award in found["awards"]["recent"]] == [
+        f"p{number:06d}" for number in range(NUMBER_OF_AWARDS - 1, 4, -1)
+    ]
     assert all(award["cancelled_at"] is None for award in found["awards"]["recent"])
     assert [row["sanction_id"] for row in found["sanctions"]] == ["s0", "s1"]
     assert found["partial"] is False
     assert "internal_note" not in found["company"]
     assert set(found["company"]) == set(gold.registry.get("company").fields)
     assert set(found["sanctions"][0]) == set(gold.registry.get("sanctions").fields)
-    metered = 1 + NUMBER_OF_AWARDS + SANCTION_ROWS
+    metered = 1 + RECENT + SANCTION_ROWS
     assert await gold.stack.meter.month_records(issued.account_id) == metered
 
 
@@ -457,3 +474,67 @@ async def test_get_company_stops_reading_when_the_quota_runs_out(gold: Gold) -> 
         again = await client.call_tool(get_company.NAME, {"cnpj": SUPPLIER})
     assert again.is_error is True
     assert "quota" in tool_text(again)
+
+
+async def test_get_company_lists_undated_awards_after_dated_ones(gold: Gold) -> None:
+    await seed_company(gold)
+    await gold.stack.pool.execute(
+        "DELETE FROM gold.awards WHERE procurement_id NOT IN "
+        "('p000002', 'p000003', 'p000004')"
+    )
+    issued = await gold.stack.key()
+    async with connect(gold.stack.app, issued.key) as client:
+        reply = await client.call_tool(get_company.NAME, {"cnpj": SUPPLIER})
+    found = reply.structured_content
+    assert found is not None
+    assert [award["procurement_id"] for award in found["awards"]["recent"]] == [
+        "p000004",
+        "p000003",
+        "p000002",
+    ]
+    assert found["awards"]["total_value"] == str(AWARD_VALUE * UNDATED_LIVE)
+
+
+async def test_get_company_with_no_awards_has_a_zero_summary(gold: Gold) -> None:
+    await seed_company(gold)
+    await gold.stack.pool.execute("DELETE FROM gold.awards")
+    issued = await gold.stack.key()
+    async with connect(gold.stack.app, issued.key) as client:
+        reply = await client.call_tool(get_company.NAME, {"cnpj": SUPPLIER})
+    found = reply.structured_content
+    assert found is not None
+    assert Decimal(found["awards"]["total_value"]) == 0
+    assert found["awards"]["counterparties"] == 0
+    assert found["awards"]["recent"] == []
+    assert found["partial"] is False
+
+
+def tool_names(registry: DatasetRegistry) -> list[str]:
+    async def readers() -> Mapping[str, Mapping[str, str]]:
+        return {}
+
+    deps = ToolDeps(
+        catalog=lambda: pytest.fail("not read"),
+        column_types=readers,
+        registry=registry,
+        zone=ZoneInfo(ZONE),
+        caller=lambda ctx: pytest.fail("not called"),
+    )
+    server = build_server(deps)
+    return [tool.name for tool in anyio.run(server.list_tools)]
+
+
+def without(name: str) -> DatasetRegistry:
+    registry = load_registry()
+    return DatasetRegistry([spec for spec in registry if spec.name != name])
+
+
+def test_get_company_is_listed_with_the_three_datasets() -> None:
+    assert get_company.NAME in tool_names(load_registry())
+
+
+@pytest.mark.parametrize("missing", get_company.REQUIRES)
+def test_get_company_is_not_listed_without_one_of_its_datasets(missing: str) -> None:
+    names = tool_names(without(missing))
+    assert get_company.NAME not in names
+    assert NAME in names

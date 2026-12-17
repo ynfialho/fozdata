@@ -34,13 +34,17 @@ class ToolDeps:
 
 @dataclass(frozen=True)
 class ToolSpec:
-    """A tool: its name, title, description and how to build it."""
+    """A tool: its name, title, description, how to build it and its datasets.
+
+    A tool with ``requires`` is registered only when the registry has them all.
+    """
 
     name: str
     title: str
     description: str
     build: Callable[[ToolDeps], Callable[..., Any]]
     read_only: bool = True
+    requires: tuple[str, ...] = ()
 
 
 TOOLS: tuple[ToolSpec, ...] = (
@@ -66,13 +70,17 @@ TOOLS: tuple[ToolSpec, ...] = (
         get_company.TITLE,
         get_company.DESCRIPTION,
         lambda deps: get_company.get_company_tool(deps.caller, deps.registry),
+        requires=get_company.REQUIRES,
     ),
 )
 
 
 def register_tools(server: MCPServer, deps: ToolDeps) -> None:
-    """Add every tool of :data:`TOOLS` to ``server``."""
+    """Add every tool of :data:`TOOLS` whose datasets the registry has to ``server``."""
+    names = set(deps.registry.names())
     for spec in TOOLS:
+        if not names.issuperset(spec.requires):
+            continue
         server.add_tool(
             spec.build(deps),
             name=spec.name,

@@ -1,21 +1,23 @@
 """``get_company``: a company and its recent procurement summary, as a supplier.
 
-The data is what the portal's supplier profile shows, read through the same
-lookup queries as ``/v1/companies/{cnpj}``, ``/v1/companies/{cnpj}/awards``
-(filtered to the company as supplier) and ``/v1/companies/{cnpj}/sanctions``:
-the company record, the totals and the ten most recent live awards of up to
-1,000 awards, and the sanctions registered for the company. The CNPJ may carry
-punctuation; a malformed, wrongly checked or unknown CNPJ is a tool error.
+The data is what the portal's supplier profile shows, read through the core
+query layer with the same lookups as ``/v1/companies/{cnpj}``,
+``/v1/companies/{cnpj}/awards`` (the company as supplier) and
+``/v1/companies/{cnpj}/sanctions``: the company record, the sum of the value
+and the number of distinct buyers of all its live awards (not cancelled),
+computed in SQL, its ten most recent live awards, and its sanctions. The CNPJ
+may carry punctuation; a malformed, wrongly checked or unknown CNPJ is a tool
+error.
 
 Sanctions follow the API: they are returned when the caller's plan reaches the
 ``sanctions`` dataset's ``min_plan``, whatever the portal shows; otherwise the
 field is null.
 
-Rows count against the records quota like REST does: one record for the
-company plus every award and sanction row read, whether or not the response
-lists it. A spent quota is the REST 402 message as a tool error. When the
-quota ends mid-way, the lookups that no longer fit are skipped and ``partial``
-is true.
+The records quota counts the rows returned, like REST: one for the company, one
+per recent award and one per sanction; the aggregates are free. A spent quota
+is the REST 402 message as a tool error. When the quota ends mid-way, fewer
+rows are returned and ``partial`` is true. The tool is registered only when the
+registry has the ``company``, ``awards`` and ``sanctions`` datasets.
 """
 
 from collections.abc import Awaitable, Callable
@@ -34,6 +36,9 @@ from foz_api.core.errors import ApiError
 from foz_api.core.metering import Meter
 from foz_api.core.query import (
     DatasetAccess,
+    Match,
+    Ordering,
+    aggregate_query,
     lookup_query,
     plan_rank,
     record_dict,
@@ -44,16 +49,21 @@ NAME = "get_company"
 TITLE = "Get a company and its procurement summary"
 DESCRIPTION = (
     "Get a company by CNPJ (punctuation allowed): its registry record, its "
-    "recent procurement summary as a supplier (total value awarded, number of "
-    "buyers and the ten most recent awards) and its sanctions. Uses the records "
-    "quota like the REST routes: one record for the company plus each award and "
-    "sanction row read. An invalid or unknown CNPJ is an error."
+    "procurement summary as a supplier (total value and number of buyers over "
+    "all its live awards, and its ten most recent awards) and its sanctions. "
+    "Uses the records quota like the REST routes: one record for the company, "
+    "one per recent award and one per sanction. An invalid or unknown CNPJ is "
+    "an error."
 )
 COMPANY = "company"
 AWARDS = "awards"
 SANCTIONS = "sanctions"
 SUPPLIER_COLUMN = "supplier_cnpj"
-AWARDS_LIMIT = 1000
+BUYER_COLUMN = "buyer_cnpj"
+VALUE_COLUMN = "total_value"
+CANCELLED_COLUMN = "cancelled_at"
+RECENT_ORDER = (Ordering("awarded_at", descending=True, nulls_last=True),)
+REQUIRES = (COMPANY, AWARDS, SANCTIONS)
 SANCTIONS_LIMIT = 100
 RECENT_AWARDS = 10
 Row = dict[str, Any]
@@ -146,42 +156,39 @@ def require(spec: DatasetSpec, tier: str) -> None:
 async def read_rows(
     access: DatasetAccess,
     spec: DatasetSpec,
-    columns: list[str],
-    cnpj: str,
+    match: Match,
     limit: int,
+    ordering: tuple[Ordering, ...] = (),
 ) -> Found:
-    """Return up to ``limit`` live rows of a dataset where a column equals ``cnpj``."""
-    if limit < 1:
-        return Found([], more=True)
-    query = lookup_query(spec, columns=columns, value=cnpj, limit=limit)
+    """Return up to ``limit`` live rows of a dataset that ``match`` selects."""
+    query = lookup_query(spec, match, limit=limit, ordering=ordering)
     found = await access.pool.fetch(query.sql, *query.args)
     rows = [record_dict(spec, row, sync=False) for row in found[:limit]]
     return Found(rows, more=len(found) > limit)
 
 
-def award_value(award: Row) -> Decimal:
-    """Return an award's total value, zero when it has none."""
-    value = award["total_value"]
-    return Decimal(0) if value is None else Decimal(str(value))
-
-
-def summarize(awards: list[Row]) -> AwardsSummary:
-    """Return the totals and the most recent of the awards that are not cancelled."""
-    live = [award for award in awards if award["cancelled_at"] is None]
-    dated: list[Row] = [award for award in live if award["awarded_at"] is not None]
-    undated = [award for award in live if award["awarded_at"] is None]
-    dated.sort(key=lambda award: award["awarded_at"], reverse=True)
+async def summarize(
+    access: DatasetAccess, spec: DatasetSpec, cnpj: str, recent: list[Row]
+) -> AwardsSummary:
+    """Return the totals of the live awards of ``cnpj`` with the ``recent`` ones."""
+    query = aggregate_query(
+        spec,
+        Match([SUPPLIER_COLUMN], cnpj, [CANCELLED_COLUMN]),
+        total=VALUE_COLUMN,
+        distinct=BUYER_COLUMN,
+    )
+    totals = (await access.pool.fetch(query.sql, *query.args))[0]
     return AwardsSummary(
-        total_value=sum((award_value(award) for award in live), Decimal(0)),
-        counterparties=len({award["buyer_cnpj"] for award in live}),
-        recent=[*dated, *undated][:RECENT_AWARDS],
+        total_value=Decimal(str(totals["total"])),
+        counterparties=int(totals["distinct_count"]),
+        recent=recent,
     )
 
 
 async def build_profile(
     caller: Caller, registry: DatasetRegistry, cnpj: str
 ) -> CompanyProfile:
-    """Return the profile of ``cnpj``, metering the rows read."""
+    """Return the profile of ``cnpj``, metering the rows returned."""
     principal, meter, access = caller.principal, caller.meter, caller.access
     tier = principal.plan.tier
     company_spec = registry.get(COMPANY)
@@ -194,31 +201,38 @@ async def build_profile(
     except ApiError as error:
         raise ToolError(error.problem.detail) from error
     budget = Budget((await meter.usage(principal)).remaining)
-    found = await read_rows(access, company_spec, cnpj_columns(company_spec), cnpj, 1)
-    if not found.rows:
+    company = await read_rows(
+        access, company_spec, Match(cnpj_columns(company_spec), cnpj), 1
+    )
+    if not company.rows:
         msg = "No company has that CNPJ."
         raise ToolError(msg)
-    budget = budget.spend(found.records)
-    awards = await read_rows(
-        access, awards_spec, [SUPPLIER_COLUMN], cnpj, budget.cap(AWARDS_LIMIT)
+    budget = budget.spend(company.records)
+    recent_size = budget.cap(RECENT_AWARDS)
+    recent = await read_rows(
+        access,
+        awards_spec,
+        Match([SUPPLIER_COLUMN], cnpj, [CANCELLED_COLUMN]),
+        recent_size,
+        RECENT_ORDER,
     )
-    budget = budget.spend(awards.records)
+    budget = budget.spend(recent.records)
+    cut = recent.more and recent_size < RECENT_AWARDS
     sanctions: Found | None = None
     if reaches(sanctions_spec, tier):
+        size = budget.cap(SANCTIONS_LIMIT)
         sanctions = await read_rows(
-            access,
-            sanctions_spec,
-            cnpj_columns(sanctions_spec),
-            cnpj,
-            budget.cap(SANCTIONS_LIMIT),
+            access, sanctions_spec, Match(cnpj_columns(sanctions_spec), cnpj), size
         )
-    read = found.records + awards.records + (sanctions.records if sanctions else 0)
-    await meter.add(principal.account_id, read)
+        cut = cut or (sanctions.more and size < SANCTIONS_LIMIT)
+    returned = company.records + recent.records
+    returned += sanctions.records if sanctions is not None else 0
+    await meter.add(principal.account_id, returned)
     return CompanyProfile(
-        company=found.rows[0],
-        awards=summarize(awards.rows),
+        company=company.rows[0],
+        awards=await summarize(access, awards_spec, cnpj, recent.rows),
         sanctions=sanctions.rows if sanctions is not None else None,
-        partial=awards.more or (sanctions is not None and sanctions.more),
+        partial=cut,
     )
 
 
