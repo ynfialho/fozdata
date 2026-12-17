@@ -1,29 +1,34 @@
+{{ config(
+    materialized=silver_materialization(), location=silver_location()
+) }}
+
 with latest as (
     {{ latest_version(
         'pncp__procurement_items',
-        "bronze.payload ->> 'numeroControlePNCPCompra', bronze.payload ->> 'numeroItem'",
-        local_timestamp("bronze.payload ->> 'dataAtualizacao'")
+        payload_text('numeroControlePNCPCompra', 'bronze')
+        ~ ', ' ~ payload_text('numeroItem', 'bronze'),
+        local_timestamp(payload_text('dataAtualizacao', 'bronze'))
     ) }}
 )
 
 select
-    latest.payload ->> 'numeroControlePNCPCompra' as procurement_id,
-    (latest.payload ->> 'numeroItem')::integer as item_no,
-    {{ without_person_id("latest.payload ->> 'descricao'") }} as description,
-    latest.payload ->> 'materialOuServicoNome' as item_kind,
-    {{ without_person_id("latest.payload ->> 'unidadeMedida'") }}
+    {{ payload_text('numeroControlePNCPCompra', 'latest') }} as procurement_id,
+    {{ silver_integer(payload_text('numeroItem', 'latest')) }} as item_no,
+    {{ without_person_id(payload_text('descricao', 'latest')) }} as description,
+    {{ payload_text('materialOuServicoNome', 'latest') }} as item_kind,
+    {{ without_person_id(payload_text('unidadeMedida', 'latest')) }}
         as unit,
-    (latest.payload ->> 'quantidade')::numeric as quantity,
-    (latest.payload ->> 'valorUnitarioEstimado')::numeric as estimated_unit_price,
-    (latest.payload ->> 'valorTotal')::numeric as estimated_total_value,
-    latest.payload ->> 'criterioJulgamentoNome' as award_criterion,
-    latest.payload ->> 'situacaoCompraItemNome' as status_name,
-    latest.payload ->> 'tipoBeneficioNome' as benefit_name,
-    latest.payload ->> 'ncmNbsCodigo' as ncm_nbs_code,
-    {{ without_valid_person_id("latest.payload ->> 'catalogoCodigoItem'") }}
+    {{ payload_number('quantidade', 'latest') }} as quantity,
+    {{ payload_number('valorUnitarioEstimado', 'latest') }} as estimated_unit_price,
+    {{ payload_number('valorTotal', 'latest') }} as estimated_total_value,
+    {{ payload_text('criterioJulgamentoNome', 'latest') }} as award_criterion,
+    {{ payload_text('situacaoCompraItemNome', 'latest') }} as status_name,
+    {{ payload_text('tipoBeneficioNome', 'latest') }} as benefit_name,
+    {{ payload_text('ncmNbsCodigo', 'latest') }} as ncm_nbs_code,
+    {{ without_valid_person_id(payload_text('catalogoCodigoItem', 'latest')) }}
         as catalog_item_code,
-    (latest.payload ->> 'temResultado')::boolean as has_result,
-    {{ local_timestamp("latest.payload ->> 'dataAtualizacao'") }}
+    ({{ payload_text('temResultado', 'latest') }})::boolean as has_result,
+    {{ local_timestamp(payload_text('dataAtualizacao', 'latest')) }}
         as source_updated_at,
     latest.partition_key,
     latest.run_id,

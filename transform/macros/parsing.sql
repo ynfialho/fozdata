@@ -217,11 +217,12 @@
         columns.column_name
     from {{ columns_relation }} as columns
     where
-        columns.data_type not in (
+        lower(columns.data_type) not in (
             'smallint', 'integer', 'bigint', 'numeric', 'real', 'double precision',
-            'boolean', 'date', 'timestamp without time zone',
+            'double', 'float', 'boolean', 'date', 'timestamp without time zone',
             'timestamp with time zone', 'uuid'
         )
+        and lower(columns.data_type) not like 'decimal(%'
         and concat_ws('.', columns.table_schema, columns.table_name)
         in ({{ quoted_list(tables) }})
         and concat_ws(

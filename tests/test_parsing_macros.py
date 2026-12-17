@@ -1,6 +1,6 @@
-"""Pin the parsing and payload dbt macros on Postgres and DuckDB.
+"""Pin the parsing, payload and silver type dbt macros on Postgres and DuckDB.
 
-``transform/macros/parsing.sql`` and ``transform/macros/payload.sql`` are rendered
+``transform/macros/parsing.sql``, ``payload.sql`` and ``lake_silver.sql`` are rendered
 with plain Jinja and an ``adapter.dispatch`` stand-in that picks the
 ``<target>__<name>`` variant, then run on the compose Postgres and on an
 in-memory DuckDB. Both engines must return what
@@ -27,6 +27,7 @@ TRANSFORM = REPO / "transform"
 MACRO_FILES = (
     TRANSFORM / "macros" / "parsing.sql",
     TRANSFORM / "macros" / "payload.sql",
+    TRANSFORM / "macros" / "lake_silver.sql",
 )
 CASES = TRANSFORM / "tests" / "fixtures" / "parsing_cases.csv"
 NULL = "\\N"
@@ -368,3 +369,134 @@ def test_ambiguous_timestamps_raise_on_both_targets(raw: str, engine: Engine) ->
     expression = engine.namespace["local_timestamp"]("cases.raw_value")
     with pytest.raises((psycopg.Error, duckdb.Error), match="invalid"):
         literal_result(engine, expression, raw)
+
+
+WHOLE = 12
+WHOLE_NEGATIVE = 7
+EXPONENT = 1000
+EXACT_NUMBERS = [
+    ("1500.00", Decimal("1500")),
+    ("123456789012.345", Decimal("123456789012.345")),
+    ("0.1234567891", Decimal("0.1234567891")),
+    ("0.0000000001", Decimal("0.0000000001")),
+    ("-12.5", Decimal("-12.5")),
+    ("1234567890123456789012345678", Decimal("1234567890123456789012345678")),
+    ("123456789012345678.1234567891", Decimal("123456789012345678.1234567891")),
+]
+
+
+@pytest.mark.parametrize(("token", "value"), EXACT_NUMBERS)
+def test_payload_number_keeps_every_digit_on_both_targets(
+    token: str, value: Decimal, engine: Engine
+) -> None:
+    expression = engine.namespace["payload_number"](["a", "b"], "cases")
+    found = literal_result(engine, expression, f'{{"a":{{"b":{token}}}}}', "payload")
+    assert found == value
+
+
+def test_payload_text_loses_digits_past_a_double_on_duckdb(
+    postgres: Engine, duck: Engine
+) -> None:
+    digits = "0.12345678901234567"
+    pg_read = postgres.namespace[PAYLOAD_MACRO]("n", "cases")
+    duck_read = duck.namespace[PAYLOAD_MACRO]("n", "cases")
+    assert literal_result(postgres, pg_read, f'{{"n":{digits}}}', "payload") == digits
+    assert literal_result(duck, duck_read, f'{{"n":{digits}}}', "payload") != digits
+    exact = "123456789012345"
+    assert literal_result(duck, duck_read, f'{{"n":{exact}}}', "payload") == exact
+
+
+def test_payload_number_limits_on_duckdb(postgres: Engine, duck: Engine) -> None:
+    pg_number = postgres.namespace["payload_number"]("n", "cases")
+    duck_number = duck.namespace["payload_number"]("n", "cases")
+    rounded = '{"n":1.00000000005}'
+    assert literal_result(postgres, pg_number, rounded, "payload") == Decimal(
+        "1.00000000005"
+    )
+    assert literal_result(duck, duck_number, rounded, "payload") == Decimal(
+        "1.0000000001"
+    )
+    large = '{"n":10000000000000000000000000000.5}'
+    assert literal_result(postgres, pg_number, large, "payload") == Decimal(
+        "10000000000000000000000000000.5"
+    )
+    with pytest.raises(duckdb.Error, match="payload_number"):
+        literal_result(duck, duck_number, large, "payload")
+
+
+@pytest.mark.parametrize("raw", ['"abc"', '""', "[1]", "true", '{"x":1}'])
+def test_payload_number_rejects_what_is_not_a_number(raw: str, engine: Engine) -> None:
+    expression = engine.namespace["payload_number"]("n", "cases")
+    with pytest.raises((psycopg.Error, duckdb.Error)):
+        literal_result(engine, expression, f'{{"n":{raw}}}', "payload")
+
+
+@pytest.mark.parametrize("raw", ["null", '"12.5"'])
+def test_payload_number_reads_null_and_numeric_strings(
+    raw: str, engine: Engine
+) -> None:
+    expression = engine.namespace["payload_number"]("n", "cases")
+    found = literal_result(engine, expression, f'{{"n":{raw}}}', "payload")
+    assert found == (None if raw == "null" else Decimal("12.5"))
+
+
+def test_payload_number_is_null_for_a_missing_key(engine: Engine) -> None:
+    expression = engine.namespace["payload_number"](["a", 1], "cases")
+    assert literal_result(engine, expression, '{"b":[1]}', "payload") is None
+    assert literal_result(engine, expression, '{"a":[1,2.5]}', "payload") == Decimal(
+        "2.5"
+    )
+
+
+@pytest.mark.parametrize("field", [-1, ["a", -2]])
+@pytest.mark.parametrize("target", TARGETS)
+def test_negative_number_indexes_fail_at_compile_time(
+    target: str, field: int | list[str | int]
+) -> None:
+    with pytest.raises(CompilerError, match="negative array index"):
+        macro_namespace(target)["payload_number"](field, "cases")
+
+
+def test_silver_integer_reads_whole_numbers_and_null(engine: Engine) -> None:
+    expression = engine.namespace["silver_integer"]("cases.raw_value")
+    assert literal_result(engine, expression, "12") == WHOLE
+    assert literal_result(engine, expression, "-7") == -WHOLE_NEGATIVE
+    null = engine.namespace["silver_integer"]("null::text")
+    assert literal_result(engine, null, "12") is None
+
+
+@pytest.mark.parametrize("raw", ["12.5", "", "abc", "3000000000", "12.", "1.05"])
+def test_silver_integer_rejects_what_is_not_a_whole_number(
+    raw: str, engine: Engine
+) -> None:
+    expression = engine.namespace["silver_integer"]("cases.raw_value")
+    with pytest.raises((psycopg.Error, duckdb.Error)):
+        literal_result(engine, expression, raw)
+
+
+def test_silver_integer_reads_a_json_exponent_on_both_targets(engine: Engine) -> None:
+    expression = engine.namespace["silver_integer"](
+        engine.namespace[PAYLOAD_MACRO]("n", "cases")
+    )
+    assert literal_result(engine, expression, '{"n":1e3}', "payload") == EXPONENT
+
+
+def test_silver_integer_reads_zero_decimals_only_on_duckdb(
+    postgres: Engine, duck: Engine
+) -> None:
+    pg_integer = postgres.namespace["silver_integer"]("cases.raw_value")
+    duck_integer = duck.namespace["silver_integer"]("cases.raw_value")
+    for raw in ("12.0", "12.000"):
+        with pytest.raises(psycopg.Error):
+            literal_result(postgres, pg_integer, raw)
+        assert literal_result(duck, duck_integer, raw) == WHOLE
+
+
+def test_duplicate_json_keys_read_differently_by_target(
+    postgres: Engine, duck: Engine
+) -> None:
+    duplicated = '{"n":"first","n":"last"}'
+    pg_read = postgres.namespace[PAYLOAD_MACRO]("n", "cases")
+    duck_read = duck.namespace[PAYLOAD_MACRO]("n", "cases")
+    assert literal_result(postgres, pg_read, duplicated, "payload") == "last"
+    assert literal_result(duck, duck_read, duplicated, "payload") == "first"

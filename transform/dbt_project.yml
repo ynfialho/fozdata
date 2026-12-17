@@ -22,6 +22,8 @@ models:
     silver:
       +schema: silver
       +materialized: table
+      pncp:
+        +tags: [lake]
     gold:
       +schema: gold
       +materialized: incremental

@@ -383,6 +383,11 @@ def test_every_bronze_source_points_at_a_registered_dataset_folder() -> None:
 def plain_project(tmp_path: Path) -> Path:
     copy = tmp_path / "transform"
     shutil.copytree(PROJECT, copy, ignore=shutil.ignore_patterns("target", "logs"))
+    config = copy / "dbt_project.yml"
+    text = config.read_text()
+    untagged = text.replace("      pncp:\n        +tags: [lake]\n", "")
+    assert untagged != text
+    config.write_text(untagged)
     return copy
 
 

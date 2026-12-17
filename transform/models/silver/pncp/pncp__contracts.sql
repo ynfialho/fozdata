@@ -1,48 +1,54 @@
+{{ config(
+    materialized=silver_materialization(), location=silver_location()
+) }}
+
 with latest as (
     {{ latest_version(
         'pncp__contracts',
-        "bronze.payload ->> 'numeroControlePNCP'",
-        local_timestamp("bronze.payload ->> 'dataAtualizacaoGlobal'")
+        payload_text('numeroControlePNCP', 'bronze'),
+        local_timestamp(payload_text('dataAtualizacaoGlobal', 'bronze'))
     ) }}
 )
 
 select
-    latest.payload ->> 'numeroControlePNCP' as contract_id,
-    latest.payload ->> 'numeroControlePncpCompra' as procurement_id,
-    {{ cnpj("latest.payload #>> '{orgaoEntidade,cnpj}'") }} as buyer_cnpj,
-    {{ without_person_id("latest.payload #>> '{orgaoEntidade,razaoSocial}'") }}
+    {{ payload_text('numeroControlePNCP', 'latest') }} as contract_id,
+    {{ payload_text('numeroControlePncpCompra', 'latest') }} as procurement_id,
+    {{ cnpj(payload_text(['orgaoEntidade', 'cnpj'], 'latest')) }} as buyer_cnpj,
+    {{ without_person_id(payload_text(['orgaoEntidade', 'razaoSocial'], 'latest')) }}
         as buyer_name,
-    latest.payload #>> '{unidadeOrgao,ufSigla}' as uf,
-    latest.payload #>> '{unidadeOrgao,codigoIbge}' as municipality_ibge,
-    latest.payload ->> 'tipoPessoa' as supplier_kind,
-    {{ cnpj("latest.payload ->> 'niFornecedor'") }} as supplier_cnpj,
+    {{ payload_text(['unidadeOrgao', 'ufSigla'], 'latest') }} as uf,
+    {{ payload_text(['unidadeOrgao', 'codigoIbge'], 'latest') }} as municipality_ibge,
+    {{ payload_text('tipoPessoa', 'latest') }} as supplier_kind,
+    {{ cnpj(payload_text('niFornecedor', 'latest')) }} as supplier_cnpj,
     case
         when
-            coalesce(latest.payload ->> 'tipoPessoa', '') not in ('PF', 'PE')
-            and {{ cnpj("latest.payload ->> 'niFornecedor'") }} is not null
+            coalesce({{ payload_text('tipoPessoa', 'latest') }}, '') not in ('PF', 'PE')
+            and {{ cnpj(payload_text('niFornecedor', 'latest')) }} is not null
             then {{ without_person_id(
-                "latest.payload ->> 'nomeRazaoSocialFornecedor'"
+                payload_text('nomeRazaoSocialFornecedor', 'latest')
             ) }}
     end as supplier_name,
-    latest.payload #>> '{tipoContrato,nome}' as contract_type,
-    latest.payload #>> '{categoriaProcesso,nome}' as category_name,
-    {{ without_valid_person_id("latest.payload ->> 'numeroContratoEmpenho'") }}
+    {{ payload_text(['tipoContrato', 'nome'], 'latest') }} as contract_type,
+    {{ payload_text(['categoriaProcesso', 'nome'], 'latest') }} as category_name,
+    {{ without_valid_person_id(payload_text('numeroContratoEmpenho', 'latest')) }}
         as contract_number,
-    {{ without_valid_person_id("latest.payload ->> 'processo'") }} as process_number,
-    {{ without_person_id("latest.payload ->> 'objetoContrato'") }}
+    {{ without_valid_person_id(payload_text('processo', 'latest')) }} as process_number,
+    {{ without_person_id(payload_text('objetoContrato', 'latest')) }}
         as object_description,
-    (latest.payload ->> 'valorInicial')::numeric as initial_value,
-    (latest.payload ->> 'valorGlobal')::numeric as global_value,
-    (latest.payload ->> 'numeroRetificacao')::integer as amendment_count,
-    (latest.payload ->> 'dataAssinatura')::date as signed_at,
-    (latest.payload ->> 'dataVigenciaInicio')::date as starts_at,
-    (latest.payload ->> 'dataVigenciaFim')::date as ends_at,
-    {{ local_timestamp("latest.payload ->> 'dataPublicacaoPncp'") }} as published_at,
-    {{ local_timestamp("latest.payload ->> 'dataAtualizacaoGlobal'") }}
+    {{ payload_number('valorInicial', 'latest') }} as initial_value,
+    {{ payload_number('valorGlobal', 'latest') }} as global_value,
+    {{ silver_integer(
+        payload_text('numeroRetificacao', 'latest')
+    ) }} as amendment_count,
+    ({{ payload_text('dataAssinatura', 'latest') }})::date as signed_at,
+    ({{ payload_text('dataVigenciaInicio', 'latest') }})::date as starts_at,
+    ({{ payload_text('dataVigenciaFim', 'latest') }})::date as ends_at,
+    {{ local_timestamp(payload_text('dataPublicacaoPncp', 'latest')) }} as published_at,
+    {{ local_timestamp(payload_text('dataAtualizacaoGlobal', 'latest')) }}
         as source_updated_at,
     latest.partition_key,
     latest.run_id,
     latest.loaded_at
 from latest
 where
-    not {{ has_person_id("latest.payload ->> 'nomeRazaoSocialFornecedor'") }}
+    not {{ has_person_id(payload_text('nomeRazaoSocialFornecedor', 'latest')) }}
