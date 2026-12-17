@@ -28,7 +28,7 @@ test -d sources/<source>          # the source package exists
 
 Each step names the file it creates or changes and the command that confirms it.
 
-1. Create `sources/<source>/src/lume_source_<source>/<dataset>.py` with the
+1. Create `sources/<source>/src/foz_source_<source>/<dataset>.py` with the
    dataset class implementing the `Dataset` protocol.
    Confirm: `uv run pyright sources/<source>` exits 0.
 2. Record one partition of upstream responses into
@@ -41,7 +41,7 @@ Each step names the file it creates or changes and the command that confirms it.
    Confirm: `lume verify --id source.<source>.<dataset>` exits 0.
 
 Example of step 1 with the fictitious params:
-`sources/acme_weather/src/lume_source_acme_weather/daily_readings.py`.
+`sources/acme_weather/src/foz_source_acme_weather/daily_readings.py`.
 
 ## Proof
 

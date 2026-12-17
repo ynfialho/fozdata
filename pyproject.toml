@@ -43,7 +43,7 @@ foz-source-pncp = { workspace = true }
 foz-source-receita-cnpj = { workspace = true }
 
 [tool.uv.workspace]
-members = ["packages/*", "sources/*"]
+members = ["packages/foz_*", "sources/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages", "sources", "tests"]
