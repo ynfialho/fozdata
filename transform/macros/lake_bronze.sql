@@ -1,4 +1,14 @@
-{% macro lake_bronze_view(location) -%}
+{% macro lake_quote(value) -%}
+    '{{ value | replace("'", "''") }}'
+{%- endmacro %}
+
+{% macro lake_quoted_list(values) -%}
+    {%- for value in values -%}
+        {{ lake_quote(value) }}{{ ", " if not loop.last }}
+    {%- endfor -%}
+{%- endmacro %}
+
+{% macro lake_bronze_view(files) -%}
     select
         partition_key,
         run_id,
@@ -6,7 +16,7 @@
         record_no,
         payload,
         payload_hash
-    from read_parquet('{{ location }}/*/*.parquet')
+    from read_parquet([{{ lake_quoted_list(files) }}])
     qualify run_id = max(run_id) over (partition by partition_key)
 {%- endmacro %}
 
@@ -25,16 +35,31 @@
     {%- if execute and target.type == 'duckdb' -%}
         {%- set bucket = env_var('FOZ_DBT_LAKE_BUCKET', 'lumescope-lake') -%}
         {%- set prefix = env_var('FOZ_DBT_LAKE_PREFIX', '') -%}
+        {%- if prefix and not prefix.endswith('/') -%}
+            {%- set prefix = prefix ~ '/' -%}
+        {%- endif -%}
+        {%- set allow_empty = env_var('FOZ_DBT_LAKE_ALLOW_EMPTY', '') == 'true' -%}
         {%- do run_query('create schema if not exists bronze') -%}
         {%- for node in graph.sources.values() if node.source_name == 'bronze' -%}
             {%- set location = 's3://' ~ bucket ~ '/' ~ prefix ~ node.meta.lake_path -%}
-            {%- set found = run_query(
-                "select count(*) from glob('" ~ location ~ "/*/*.parquet')"
+            {%- set latest = run_query(
+                "select file from glob(" ~ lake_quote(location ~ '/*/*.parquet') ~ ") "
+                ~ "qualify row_number() over ("
+                ~ "partition by string_split(file, '/')[-2] "
+                ~ "order by string_split(file, '/')[-1] desc) = 1 "
+                ~ "order by file"
             ) -%}
-            {%- if found.columns[0].values()[0] > 0 -%}
-                {%- set body = lake_bronze_view(location) -%}
-            {%- else -%}
+            {%- set files = latest.columns[0].values() -%}
+            {%- if files | length > 0 -%}
+                {%- set body = lake_bronze_view(files) -%}
+            {%- elif allow_empty -%}
                 {%- set body = lake_bronze_empty() -%}
+            {%- else -%}
+                {%- do exceptions.raise_compiler_error(
+                    'no bronze Parquet files at ' ~ location
+                    ~ '/<partition>/<run_id>.parquet for source ' ~ node.name
+                    ~ '; load it, or set FOZ_DBT_LAKE_ALLOW_EMPTY=true'
+                ) -%}
             {%- endif -%}
             {%- do run_query(
                 'create or replace view bronze.' ~ node.name ~ ' as ' ~ body

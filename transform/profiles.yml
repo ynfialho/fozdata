@@ -14,7 +14,7 @@ lumescope:
       threads: 4
     lake:
       type: duckdb
-      path: "{{ env_var('FOZ_DBT_LAKE_PATH', ':memory:') }}"
+      path: "{{ env_var('FOZ_DBT_LAKE_PATH', 'target/lake.duckdb') }}"
       schema: main
       threads: "{{ env_var('FOZ_DBT_LAKE_THREADS', '2') | as_number }}"
       config_options:

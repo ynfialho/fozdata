@@ -8,9 +8,15 @@ With ``--target lake`` dbt runs on DuckDB instead and reads the bronze Parquet
 files in the lake bucket; Postgres is not touched. The ``lake`` profile output
 reads FOZ_DBT_LAKE_* variables, which this command derives from the FOZ_LAKE_*
 settings. FOZ_DBT_LAKE_PREFIX (a key prefix inside the bucket) and
-FOZ_DBT_LAKE_PATH (a DuckDB file that keeps what dbt builds) are read straight
-from the environment. dbt never installs an extension: httpfs must already be
-in the extension directory, as ``python -m foz_lake.duckdb_extensions`` leaves it.
+FOZ_DBT_LAKE_ALLOW_EMPTY (true lets a bronze source with no files read as
+empty instead of failing the run) are read from the environment. What dbt builds
+is kept in the DuckDB file FOZ_LAKE_DUCKDB_PATH, ``target/lake.duckdb`` of the
+dbt project by default. On the lake target dbt first runs the
+``create_lake_bronze_views`` operation, which points each bronze source at the
+latest file of every partition, and then builds only the models tagged
+``lake``, since the others are still written for Postgres. dbt never installs an
+extension: httpfs must already be in the extension directory, as
+``python -m foz_lake.duckdb_extensions`` leaves it.
 
 The dbt project lives in ``transform/`` at the repository root. Its profile
 reads the connection from FOZ_DBT_* variables, which this command derives
@@ -19,6 +25,7 @@ tracking and version check are turned off: a transform never calls out.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -50,6 +57,11 @@ LAKE_TARGET = "lake"
 TARGETS = (DEFAULT_TARGET, LAKE_TARGET)
 ENDPOINT_SCHEMES = frozenset({"http", "https"})
 DEFAULT_LAKE_ENDPOINT = "s3.amazonaws.com"
+LAKE_TAG = "tag:lake"
+LAKE_OPERATION = "create_lake_bronze_views"
+LAKE_DATABASE = Path("target") / "lake.duckdb"
+PREFIX_VARIABLE = "FOZ_DBT_LAKE_PREFIX"
+PREFIX_PATTERN = re.compile(r"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*/?")
 QUIET_ENV = {
     "DO_NOT_TRACK": "1",
     "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
@@ -101,15 +113,42 @@ def dbt_environment(database_url: str) -> dict[str, str]:
     return environment
 
 
-def lake_environment(settings: Settings) -> dict[str, str]:
+def lake_prefix(value: str) -> str:
+    """Return the key prefix with a trailing slash, or "" when there is none.
+
+    Raises click.UsageError when it is not slash-separated segments of letters,
+    digits, ``_``, ``.`` and ``-``, or when a segment is ``..``.
+    """
+    if not value:
+        return ""
+    if not PREFIX_PATTERN.fullmatch(value) or ".." in value.split("/"):
+        msg = (
+            f"{PREFIX_VARIABLE} must be segments of [A-Za-z0-9_.-] "
+            "separated by '/', with no leading slash or '..'"
+        )
+        raise click.UsageError(msg)
+    return value if value.endswith("/") else f"{value}/"
+
+
+def lake_environment(
+    settings: Settings, project_dir: Path, prefix: str = ""
+) -> dict[str, str]:
     """Return the FOZ_DBT_LAKE_* variables the dbt ``lake`` output reads.
 
-    Raises click.UsageError when the lake credentials are missing or
-    FOZ_LAKE_ENDPOINT_URL is not ``http(s)://host[:port]``.
+    The DuckDB file is FOZ_LAKE_DUCKDB_PATH, or ``target/lake.duckdb`` of the
+    project, and its folder is created. Raises click.UsageError when the lake
+    credentials are missing, FOZ_LAKE_ENDPOINT_URL is not
+    ``http(s)://host[:port]`` or the prefix is invalid.
     """
     if settings.lake_access_key is None or settings.lake_secret_key is None:
         msg = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
         raise click.UsageError(msg)
+    key_prefix = lake_prefix(prefix)
+    database = settings.lake_duckdb_path
+    if database is None:
+        database = str((project_dir / LAKE_DATABASE).resolve())
+    if database != ":memory:":
+        Path(database).parent.mkdir(parents=True, exist_ok=True)
     endpoint = DEFAULT_LAKE_ENDPOINT
     use_ssl = "true"
     url_style = "vhost"
@@ -135,6 +174,8 @@ def lake_environment(settings: Settings) -> dict[str, str]:
         "FOZ_DBT_LAKE_ENDPOINT": endpoint,
         "FOZ_DBT_LAKE_USE_SSL": use_ssl,
         "FOZ_DBT_LAKE_URL_STYLE": url_style,
+        "FOZ_DBT_LAKE_PATH": database,
+        "FOZ_DBT_LAKE_PREFIX": key_prefix,
         "FOZ_DBT_LAKE_ACCESS_KEY": settings.lake_access_key,
         "FOZ_DBT_LAKE_SECRET_KEY": settings.lake_secret_key.get_secret_value(),
         "FOZ_DBT_LAKE_REGION": settings.lake_region,
@@ -183,6 +224,20 @@ def run_dbt(arguments: Sequence[str], environment: Mapping[str, str]) -> int:
     return completed.returncode
 
 
+def lake_views_arguments(project_dir: Path) -> list[str]:
+    """Return the ``dbt run-operation`` arguments that create the bronze views."""
+    return [
+        "run-operation",
+        LAKE_OPERATION,
+        "--project-dir",
+        str(project_dir),
+        "--profiles-dir",
+        str(project_dir),
+        "--target",
+        LAKE_TARGET,
+    ]
+
+
 def dbt_arguments(
     project_dir: Path,
     full_refresh: bool,
@@ -201,7 +256,12 @@ def dbt_arguments(
         arguments += ["--target", target]
     if full_refresh:
         arguments.append("--full-refresh")
-    for selector in select:
+    if target == LAKE_TARGET:
+        words = [word for selector in select for word in selector.split()]
+        selectors = [f"{LAKE_TAG},{word}" for word in words] or [LAKE_TAG]
+    else:
+        selectors = list(select)
+    for selector in selectors:
         arguments += ["--select", selector]
     return arguments
 
@@ -292,7 +352,10 @@ def transform_command(
         type=click.Choice(TARGETS),
         default=DEFAULT_TARGET,
         show_default=True,
-        help="default builds in Postgres; lake runs dbt on DuckDB over the bucket.",
+        help=(
+            "default builds in Postgres; lake runs dbt on DuckDB over the bucket "
+            "and builds only the models tagged lake, narrowed by --select."
+        ),
     )
     def transform(
         project_dir: Path | None,
@@ -304,7 +367,9 @@ def transform_command(
         folder = project_dir or default_project_dir(Path.cwd())
         loaded = settings()
         if target == LAKE_TARGET:
-            environment = lake_environment(loaded)
+            environment = lake_environment(
+                loaded, folder, os.environ.get(PREFIX_VARIABLE, "")
+            )
         else:
             environment = dbt_environment(loaded.database_url)
             ensure_bronze_tables(
@@ -312,6 +377,10 @@ def transform_command(
                 connection_url(loaded.database_url, environment),
                 connector,
             )
+        if target == LAKE_TARGET:
+            code = runner(lake_views_arguments(folder), environment)
+            if code != 0:
+                raise SystemExit(code)
         code = runner(dbt_arguments(folder, full_refresh, select, target), environment)
         if code != 0:
             raise SystemExit(code)
