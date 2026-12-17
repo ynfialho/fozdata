@@ -1,14 +1,17 @@
 """Validation of the gold dataset registry."""
 
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import pytest
 from foz_datasets.registry import (
     CURSOR_COLUMNS,
+    DEFAULT_HOT_WINDOW_MONTHS,
     ORIGIN_COLUMNS,
     SYNC_COLUMNS,
+    HotWindow,
     RegistryError,
     load_registry,
     parse_registry,
@@ -147,3 +150,129 @@ def test_fields_must_not_list_the_tombstone() -> None:
     fields = ["procurement_id", "supplier_cnpj", "deleted_at", *ORIGIN_COLUMNS]
     with pytest.raises(RegistryError, match="sync columns"):
         parse_registry(dump(entry(fields=fields)))
+
+
+def windowed(**window: Any) -> dict[str, Any]:
+    return entry(
+        fields=["procurement_id", "supplier_cnpj", "awarded_at", *ORIGIN_COLUMNS],
+        hot_window={"column": "awarded_at", **window},
+    )
+
+
+def test_hot_window_is_parsed() -> None:
+    spec = parse_registry(dump(windowed(months=6))).get("awards")
+    assert spec.hot_window == HotWindow(column="awarded_at", months=6)
+
+
+def test_hot_window_months_default_to_twelve() -> None:
+    spec = parse_registry(dump(windowed())).get("awards")
+    assert spec.hot_window is not None
+    assert spec.hot_window.months == DEFAULT_HOT_WINDOW_MONTHS
+    assert HotWindow(column="awarded_at").months == DEFAULT_HOT_WINDOW_MONTHS
+
+
+def test_hot_window_is_optional() -> None:
+    assert parse_registry(dump(entry())).get("awards").hot_window is None
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        (
+            {"hot_window": {"column": "published_at"}},
+            "hot_window column 'published_at' is not a field",
+        ),
+        (
+            {"hot_window": {"column": "supplier_cnpj"}},
+            "hot_window column 'supplier_cnpj' is not a date or timestamp",
+        ),
+        ({"hot_window": {"column": "supplier_cnpj", "months": 0}}, "months"),
+        ({"hot_window": {"months": 12}}, "column"),
+        ({"hot_window": {"column": "supplier_cnpj", "extra": 1}}, "extra"),
+    ],
+)
+def test_invalid_hot_windows_are_rejected(
+    overrides: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(RegistryError, match=message):
+        parse_registry(dump(entry(**overrides)))
+
+
+@pytest.mark.parametrize("months", [0, -1, -12])
+def test_hot_window_months_must_be_positive(months: int) -> None:
+    with pytest.raises(RegistryError, match="months"):
+        parse_registry(dump(windowed(months=months)))
+
+
+def test_hot_window_column_may_be_a_date_column() -> None:
+    document = entry(
+        fields=["procurement_id", "supplier_cnpj", "signed_date", *ORIGIN_COLUMNS],
+        hot_window={"column": "signed_date"},
+    )
+    assert parse_registry(dump(document)).get("awards").hot_window is not None
+
+
+def test_shipped_time_based_datasets_declare_a_window() -> None:
+    registry = load_registry()
+    windows = {
+        spec.name: (
+            spec.hot_window.column,
+            spec.hot_window.months,
+            spec.hot_window.null_is_hot,
+        )
+        for spec in registry
+        if spec.hot_window is not None
+    }
+    assert windows == {
+        "procurements": ("published_at", 12, False),
+        "awards": ("awarded_at", 12, False),
+        "contracts": ("ends_at", 12, True),
+        "sanctions": ("ends_at", 12, True),
+    }
+    assert registry.get("company").hot_window is None
+    assert registry.get("procurement_items").hot_window is None
+
+
+@pytest.mark.parametrize(
+    ("months", "today", "expected"),
+    [
+        (12, date(2026, 12, 17), date(2025, 12, 1)),
+        (12, date(2026, 1, 1), date(2025, 1, 1)),
+        (12, date(2026, 12, 31), date(2025, 12, 1)),
+        (1, date(2026, 1, 15), date(2025, 12, 1)),
+        (1, date(2026, 3, 31), date(2026, 2, 1)),
+        (3, date(2026, 2, 28), date(2025, 11, 1)),
+        (6, date(2024, 2, 29), date(2023, 8, 1)),
+        (24, date(2026, 6, 30), date(2024, 6, 1)),
+        (13, date(2026, 1, 31), date(2024, 12, 1)),
+    ],
+)
+def test_window_start_is_day_one_of_the_month_n_months_back(
+    months: int, today: date, expected: date
+) -> None:
+    assert HotWindow(column="awarded_at", months=months).window_start(today) == expected
+
+
+def test_null_is_hot_defaults_to_false() -> None:
+    spec = parse_registry(dump(windowed())).get("awards")
+    assert spec.hot_window is not None
+    assert spec.hot_window.null_is_hot is False
+    assert HotWindow(column="awarded_at").null_is_hot is False
+
+
+def test_null_is_hot_is_parsed() -> None:
+    spec = parse_registry(dump(windowed(null_is_hot=True))).get("awards")
+    assert spec.hot_window == HotWindow(
+        column="awarded_at", months=DEFAULT_HOT_WINDOW_MONTHS, null_is_hot=True
+    )
+
+
+def test_null_is_hot_must_be_a_boolean() -> None:
+    with pytest.raises(RegistryError, match="null_is_hot"):
+        parse_registry(dump(windowed(null_is_hot="maybe")))
+
+
+def test_window_start_depends_only_on_the_month_of_the_date() -> None:
+    window = HotWindow(column="awarded_at", months=1)
+    assert window.window_start(date(2026, 1, 1)) == date(2025, 12, 1)
+    assert window.window_start(date(2026, 1, 31)) == date(2025, 12, 1)

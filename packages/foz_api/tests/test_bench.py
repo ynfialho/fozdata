@@ -102,7 +102,9 @@ async def test_rate_limiter_adds_less_than_2ms_to_p95(stack: Stack) -> None:
     )
 
     limiter = RedisLimiter(stack.redis, stack.prefix)
-    limits = PlanLimits(plan, plan, HUGE, HUGE, None, None, snapshots=False)
+    limits = PlanLimits(
+        plan, plan, HUGE, HUGE, None, None, snapshots=False, history=False
+    )
     calls = [await timed(lambda: limiter.acquire(0, limits)) for _ in range(SAMPLES)]
     sys.stdout.write(f"limiter call alone: p95 {p95(calls):.3f} ms\n")
 

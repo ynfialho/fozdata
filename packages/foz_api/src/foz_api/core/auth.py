@@ -43,7 +43,7 @@ _RESOLVE = """
 SELECT k.id AS key_id, k.display_prefix, k.revoked_at IS NOT NULL AS revoked,
        a.id AS account_id, a.name AS account_name,
        p.id AS plan_id, p.name AS plan_name, p.requests_per_second, p.burst,
-       p.records_per_month, p.exports_per_month, p.snapshots, p.tier
+       p.records_per_month, p.exports_per_month, p.snapshots, p.history, p.tier
 FROM billing.api_keys AS k
 JOIN billing.accounts AS a ON a.id = k.account_id
 JOIN billing.plans AS p ON p.id = a.plan_id
@@ -78,6 +78,7 @@ class PlanLimits:
     records_per_month: int | None
     exports_per_month: int | None
     snapshots: bool
+    history: bool
     tier: str = "free"
 
 
@@ -167,6 +168,7 @@ class PostgresKeyStore:
             records_per_month=row["records_per_month"],
             exports_per_month=row["exports_per_month"],
             snapshots=bool(row["snapshots"]),
+            history=bool(row["history"]),
             tier=row["tier"],
         )
         return Principal(

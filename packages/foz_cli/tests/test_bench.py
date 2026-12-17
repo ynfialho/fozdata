@@ -152,6 +152,7 @@ def test_a_bench_run_seeds_times_an_export_and_writes_the_report(
     assert asyncio.run(_stray_status(bench_db)) == "queued"
     assert asyncio.run(_count(bench_db)) == ROWS
     assert asyncio.run(_live_keys(bench_db)) == 0
+    assert asyncio.run(_bench_plan_history(bench_db)) is True
 
 
 def test_a_missed_target_exits_1(
@@ -216,6 +217,18 @@ async def _stray_status(url: str) -> str:
         return str(
             await connection.fetchval(
                 "SELECT status FROM billing.exports WHERE id = $1", STRAY
+            )
+        )
+    finally:
+        await connection.close()
+
+
+async def _bench_plan_history(url: str) -> bool:
+    connection = await asyncpg.connect(url)
+    try:
+        return bool(
+            await connection.fetchval(
+                "SELECT history FROM billing.plans WHERE id = $1", bench.BENCH_PLAN
             )
         )
     finally:
