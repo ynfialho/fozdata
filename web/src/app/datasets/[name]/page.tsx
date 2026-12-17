@@ -26,9 +26,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { name } = await params;
   const { dataset } = await findDataset(name);
   if (dataset === undefined) {
-    return { title: "Dataset não encontrado | Lumescope" };
+    return { title: "Dataset não encontrado | Foz Data" };
   }
-  return { title: `${copyOf(name)?.title ?? name} (${name}) | Lumescope` };
+  return { title: `${copyOf(name)?.title ?? name} (${name}) | Foz Data` };
 }
 
 function codeList(names: string[]) {

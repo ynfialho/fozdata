@@ -19,7 +19,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { cnpj } = await params;
   const profile = await loadProfile("supplier", cnpj);
   if (profile === null) {
-    return { title: "Página não encontrada | Lumescope", robots: { index: false } };
+    return { title: "Página não encontrada | Foz Data", robots: { index: false } };
   }
   return {
     title: titleOf("supplier", profile),

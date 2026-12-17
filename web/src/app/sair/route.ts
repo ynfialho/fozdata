@@ -5,7 +5,7 @@ import { loadAuthConfig } from "@/lib/config";
 
 const PAGE = `<!doctype html>
 <html lang="pt-BR">
-<head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Sair | Lumescope</title></head>
+<head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Sair | Foz Data</title></head>
 <body><main><h1>Sair</h1><form method="post" action="${LOGOUT_PATH}"><button type="submit">Sair</button></form></main></body>
 </html>`;
 

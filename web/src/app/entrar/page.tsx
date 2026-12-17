@@ -7,7 +7,7 @@ import { safeNext } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Entrar | Lumescope",
+  title: "Entrar | Foz Data",
   robots: { index: false, follow: false },
 };
 
@@ -34,7 +34,7 @@ export default async function LoginPage({
         <Logo size={56} linked={false} />
       </div>
       <h1>Entrar</h1>
-      <p>O Lumescope é restrito. Entre com seu usuário e senha.</p>
+      <p>O Foz Data é restrito. Entre com seu usuário e senha.</p>
       {message === undefined ? null : <p role="alert">{message}</p>}
       <form action={login}>
         <input type="hidden" name="next" value={next} />

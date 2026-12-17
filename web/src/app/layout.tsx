@@ -7,7 +7,7 @@ import "@/styles/m3-tokens.css";
 import "@/components/site.css";
 
 export const metadata: Metadata = {
-  title: "Lumescope",
+  title: "Foz Data",
   description: "Catálogo de dados públicos de compras governamentais e instruções de acesso à API.",
 };
 
@@ -24,7 +24,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <SiteNav />
         <div className="page">{children}</div>
         <footer className="site-footer">
-          <p>Lumescope: dados públicos organizados para consulta pela API. Acesso restrito.</p>
+          <p>Foz Data: dados públicos organizados para consulta pela API. Acesso restrito.</p>
         </footer>
       </body>
     </html>

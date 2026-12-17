@@ -8,7 +8,7 @@ import { PLAN_LABELS, SOURCE_LABELS, copyOf } from "@/content/datasets";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Datasets | Lumescope",
+  title: "Datasets | Foz Data",
 };
 
 export default async function DatasetsPage() {

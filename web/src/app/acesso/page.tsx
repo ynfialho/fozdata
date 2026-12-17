@@ -7,7 +7,7 @@ import { loadConfig } from "@/lib/config";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Acesso à API | Lumescope",
+  title: "Acesso à API | Foz Data",
 };
 
 const PLANS = [
@@ -61,7 +61,7 @@ export default function AccessPage() {
     <main>
       <h1>Acesso à API</h1>
       <p className="lead">
-        Tudo o que o portal mostra vem da API do Lumescope, em JSON, com autenticação por chave. Esta página explica como
+        Tudo o que o portal mostra vem da API do Foz Data, em JSON, com autenticação por chave. Esta página explica como
         obter a chave, fazer a primeira chamada e sincronizar um dataset inteiro sem perder linhas.
       </p>
 
@@ -78,13 +78,13 @@ export default function AccessPage() {
       <section aria-labelledby="chave">
         <h2 id="chave">Obter uma chave</h2>
         <p>
-          Não há cadastro pelo portal. Peça a chave ao administrador do Lumescope, dizendo para que conta ela será usada.
+          Não há cadastro pelo portal. Peça a chave ao administrador do Foz Data, dizendo para que conta ela será usada.
           A chave é criada para a conta e associada ao plano dela.
         </p>
         <ul>
           <li>
             A chave tem o formato <code>lume_live_…</code> (produção) ou <code>lume_test_…</code> (testes) e é mostrada
-            uma única vez, na criação; o Lumescope guarda só um resumo criptográfico dela.
+            uma única vez, na criação; o Foz Data guarda só um resumo criptográfico dela.
           </li>
           <li>Guarde a chave num cofre de segredos ou numa variável de ambiente, nunca no código.</li>
           <li>

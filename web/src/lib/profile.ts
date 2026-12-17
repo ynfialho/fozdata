@@ -88,7 +88,7 @@ export function titleOf(role: Role, profile: Profile): string {
   const copy = ROLES[role];
   const figure = shortMoney(profile.summary.total);
   const subject = role === "supplier" ? "ao governo" : "em compras públicas";
-  return `${profile.name} ${copy.verb} ${figure} ${subject} | Lumescope`;
+  return `${profile.name} ${copy.verb} ${figure} ${subject} | Foz Data`;
 }
 
 export function descriptionOf(role: Role, profile: Profile): string {

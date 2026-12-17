@@ -32,7 +32,7 @@ export const TYPE_LABELS: Record<string, string> = {
 
 export const SYNC_FIELDS: Record<string, string> = {
   updated_at:
-    "Momento em que a linha foi gravada ou alterada no Lumescope (ISO 8601, UTC). Primeira parte do cursor de paginação.",
+    "Momento em que a linha foi gravada ou alterada no Foz Data (ISO 8601, UTC). Primeira parte do cursor de paginação.",
   row_id: "Número interno e estável da linha. Desempata linhas com o mesmo updated_at e forma o cursor.",
   deleted_at:
     "Preenchido quando a linha deixou de existir na fonte. A linha continua na sincronização para que você também apague a sua cópia; vazio nas linhas ativas.",
@@ -41,7 +41,7 @@ export const SYNC_FIELDS: Record<string, string> = {
 const ORIGIN_FIELDS: Record<string, string> = {
   source_name: "Fonte de onde a linha veio, por exemplo pncp.",
   source_record_id: "Identificador do registro na fonte, montado a partir das chaves da linha.",
-  run_id: "Identificador da carga do Lumescope que trouxe a linha.",
+  run_id: "Identificador da carga do Foz Data que trouxe a linha.",
 };
 
 const PNCP_CONTROL =
