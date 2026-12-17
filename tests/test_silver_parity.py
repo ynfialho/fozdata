@@ -69,7 +69,9 @@ def load_fixture(case: ParityCase) -> dict[str, dict[str, list[str]]]:
     tables: dict[str, dict[str, list[str]]] = {}
     for line in case.fixture.read_text(encoding="utf-8").splitlines():
         row = json.loads(line)
-        payload = json.dumps(row["payload"], ensure_ascii=False)
+        payload = row["payload"]
+        if not isinstance(payload, str):
+            payload = json.dumps(payload, ensure_ascii=False)
         tables.setdefault(row["table"], {}).setdefault(row["partition_key"], []).append(
             payload
         )

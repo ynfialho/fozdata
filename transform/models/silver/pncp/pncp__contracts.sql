@@ -35,9 +35,11 @@ select
     {{ without_valid_person_id(payload_text('processo', 'latest')) }} as process_number,
     {{ without_person_id(payload_text('objetoContrato', 'latest')) }}
         as object_description,
-    {{ silver_numeric(payload_text('valorInicial', 'latest')) }} as initial_value,
-    {{ silver_numeric(payload_text('valorGlobal', 'latest')) }} as global_value,
-    ({{ payload_text('numeroRetificacao', 'latest') }})::integer as amendment_count,
+    {{ payload_number('valorInicial', 'latest') }} as initial_value,
+    {{ payload_number('valorGlobal', 'latest') }} as global_value,
+    {{ silver_integer(
+        payload_text('numeroRetificacao', 'latest')
+    ) }} as amendment_count,
     ({{ payload_text('dataAssinatura', 'latest') }})::date as signed_at,
     ({{ payload_text('dataVigenciaInicio', 'latest') }})::date as starts_at,
     ({{ payload_text('dataVigenciaFim', 'latest') }})::date as ends_at,

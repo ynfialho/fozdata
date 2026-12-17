@@ -13,16 +13,14 @@ with latest as (
 
 select
     {{ payload_text('numeroControlePNCPCompra', 'latest') }} as procurement_id,
-    ({{ payload_text('numeroItem', 'latest') }})::integer as item_no,
+    {{ silver_integer(payload_text('numeroItem', 'latest')) }} as item_no,
     {{ without_person_id(payload_text('descricao', 'latest')) }} as description,
     {{ payload_text('materialOuServicoNome', 'latest') }} as item_kind,
     {{ without_person_id(payload_text('unidadeMedida', 'latest')) }}
         as unit,
-    {{ silver_numeric(payload_text('quantidade', 'latest')) }} as quantity,
-    {{ silver_numeric(
-        payload_text('valorUnitarioEstimado', 'latest')
-    ) }} as estimated_unit_price,
-    {{ silver_numeric(payload_text('valorTotal', 'latest')) }} as estimated_total_value,
+    {{ payload_number('quantidade', 'latest') }} as quantity,
+    {{ payload_number('valorUnitarioEstimado', 'latest') }} as estimated_unit_price,
+    {{ payload_number('valorTotal', 'latest') }} as estimated_total_value,
     {{ payload_text('criterioJulgamentoNome', 'latest') }} as award_criterion,
     {{ payload_text('situacaoCompraItemNome', 'latest') }} as status_name,
     {{ payload_text('tipoBeneficioNome', 'latest') }} as benefit_name,

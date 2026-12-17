@@ -22,17 +22,22 @@
     {{ return(none) }}
 {%- endmacro %}
 
-{% macro silver_numeric(expression) -%}
+{% macro silver_integer(expression) -%}
     {%- if adapter is defined -%}
-        {{ return(adapter.dispatch('silver_numeric')(expression)) }}
+        {{ return(adapter.dispatch('silver_integer')(expression)) }}
     {%- endif -%}
-    {{ return(default__silver_numeric(expression)) }}
+    {{ return(postgres__silver_integer(expression)) }}
 {%- endmacro %}
 
-{% macro default__silver_numeric(expression) -%}
-    ({{ expression }})::numeric
+{% macro postgres__silver_integer(expression) -%}
+    ({{ expression }})::integer
 {%- endmacro %}
 
-{% macro duckdb__silver_numeric(expression) -%}
-    ({{ expression }})::decimal(38, 10)
+{% macro duckdb__silver_integer(expression) -%}
+    case
+        when {{ expression }} is null then null
+        when regexp_full_match(trim({{ expression }}), '[+-]?[0-9]+')
+            then trim({{ expression }})::integer
+        else error('silver_integer: not a whole number: ' || {{ expression }})
+    end
 {%- endmacro %}

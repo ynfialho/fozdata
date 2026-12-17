@@ -14,8 +14,8 @@ with latest as (
 
 select
     {{ payload_text('numeroControlePNCPCompra', 'latest') }} as procurement_id,
-    ({{ payload_text('numeroItem', 'latest') }})::integer as item_no,
-    ({{ payload_text('sequencialResultado', 'latest') }})::integer as result_no,
+    {{ silver_integer(payload_text('numeroItem', 'latest')) }} as item_no,
+    {{ silver_integer(payload_text('sequencialResultado', 'latest')) }} as result_no,
     {{ payload_text('tipoPessoa', 'latest') }} as supplier_kind,
     {{ cnpj(payload_text('niFornecedor', 'latest')) }} as supplier_cnpj,
     case
@@ -27,14 +27,10 @@ select
             ) }}
     end as supplier_name,
     {{ payload_text('porteFornecedorNome', 'latest') }} as supplier_size,
-    {{ silver_numeric(payload_text('quantidadeHomologada', 'latest')) }} as quantity,
-    {{ silver_numeric(
-        payload_text('valorUnitarioHomologado', 'latest')
-    ) }} as unit_price,
-    {{ silver_numeric(payload_text('valorTotalHomologado', 'latest')) }} as total_value,
-    {{ silver_numeric(
-        payload_text('percentualDesconto', 'latest')
-    ) }} as discount_percent,
+    {{ payload_number('quantidadeHomologada', 'latest') }} as quantity,
+    {{ payload_number('valorUnitarioHomologado', 'latest') }} as unit_price,
+    {{ payload_number('valorTotalHomologado', 'latest') }} as total_value,
+    {{ payload_number('percentualDesconto', 'latest') }} as discount_percent,
     ({{ payload_text('dataResultado', 'latest') }})::date as awarded_at,
     {{ payload_text('situacaoCompraItemResultadoNome', 'latest') }} as status_name,
     {{ local_timestamp(payload_text('dataCancelamento', 'latest')) }}

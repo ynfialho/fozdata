@@ -23,14 +23,16 @@ select
         as buyer_unit_name,
     {{ payload_text(['unidadeOrgao', 'ufSigla'], 'latest') }} as uf,
     {{ payload_text(['unidadeOrgao', 'codigoIbge'], 'latest') }} as municipality_ibge,
-    ({{ payload_text('anoCompra', 'latest') }})::integer as procurement_year,
-    ({{ payload_text('sequencialCompra', 'latest') }})::integer as procurement_sequence,
+    {{ silver_integer(payload_text('anoCompra', 'latest')) }} as procurement_year,
+    {{ silver_integer(
+        payload_text('sequencialCompra', 'latest')
+    ) }} as procurement_sequence,
     {{ without_valid_person_id(payload_text('numeroCompra', 'latest')) }}
         as procurement_number,
     {{ without_valid_person_id(payload_text('processo', 'latest')) }} as process_number,
-    ({{ payload_text('modalidadeId', 'latest') }})::integer as modality_id,
+    {{ silver_integer(payload_text('modalidadeId', 'latest')) }} as modality_id,
     {{ payload_text('modalidadeNome', 'latest') }} as modality_name,
-    ({{ payload_text('situacaoCompraId', 'latest') }})::integer as status_id,
+    {{ silver_integer(payload_text('situacaoCompraId', 'latest')) }} as status_id,
     {{ payload_text('situacaoCompraNome', 'latest') }} as status_name,
     {{ payload_text('modoDisputaNome', 'latest') }} as dispute_mode_name,
     {{ without_person_id(payload_text(['amparoLegal', 'nome'], 'latest')) }}
@@ -39,12 +41,8 @@ select
         payload_text('objetoCompra', 'latest')
     ) }} as object_description,
     ({{ payload_text('srp', 'latest') }})::boolean as is_price_registration,
-    {{ silver_numeric(
-        payload_text('valorTotalEstimado', 'latest')
-    ) }} as estimated_value,
-    {{ silver_numeric(
-        payload_text('valorTotalHomologado', 'latest')
-    ) }} as awarded_value,
+    {{ payload_number('valorTotalEstimado', 'latest') }} as estimated_value,
+    {{ payload_number('valorTotalHomologado', 'latest') }} as awarded_value,
     {{ local_timestamp(payload_text('dataPublicacaoPncp', 'latest')) }} as published_at,
     {{ local_timestamp(payload_text('dataAberturaProposta', 'latest')) }}
         as proposals_open_at,
