@@ -538,3 +538,21 @@ def test_get_company_is_not_listed_without_one_of_its_datasets(missing: str) -> 
     names = tool_names(without(missing))
     assert get_company.NAME not in names
     assert NAME in names
+
+
+async def test_a_failing_aggregate_is_an_error_and_meters_nothing(
+    gold: Gold, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await seed_company(gold)
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        msg = "aggregate failed"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(get_company, "aggregate_query", broken)
+    issued = await gold.stack.key()
+    async with connect(gold.stack.app, issued.key) as client:
+        reply = await client.call_tool(get_company.NAME, {"cnpj": SUPPLIER})
+    assert reply.is_error is True
+    assert "get_company" in tool_text(reply)
+    assert await gold.stack.meter.month_records(issued.account_id) == 0

@@ -14,10 +14,12 @@ Sanctions follow the API: they are returned when the caller's plan reaches the
 field is null.
 
 The records quota counts the rows returned, like REST: one for the company, one
-per recent award and one per sanction; the aggregates are free. A spent quota
-is the REST 402 message as a tool error. When the quota ends mid-way, fewer
-rows are returned and ``partial`` is true. The tool is registered only when the
-registry has the ``company``, ``awards`` and ``sanctions`` datasets.
+per recent award and one per sanction; the aggregates are free. The rows are
+metered last, once the profile is built, so a failing lookup charges nothing.
+A spent quota is the REST 402 message as a tool error. When the quota ends
+mid-way, fewer rows are returned and ``partial`` is true. The tool is registered
+only when the registry has the ``company``, ``awards`` and ``sanctions``
+datasets.
 """
 
 from collections.abc import Awaitable, Callable
@@ -227,13 +229,14 @@ async def build_profile(
         cut = cut or (sanctions.more and size < SANCTIONS_LIMIT)
     returned = company.records + recent.records
     returned += sanctions.records if sanctions is not None else 0
-    await meter.add(principal.account_id, returned)
-    return CompanyProfile(
+    profile = CompanyProfile(
         company=company.rows[0],
         awards=await summarize(access, awards_spec, cnpj, recent.rows),
         sanctions=sanctions.rows if sanctions is not None else None,
         partial=cut,
     )
+    await meter.add(principal.account_id, returned)
+    return profile
 
 
 def get_company_tool(
