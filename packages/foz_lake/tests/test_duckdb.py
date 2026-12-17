@@ -5,6 +5,7 @@ Tests that open a connection need httpfs installed beforehand with
 download it themselves.
 """
 
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import cast
@@ -77,6 +78,26 @@ def test_blank_extension_directory_is_none() -> None:
         _settings(lake_duckdb_extension_directory="").lake_duckdb_extension_directory
         is None
     )
+
+
+def test_temp_directory_defaults_under_system_tmp(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("FOZ_LAKE_DUCKDB_TEMP_DIRECTORY", raising=False)
+    expected = Path(tempfile.gettempdir()) / "foz-duckdb"
+    assert Settings.load(env_file=None).lake_duckdb_temp_directory == str(expected)
+    monkeypatch.setenv("FOZ_LAKE_DUCKDB_TEMP_DIRECTORY", "/var/spill")
+    assert Settings.load(env_file=None).lake_duckdb_temp_directory == "/var/spill"
+
+
+def test_connect_sets_the_spill_directory(tmp_path: Path) -> None:
+    spill = tmp_path / "spill"
+    con = connect(_settings(lake_duckdb_temp_directory=str(spill)))
+    try:
+        row = con.execute("SELECT current_setting('temp_directory')").fetchone()
+    finally:
+        con.close()
+    assert row == (str(spill),)
 
 
 def test_threads_must_be_positive() -> None:
@@ -158,7 +179,7 @@ def test_failed_secret_hides_credentials(monkeypatch: pytest.MonkeyPatch) -> Non
         connect(_settings())
     assert HIDDEN_VALUE not in str(caught.value)
     assert caught.value.__cause__ is None
-    assert caught.value.__suppress_context__
+    assert caught.value.__context__ is None
 
 
 def test_failed_setting_propagates(monkeypatch: pytest.MonkeyPatch) -> None:

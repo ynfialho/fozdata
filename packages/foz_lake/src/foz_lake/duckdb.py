@@ -88,6 +88,14 @@ def _load_extensions(con: duckdb.DuckDBPyConnection) -> None:
             raise LakeConnectionError(msg) from error
 
 
+def _create_secret(con: duckdb.DuckDBPyConnection, secret: str) -> bool:
+    try:
+        con.execute(secret)
+    except duckdb.Error:
+        return False
+    return True
+
+
 def connect(settings: Settings) -> duckdb.DuckDBPyConnection:
     """Open an in-memory DuckDB that reads and writes the lake bucket."""
     secret = _secret_sql(settings)
@@ -95,6 +103,7 @@ def connect(settings: Settings) -> duckdb.DuckDBPyConnection:
         config={
             "memory_limit": settings.lake_duckdb_memory_limit,
             "threads": settings.lake_duckdb_threads,
+            "temp_directory": settings.lake_duckdb_temp_directory,
             **extension_config(settings),
         },
     )
@@ -102,12 +111,12 @@ def connect(settings: Settings) -> duckdb.DuckDBPyConnection:
         for statement in SETUP_STATEMENTS:
             con.execute(statement)
         _load_extensions(con)
-        try:
-            con.execute(secret)
-        except duckdb.Error:
-            msg = "could not create the DuckDB lake secret; details hidden"
-            raise LakeConnectionError(msg) from None
+        secret_created = _create_secret(con, secret)
     except BaseException:
         con.close()
         raise
+    if not secret_created:
+        con.close()
+        msg = "could not create the DuckDB lake secret; details hidden"
+        raise LakeConnectionError(msg)
     return con

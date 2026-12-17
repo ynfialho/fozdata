@@ -1,6 +1,8 @@
 """Environment-driven settings shared by every Lumescope process."""
 
+import tempfile
 from collections.abc import Callable
+from pathlib import Path
 from typing import Self, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -25,6 +27,10 @@ class Settings(BaseSettings):
     lake_duckdb_memory_limit: str = Field(default="256MB", min_length=1)
     lake_duckdb_threads: int = Field(default=2, ge=1)
     lake_duckdb_extension_directory: str | None = None
+    lake_duckdb_temp_directory: str = Field(
+        default_factory=lambda: str(Path(tempfile.gettempdir()) / "foz-duckdb"),
+        min_length=1,
+    )
 
     @field_validator(
         "lake_endpoint_url", "lake_duckdb_extension_directory", mode="after"
