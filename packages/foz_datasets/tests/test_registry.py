@@ -1,7 +1,7 @@
 """Validation of the gold dataset registry."""
 
 import json
-from datetime import UTC, date, datetime, timedelta, timezone
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -215,15 +215,19 @@ def test_hot_window_column_may_be_a_date_column() -> None:
 def test_shipped_time_based_datasets_declare_a_window() -> None:
     registry = load_registry()
     windows = {
-        spec.name: (spec.hot_window.column, spec.hot_window.months)
+        spec.name: (
+            spec.hot_window.column,
+            spec.hot_window.months,
+            spec.hot_window.null_is_hot,
+        )
         for spec in registry
         if spec.hot_window is not None
     }
     assert windows == {
-        "procurements": ("published_at", 12),
-        "awards": ("awarded_at", 12),
-        "contracts": ("signed_at", 12),
-        "sanctions": ("starts_at", 12),
+        "procurements": ("published_at", 12, False),
+        "awards": ("awarded_at", 12, False),
+        "contracts": ("ends_at", 12, True),
+        "sanctions": ("ends_at", 12, True),
     }
     assert registry.get("company").hot_window is None
     assert registry.get("procurement_items").hot_window is None
@@ -249,13 +253,26 @@ def test_window_start_is_day_one_of_the_month_n_months_back(
     assert HotWindow(column="awarded_at", months=months).window_start(today) == expected
 
 
-def test_window_start_uses_the_utc_date_of_an_aware_moment() -> None:
-    window = HotWindow(column="awarded_at", months=12)
-    late = datetime(2026, 3, 31, 23, 30, tzinfo=timezone(timedelta(hours=-3)))
-    assert window.window_start(late) == date(2025, 4, 1)
-    assert window.window_start(late.astimezone(UTC)) == date(2025, 4, 1)
+def test_null_is_hot_defaults_to_false() -> None:
+    spec = parse_registry(dump(windowed())).get("awards")
+    assert spec.hot_window is not None
+    assert spec.hot_window.null_is_hot is False
+    assert HotWindow(column="awarded_at").null_is_hot is False
 
 
-def test_window_start_reads_a_naive_datetime_as_utc() -> None:
+def test_null_is_hot_is_parsed() -> None:
+    spec = parse_registry(dump(windowed(null_is_hot=True))).get("awards")
+    assert spec.hot_window == HotWindow(
+        column="awarded_at", months=DEFAULT_HOT_WINDOW_MONTHS, null_is_hot=True
+    )
+
+
+def test_null_is_hot_must_be_a_boolean() -> None:
+    with pytest.raises(RegistryError, match="null_is_hot"):
+        parse_registry(dump(windowed(null_is_hot="maybe")))
+
+
+def test_window_start_depends_only_on_the_month_of_the_date() -> None:
     window = HotWindow(column="awarded_at", months=1)
-    assert window.window_start(datetime(2026, 1, 1, 0, 0)) == date(2025, 12, 1)
+    assert window.window_start(date(2026, 1, 1)) == date(2025, 12, 1)
+    assert window.window_start(date(2026, 1, 31)) == date(2025, 12, 1)

@@ -8,7 +8,7 @@ fails at startup instead of serving a wrong table.
 
 import re
 from collections.abc import Iterator, Sequence
-from datetime import UTC, date, datetime
+from datetime import date
 from importlib import resources
 from pathlib import Path
 from typing import Any, Literal, Self, cast
@@ -51,6 +51,7 @@ class HotWindow(BaseModel):
 
     column: str = Name
     months: int = Field(default=DEFAULT_HOT_WINDOW_MONTHS, gt=0)
+    null_is_hot: bool = False
 
     @model_validator(mode="after")
     def _temporal(self) -> Self:
@@ -60,12 +61,7 @@ class HotWindow(BaseModel):
         return self
 
     def window_start(self, on: date) -> date:
-        """Return day 1 of the month ``months`` back from ``on``, inclusive, in UTC.
-
-        A timezone-aware datetime is first converted to its UTC date.
-        """
-        if isinstance(on, datetime) and on.tzinfo is not None:
-            on = on.astimezone(UTC)
+        """Return day 1 of the month ``months`` back from the date ``on``, inclusive."""
         year, month_index = divmod(on.year * 12 + on.month - 1 - self.months, 12)
         return date(year, month_index + 1, 1)
 
