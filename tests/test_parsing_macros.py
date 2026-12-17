@@ -1,0 +1,264 @@
+"""Pin the parsing and payload dbt macros on Postgres and DuckDB.
+
+``transform/macros/parsing.sql`` and ``transform/macros/payload.sql`` are rendered
+with plain Jinja and an ``adapter.dispatch`` stand-in that picks the
+``<target>__<name>`` variant, then run on the compose Postgres and on an
+in-memory DuckDB. Both engines must return what
+``transform/tests/fixtures/parsing_cases.csv`` lists. Every value is synthetic.
+"""
+
+import csv
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import jinja2
+import psycopg
+import pytest
+import yaml
+from fake_source.database import connect_postgres
+
+REPO = Path(__file__).resolve().parents[1]
+TRANSFORM = REPO / "transform"
+MACRO_FILES = (
+    TRANSFORM / "macros" / "parsing.sql",
+    TRANSFORM / "macros" / "payload.sql",
+)
+CASES = TRANSFORM / "tests" / "fixtures" / "parsing_cases.csv"
+NULL = "\\N"
+TARGETS = ("postgres", "duckdb")
+VALUE_MACROS = (
+    "cnpj",
+    "local_timestamp",
+    "brazilian_number",
+    "compact_date",
+    "day_month_year",
+)
+PAYLOAD_MACRO = "payload_text"
+MACRO_NAMES = frozenset({*VALUE_MACROS, PAYLOAD_MACRO})
+PARSERS: dict[str, Callable[[str], Any]] = {
+    "cnpj": str,
+    "local_timestamp": datetime.fromisoformat,
+    "brazilian_number": Decimal,
+    "compact_date": date.fromisoformat,
+    "day_month_year": date.fromisoformat,
+    PAYLOAD_MACRO: str,
+}
+VARIABLES: dict[str, str] = yaml.safe_load(
+    (TRANSFORM / "dbt_project.yml").read_text(encoding="utf-8")
+)["vars"]
+
+
+@dataclass(frozen=True)
+class Case:
+    case_id: str
+    macro: str
+    raw_value: str | None
+    argument: str
+    expected: Any
+
+
+def decode(value: str) -> str | None:
+    return None if value == NULL else value
+
+
+def load_cases() -> list[Case]:
+    with CASES.open(newline="", encoding="utf-8") as handle:
+        return [
+            Case(
+                case_id=row["case_id"],
+                macro=row["macro"],
+                raw_value=decode(row["raw_value"]),
+                argument=row["argument"],
+                expected=_parse(row["macro"], row["expected"]),
+            )
+            for row in csv.DictReader(handle)
+        ]
+
+
+def _parse(macro: str, expected: str) -> Any:
+    return None if expected == NULL else PARSERS[macro](expected)
+
+
+CASE_ROWS = load_cases()
+CASE_IDS = [case.case_id for case in CASE_ROWS]
+
+
+class Dispatcher:
+    def __init__(self, target: str, namespace: dict[str, Any]) -> None:
+        self.target = target
+        self.namespace = namespace
+
+    def dispatch(self, name: str) -> Callable[..., str]:
+        return self.namespace[f"{self.target}__{name}"]
+
+
+def macro_namespace(target: str) -> dict[str, Any]:
+    namespace: dict[str, Any] = {}
+    environment = jinja2.Environment(extensions=["jinja2.ext.do"], autoescape=True)
+    environment_globals: dict[str, Any] = environment.globals
+    environment_globals["adapter"] = Dispatcher(target, namespace)
+    environment_globals["var"] = VARIABLES.__getitem__
+    for path in MACRO_FILES:
+        module = environment.from_string(path.read_text(encoding="utf-8")).module
+        namespace.update(
+            {
+                name: getattr(module, name)
+                for name in dir(module)
+                if not name.startswith("_")
+            }
+        )
+    return namespace
+
+
+QUERY = jinja2.Environment(autoescape=True).from_string(
+    "select cases.case_id, {{ expression | safe }} as result "
+    "from {{ table }} as cases where cases.{{ column }} = '{{ key }}'"
+)
+
+
+def value_query(namespace: dict[str, Any], macro: str) -> str:
+    return QUERY.render(
+        expression=namespace[macro]("cases.raw_value"),
+        table="value_cases",
+        column="macro",
+        key=macro,
+    )
+
+
+def payload_query(namespace: dict[str, Any], case: Case) -> str:
+    fields = case.argument.split(",")
+    field: str | list[str] = fields[0] if len(fields) == 1 else fields
+    return QUERY.render(
+        expression=namespace[PAYLOAD_MACRO](field, "cases"),
+        table="payload_cases",
+        column="case_id",
+        key=case.case_id,
+    )
+
+
+@dataclass(frozen=True)
+class Engine:
+    target: str
+    namespace: dict[str, Any]
+    run: Callable[[str], list[tuple[Any, ...]]]
+
+    def values(self, macro: str) -> dict[str, Any]:
+        return {
+            str(row[0]): row[1] for row in self.run(value_query(self.namespace, macro))
+        }
+
+    def payload(self, case: Case) -> Any:
+        return self.run(payload_query(self.namespace, case))[0][1]
+
+
+def load_postgres(connection: psycopg.Connection[Any]) -> Engine:
+    connection.execute(
+        "create temporary table value_cases (case_id text, macro text, raw_value text)"
+    )
+    connection.execute(
+        "create temporary table payload_cases (case_id text, payload jsonb)"
+    )
+    with connection.cursor() as cursor:
+        for case in CASE_ROWS:
+            if case.macro == PAYLOAD_MACRO:
+                cursor.execute(
+                    "insert into payload_cases values (%s, %s::jsonb)",
+                    (case.case_id, case.raw_value),
+                )
+            else:
+                cursor.execute(
+                    "insert into value_cases values (%s, %s, %s)",
+                    (case.case_id, case.macro, case.raw_value),
+                )
+
+    def run(query: str) -> list[tuple[Any, ...]]:
+        return connection.execute(query.encode()).fetchall()
+
+    return Engine("postgres", macro_namespace("postgres"), run)
+
+
+def load_duckdb(connection: duckdb.DuckDBPyConnection) -> Engine:
+    connection.execute(
+        "create table value_cases (case_id varchar, macro varchar, raw_value varchar)"
+    )
+    connection.execute("create table payload_cases (case_id varchar, payload varchar)")
+    for case in CASE_ROWS:
+        if case.macro == PAYLOAD_MACRO:
+            connection.execute(
+                "insert into payload_cases values (?, ?)",
+                (case.case_id, case.raw_value),
+            )
+        else:
+            connection.execute(
+                "insert into value_cases values (?, ?, ?)",
+                (case.case_id, case.macro, case.raw_value),
+            )
+
+    def run(query: str) -> list[tuple[Any, ...]]:
+        return connection.execute(query).fetchall()
+
+    return Engine("duckdb", macro_namespace("duckdb"), run)
+
+
+@pytest.fixture(scope="module")
+def postgres() -> Iterator[Engine]:
+    connection = connect_postgres()
+    with connection:
+        yield load_postgres(connection)
+
+
+@pytest.fixture(scope="module")
+def duck() -> Iterator[Engine]:
+    connection = duckdb.connect()
+    try:
+        yield load_duckdb(connection)
+    finally:
+        connection.close()
+
+
+@pytest.fixture(params=TARGETS)
+def engine(request: pytest.FixtureRequest) -> Engine:
+    return request.getfixturevalue(
+        "postgres" if request.param == "postgres" else "duck"
+    )
+
+
+def actual(engine: Engine, case: Case) -> Any:
+    if case.macro == PAYLOAD_MACRO:
+        return engine.payload(case)
+    return engine.values(case.macro)[case.case_id]
+
+
+def test_case_file_is_well_formed() -> None:
+    assert len(CASE_IDS) == len(set(CASE_IDS))
+    assert {case.macro for case in CASE_ROWS} == MACRO_NAMES
+    for case in CASE_ROWS:
+        assert case.case_id.startswith(f"{case.macro}_")
+        assert (case.macro == PAYLOAD_MACRO) == bool(case.argument)
+
+
+def test_every_macro_has_a_variant_per_target() -> None:
+    for target in TARGETS:
+        namespace = macro_namespace(target)
+        for macro in MACRO_NAMES:
+            assert callable(namespace[f"{target}__{macro}"])
+
+
+@pytest.mark.parametrize("case", CASE_ROWS, ids=CASE_IDS)
+def test_macros_match_the_case_file(case: Case, engine: Engine) -> None:
+    assert actual(engine, case) == case.expected
+
+
+@pytest.mark.parametrize("macro", ["compact_date", "day_month_year"])
+def test_impossible_calendar_dates_raise_on_both_targets(
+    macro: str, engine: Engine
+) -> None:
+    raw = "20240230" if macro == "compact_date" else "30/02/2024"
+    expression = engine.namespace[macro](f"'{raw}'")
+    with pytest.raises((psycopg.Error, duckdb.Error)):
+        engine.run(f"select {expression}")
