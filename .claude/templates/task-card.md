@@ -7,5 +7,6 @@
 - **Acceptance:** commands that must exit 0 locally and in CI, for example
   `scripts/check.sh` and `foz verify --id <feature id>`.
 - **Out of scope:** what this task must not do, even if it looks related.
-- **Model:** `small` (Haiku or Sonnet; follows an existing pattern) or `strong`
-  (Opus; sets a pattern others copy; the PR needs human review).
+- **Model:** `haiku` (mechanical change that follows an existing pattern),
+  `sonnet` (default; follows a pattern with some judgment) or `opus` (sets a
+  pattern others copy).

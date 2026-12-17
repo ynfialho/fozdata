@@ -26,7 +26,7 @@ PASS/FAIL/SKIP table.
 ```sh
 foz verify --id <feature id>        # the items your task added or touched
 foz verify --kind <kind>            # source_dataset | bronze_table | api_route | page
-foz verify                          # everything, before a strong-task PR
+foz verify                          # everything, before an opus-task PR
 foz verify --features <file|dir>    # other maps; repeatable
 ```
 
