@@ -1,9 +1,9 @@
-# What every Lumescope environment on Railway holds, read by provision.sh.
+# What every Foz Data environment on Railway holds, read by provision.sh.
 # Values are literal or Railway references (${{Service.VARIABLE}}). Secrets are
 # listed by name only; provision.sh reads their values from the environment or
 # stdin and never writes them anywhere else.
 
-project = "lumescope"
+project = "fozdata"
 
 [databases.Postgres]
 type = "postgres"

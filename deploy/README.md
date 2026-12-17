@@ -1,7 +1,7 @@
 # Deploying Foz Data on Railway
 
 The API, the Next.js portal (`web/`) and the scheduled jobs run on Railway in
-the `lumescope` project.
+the `fozdata` project.
 
 | Environment | State | How it changes |
 | --- | --- | --- |
@@ -348,7 +348,7 @@ Railway bills usage by the minute: memory, CPU, volume, bucket storage and
 egress. Check the current period with:
 
 ```sh
-railway usage projects --workspace <workspace> --project lumescope --json
+railway usage projects --workspace <workspace> --project fozdata --json
 ```
 
 Cron services cost nothing between runs. The always-on cost is the API, the
