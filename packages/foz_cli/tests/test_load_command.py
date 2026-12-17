@@ -7,13 +7,15 @@ from click.testing import CliRunner, Result
 from fake_source import CsvFileDataset, FakeSource, RowsDataset
 from fake_source.clock import FakeClock
 from fake_source.database import connect_postgres
-from fake_source.lake import PrefixedLake
+from fake_source.lake import PrefixedLake, prefixed_parquet
 from foz_bronze.ddl import table_identifier
 from foz_bronze.loader import connect
-from foz_cli.main import build_cli
+from foz_bronze.parquet import BronzeParquet
+from foz_cli.main import Providers, build_cli
 from foz_ingest.contract import Source
 from foz_ingest.registry import Registry
 from foz_ingest.runner import RunnerConfig
+from foz_lake.duckdb import LakeConnectionError
 from psycopg import Connection, sql
 
 DAY = "2026-11-03"
@@ -35,6 +37,7 @@ def invoke(
         lake_factory=lambda: lake,
         config=config,
         connection_factory=connect_postgres,
+        providers=Providers(parquet=lambda: prefixed_parquet(lake)),
     )
     return CliRunner().invoke(cli, args)
 
@@ -146,3 +149,53 @@ def test_load_with_postgres_down_exits_with_a_one_line_error(
     assert result.output.startswith("Error: cannot connect to Postgres:")
     assert len(result.output.strip().splitlines()) == 1
     assert "Traceback" not in result.output
+
+
+def test_load_writes_each_partition_to_bronze_parquet(
+    lake: PrefixedLake, clock: FakeClock, db: Connection[Any], source: str
+) -> None:
+    fake = make(source)
+    invoke(lake, clock, fake, ["ingest", source, "--since", DAY, "--until", NEXT_DAY])
+    args = ["load", source, "rows", "--since", DAY, "--until", NEXT_DAY]
+    result = invoke(lake, clock, fake, args)
+    assert result.exit_code == 0, result.output
+    runs = {line["partition"]: line["run_id"] for line in lines(result)}
+    with prefixed_parquet(lake) as store:
+        summaries = store.summaries(source, "rows")
+    assert [(item.path, item.rows) for item in summaries] == [
+        (f"{key}/{run}.parquet", ROWS) for key, run in sorted(runs.items())
+    ]
+
+
+def test_load_without_parquet_writes_postgres_only(
+    lake: PrefixedLake, clock: FakeClock, db: Connection[Any], source: str
+) -> None:
+    fake = make(source)
+    invoke(lake, clock, fake, ["ingest", source, "rows", "--since", DAY])
+    args = ["load", source, "rows", "--since", DAY, "--no-parquet"]
+    result = invoke(lake, clock, fake, args)
+    assert result.exit_code == 0, result.output
+    assert stored(db, source, "rows") == ROWS
+    with prefixed_parquet(lake) as store:
+        assert store.summaries(source, "rows") == []
+
+
+def test_load_with_the_lake_unusable_for_parquet_exits_with_a_one_line_error(
+    lake: PrefixedLake, source: str
+) -> None:
+    def unusable() -> BronzeParquet:
+        msg = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
+        raise LakeConnectionError(msg)
+
+    cli = build_cli(
+        load=lambda: Registry(sources={source: make(source)}),
+        lake_factory=lambda: lake,
+        connection_factory=connect_postgres,
+        providers=Providers(parquet=unusable),
+    )
+    result = CliRunner().invoke(cli, ["load", source, "rows", "--since", DAY])
+    assert result.exit_code == EXIT_UNHEALTHY
+    assert result.output == (
+        "Error: cannot open the lake for bronze Parquet: "
+        "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set\n"
+    )

@@ -15,21 +15,24 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import click
 import pytest
 from click.testing import CliRunner, Result
 from fake_source import FakeSource, RowsDataset, make_source
 from fake_source.clock import FakeClock
 from fake_source.database import connect_postgres
-from fake_source.lake import PrefixedLake
+from fake_source.lake import PrefixedLake, prefixed_parquet
 from fake_source.site import static_site
 from foz_bronze.loader import connect
 from foz_cli.main import Providers, build_cli
-from foz_cli.verify.context import ApiReply, WebSite
+from foz_cli.verify.bronze_table import audit_parquet, loaded_keys
+from foz_cli.verify.context import ApiReply, Context, WebSite
+from foz_cli.verify.schema import BronzeTableItem
 from foz_common.types import Partition
 from foz_ingest.contract import Source
 from foz_ingest.registry import Registry
 from foz_ingest.runner import RunnerConfig
-from psycopg import Connection
+from psycopg import Connection, sql
 
 REPO = Path(__file__).resolve().parents[3]
 FAKE_MAP = REPO / "features" / "fake.yaml"
@@ -63,7 +66,7 @@ def verify(
         lake_factory=lake,
         config=config,
         connection_factory=database,
-        providers=Providers(web=static_site),
+        providers=Providers(web=static_site, parquet=lambda: prefixed_parquet(lake())),
     )
     return CliRunner().invoke(cli, ["verify", *args, "--report-dir", str(report_dir)])
 
@@ -623,3 +626,130 @@ def test_live_fails_an_unregistered_source_naming_the_live_command(
         "`foz ingest gone rows --since 2026-11-03 --cassette`: "
         "source 'gone' is not registered"
     ]
+
+
+def bronze_rows_map(folder: Path, source: str, *, parquet: bool = True) -> Path:
+    flag = "" if parquet else " --no-parquet"
+    return write(
+        folder,
+        "bronze.yaml",
+        f"- id: bronze.{source}.rows\n"
+        "  kind: bronze_table\n"
+        f"  source: {source}\n"
+        "  dataset: rows\n"
+        "  run:\n"
+        f"    - foz ingest {source} rows --since 2026-11-03 --until 2026-11-04\n"
+        f"    - foz load {source} rows --since 2026-11-03 --until 2026-11-04{flag}\n"
+        "  expect: {min_records: 6}\n",
+    )
+
+
+def test_bronze_item_audits_only_the_partitions_it_loaded_with_parquet(
+    lake: PrefixedLake, tmp_path: Path, db: Connection[Any], source: str
+) -> None:
+    def run(path: Path, out: Path) -> Result:
+        return verify(
+            ["--features", str(path)],
+            out,
+            make_source(source),
+            lambda: lake,
+            connect_postgres,
+        )
+
+    without = bronze_rows_map(tmp_path, source, parquet=False)
+    assert run(without, tmp_path / "a").exit_code == 0
+    one_day = write(
+        tmp_path,
+        "one_day.yaml",
+        f"- id: bronze.{source}.rows\n"
+        "  kind: bronze_table\n"
+        f"  source: {source}\n"
+        "  dataset: rows\n"
+        f"  run: foz load {source} rows --since=2026-11-04\n"
+        "  expect: {min_records: 6}\n",
+    )
+    result = run(one_day, tmp_path / "b")
+    assert result.exit_code == 0, result.output
+    item = BronzeTableItem(
+        id=f"bronze.{source}.rows", kind="bronze_table", source=source, dataset="rows"
+    )
+    with prefixed_parquet(lake) as store:
+        reasons = audit_parquet(db, store, item, {"2026-11-03", "2026-11-04"})
+    assert len(reasons) == 1
+    assert reasons[0].startswith(
+        f"parquet bronze/{source}/rows/2026-11-03/ has no file"
+    )
+
+
+def test_bronze_item_reports_a_latest_file_of_another_run_or_content(
+    lake: PrefixedLake, tmp_path: Path, db: Connection[Any], source: str
+) -> None:
+    path = bronze_rows_map(tmp_path, source)
+    out = tmp_path / "out"
+    first = verify(
+        ["--features", str(path)],
+        out,
+        make_source(source),
+        lambda: lake,
+        connect_postgres,
+    )
+    assert first.exit_code == 0, first.output
+    table = sql.Identifier("bronze", f"{source}__rows")
+    db.execute(
+        sql.SQL("UPDATE {} SET run_id = 'OTHER' WHERE partition_key = %s").format(
+            table
+        ),
+        ("2026-11-03",),
+    )
+    db.execute(
+        sql.SQL("DELETE FROM {} WHERE partition_key = %s AND record_no = 1").format(
+            table
+        ),
+        ("2026-11-04",),
+    )
+    with prefixed_parquet(lake) as store:
+        item = BronzeTableItem(
+            id=f"bronze.{source}.rows",
+            kind="bronze_table",
+            source=source,
+            dataset="rows",
+        )
+        reasons = audit_parquet(db, store, item, {"2026-11-03", "2026-11-04"})
+    assert len(reasons) == len(["2026-11-03", "2026-11-04"])
+    assert reasons[0].startswith(f"latest parquet bronze/{source}/rows/2026-11-03/")
+    assert reasons[0].endswith(", the table holds run OTHER")
+    assert reasons[1].startswith(f"latest parquet bronze/{source}/rows/2026-11-04/")
+    assert "3 row(s)" in reasons[1]
+    assert "2 row(s)" in reasons[1]
+
+
+def test_bronze_item_without_a_parquet_store_fails(tmp_path: Path) -> None:
+    context = Context(
+        build_cli(load=lambda: Registry(sources={})),
+        Registry(),
+        no_lake,
+        connect_postgres,
+    )
+    with pytest.raises(click.UsageError, match="no bronze Parquet store"):
+        context.parquet()
+
+
+def test_loaded_keys_come_from_the_items_own_parquet_loads() -> None:
+    fake = make_source("fake")
+    registry = Registry(sources={fake.name: fake})
+    item = BronzeTableItem(
+        id="bronze.fake.rows",
+        kind="bronze_table",
+        source="fake",
+        dataset="rows",
+        run=(
+            "foz ingest fake rows --since 2026-11-01",
+            "foz load fake rows --since 2026-11-03 --until 2026-11-04",
+            "foz load fake rows --since=2026-11-06",
+            "foz load fake rows --since 2026-11-08 --no-parquet",
+            "foz load fake files --since 2026-11-09",
+        ),
+    )
+    assert loaded_keys(item, registry) == {"2026-11-03", "2026-11-04", "2026-11-06"}
+    missing = item.model_copy(update={"source": "nope"})
+    assert loaded_keys(missing, registry) == set()

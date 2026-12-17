@@ -1021,6 +1021,7 @@ dependencies = [
     { name = "foz-ingest" },
     { name = "foz-lake" },
     { name = "psycopg", extra = ["binary"] },
+    { name = "pyarrow" },
 ]
 
 [package.metadata]
@@ -1029,6 +1030,7 @@ requires-dist = [
     { name = "foz-ingest", editable = "packages/foz_ingest" },
     { name = "foz-lake", editable = "packages/foz_lake" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+    { name = "pyarrow", specifier = ">=18" },
 ]
 
 [[package]]

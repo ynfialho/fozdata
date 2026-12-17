@@ -3,7 +3,7 @@
 import importlib
 import json
 from collections.abc import Callable
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import click
 from foz_bronze.loader import BronzeLoader, LoadResult, connect
+from foz_bronze.parquet import BronzeParquet, ParquetFactory, parquet_from_settings
 from foz_common.logging import configure_logging
 from foz_common.settings import Settings
 from foz_common.types import Partition
@@ -26,6 +27,7 @@ from foz_ingest.registry import (
 )
 from foz_ingest.runner import PartitionResult, Runner, RunnerConfig
 from foz_lake import LakeClient
+from foz_lake.duckdb import LakeConnectionError
 from psycopg import Connection, OperationalError
 
 from foz_cli.bench import bench_command
@@ -152,6 +154,7 @@ class Providers:
     dsn: DsnFactory = dsn_from_settings
     api: ApiFactory = local_api
     web: WebFactory = portal
+    parquet: ParquetFactory = parquet_from_settings
 
 
 def build_cli(
@@ -244,7 +247,11 @@ def build_cli(
         if any(result.status in UNHEALTHY for result in results):
             raise SystemExit(EXIT_UNHEALTHY)
 
-    cli.add_command(_load_command(registry, names, lake_factory, connection_factory))
+    cli.add_command(
+        _load_command(
+            registry, names, lake_factory, connection_factory, provided.parquet
+        )
+    )
     context = Context(
         cli,
         registry,
@@ -253,6 +260,7 @@ def build_cli(
         base,
         provided.api,
         provided.web,
+        parquet=provided.parquet,
     )
     cli.add_command(verify_command(context))
     cli.add_command(transform_command())
@@ -270,6 +278,7 @@ def _load_command(
     names: list[str],
     lake_factory: LakeFactory,
     connection_factory: ConnectionFactory,
+    parquet_factory: ParquetFactory,
 ) -> click.Command:
     @click.command(name="load", epilog=_sources_epilog(registry))
     @click.argument("source", type=click.Choice(names))
@@ -280,8 +289,20 @@ def _load_command(
         type=click.DateTime([DATE_FORMAT]),
         help="Last day, inclusive. Defaults to --since.",
     )
+    @click.option(
+        "--parquet/--no-parquet",
+        default=True,
+        show_default=True,
+        help="Also write each partition to bronze/<source>/<dataset>/"
+        "<partition_key>/<run_id>.parquet on the lake.",
+    )
     def load_command(
-        source: str, dataset: str, since: datetime, until: datetime | None
+        source: str,
+        dataset: str,
+        since: datetime,
+        until: datetime | None,
+        *,
+        parquet: bool,
     ) -> None:
         """Load the last complete lake run of DATASET partitions into bronze."""
         chosen = _chosen(registry, source)
@@ -300,29 +321,33 @@ def _load_command(
             reason = str(error).strip().splitlines()[0] if str(error).strip() else ""
             msg = f"cannot connect to Postgres: {reason}"
             raise click.ClickException(msg) from error
-        results = _load_partitions(lake_factory(), connection, selected, first, last)
+        with ExitStack() as stack:
+            stack.enter_context(connection)
+            store = _open_parquet(stack, parquet_factory) if parquet else None
+            loader = BronzeLoader(lake_factory(), connection, store)
+            results = _load_partitions(loader, selected, first, last)
         if any(result.status == "failed" for result in results):
             raise SystemExit(EXIT_UNHEALTHY)
 
     return load_command
 
 
+def _open_parquet(stack: ExitStack, factory: ParquetFactory) -> BronzeParquet:
+    try:
+        return stack.enter_context(factory())
+    except LakeConnectionError as error:
+        msg = f"cannot open the lake for bronze Parquet: {error}"
+        raise click.ClickException(msg) from error
+
+
 def _load_partitions(
-    lake: Lake,
-    connection: Connection[Any],
-    dataset: Dataset,
-    first: date,
-    last: date,
+    loader: BronzeLoader, dataset: Dataset, first: date, last: date
 ) -> list[LoadResult]:
     results: list[LoadResult] = []
-    with connection:
-        loader = BronzeLoader(lake, connection)
-        for partition in sorted(dataset.partitions(first, last), key=_partition_key):
-            result = loader.load_partition(
-                partition, dataset.schema_version, dataset.parse
-            )
-            print_load_result(result)
-            results.append(result)
+    for partition in sorted(dataset.partitions(first, last), key=_partition_key):
+        result = loader.load_partition(partition, dataset.schema_version, dataset.parse)
+        print_load_result(result)
+        results.append(result)
     return results
 
 
