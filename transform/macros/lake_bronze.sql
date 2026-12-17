@@ -31,13 +31,17 @@
     where false
 {%- endmacro %}
 
+{% macro lake_root() -%}
+    {%- set bucket = env_var('FOZ_DBT_LAKE_BUCKET', 'lumescope-lake') -%}
+    {%- set prefix = env_var('FOZ_DBT_LAKE_PREFIX', '') -%}
+    {%- if prefix and not prefix.endswith('/') -%}
+        {%- set prefix = prefix ~ '/' -%}
+    {%- endif -%}
+    {{ return('s3://' ~ bucket ~ '/' ~ prefix) }}
+{%- endmacro %}
+
 {% macro create_lake_bronze_views() -%}
     {%- if execute and target.type == 'duckdb' -%}
-        {%- set bucket = env_var('FOZ_DBT_LAKE_BUCKET', 'lumescope-lake') -%}
-        {%- set prefix = env_var('FOZ_DBT_LAKE_PREFIX', '') -%}
-        {%- if prefix and not prefix.endswith('/') -%}
-            {%- set prefix = prefix ~ '/' -%}
-        {%- endif -%}
         {%- set allow_empty = env_var('FOZ_DBT_LAKE_ALLOW_EMPTY', '') == 'true' -%}
         {%- do run_query('create schema if not exists bronze') -%}
         {%- for node in graph.sources.values() if node.source_name == 'bronze' -%}
@@ -47,7 +51,7 @@
                     ~ ' has no meta.lake_path in models/sources.yml'
                 ) -%}
             {%- endif -%}
-            {%- set location = 's3://' ~ bucket ~ '/' ~ prefix ~ node.meta.lake_path -%}
+            {%- set location = lake_root() ~ node.meta.lake_path -%}
             {%- set latest = run_query(
                 "select file from glob(" ~ lake_quote(location ~ '/*/*.parquet') ~ ") "
                 ~ "qualify row_number() over ("

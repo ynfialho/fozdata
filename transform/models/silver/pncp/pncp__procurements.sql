@@ -1,44 +1,56 @@
+{{ config(
+    materialized=silver_materialization(), location=silver_location()
+) }}
+
 with latest as (
     {{ latest_version(
         'pncp__procurements',
-        "bronze.payload ->> 'numeroControlePNCP'",
-        local_timestamp("bronze.payload ->> 'dataAtualizacaoGlobal'")
+        payload_text('numeroControlePNCP', 'bronze'),
+        local_timestamp(payload_text('dataAtualizacaoGlobal', 'bronze'))
     ) }}
 )
 
 select
-    latest.payload ->> 'numeroControlePNCP' as procurement_id,
-    {{ cnpj("latest.payload #>> '{orgaoEntidade,cnpj}'") }} as buyer_cnpj,
-    {{ without_person_id("latest.payload #>> '{orgaoEntidade,razaoSocial}'") }}
+    {{ payload_text('numeroControlePNCP', 'latest') }} as procurement_id,
+    {{ cnpj(payload_text(['orgaoEntidade', 'cnpj'], 'latest')) }} as buyer_cnpj,
+    {{ without_person_id(payload_text(['orgaoEntidade', 'razaoSocial'], 'latest')) }}
         as buyer_name,
-    {{ without_valid_person_id("latest.payload #>> '{unidadeOrgao,codigoUnidade}'") }}
+    {{ without_valid_person_id(
+        payload_text(['unidadeOrgao', 'codigoUnidade'], 'latest')
+    ) }}
         as buyer_unit_code,
-    {{ without_person_id("latest.payload #>> '{unidadeOrgao,nomeUnidade}'") }}
+    {{ without_person_id(payload_text(['unidadeOrgao', 'nomeUnidade'], 'latest')) }}
         as buyer_unit_name,
-    latest.payload #>> '{unidadeOrgao,ufSigla}' as uf,
-    latest.payload #>> '{unidadeOrgao,codigoIbge}' as municipality_ibge,
-    (latest.payload ->> 'anoCompra')::integer as procurement_year,
-    (latest.payload ->> 'sequencialCompra')::integer as procurement_sequence,
-    {{ without_valid_person_id("latest.payload ->> 'numeroCompra'") }}
+    {{ payload_text(['unidadeOrgao', 'ufSigla'], 'latest') }} as uf,
+    {{ payload_text(['unidadeOrgao', 'codigoIbge'], 'latest') }} as municipality_ibge,
+    ({{ payload_text('anoCompra', 'latest') }})::integer as procurement_year,
+    ({{ payload_text('sequencialCompra', 'latest') }})::integer as procurement_sequence,
+    {{ without_valid_person_id(payload_text('numeroCompra', 'latest')) }}
         as procurement_number,
-    {{ without_valid_person_id("latest.payload ->> 'processo'") }} as process_number,
-    (latest.payload ->> 'modalidadeId')::integer as modality_id,
-    latest.payload ->> 'modalidadeNome' as modality_name,
-    (latest.payload ->> 'situacaoCompraId')::integer as status_id,
-    latest.payload ->> 'situacaoCompraNome' as status_name,
-    latest.payload ->> 'modoDisputaNome' as dispute_mode_name,
-    {{ without_person_id("latest.payload #>> '{amparoLegal,nome}'") }}
+    {{ without_valid_person_id(payload_text('processo', 'latest')) }} as process_number,
+    ({{ payload_text('modalidadeId', 'latest') }})::integer as modality_id,
+    {{ payload_text('modalidadeNome', 'latest') }} as modality_name,
+    ({{ payload_text('situacaoCompraId', 'latest') }})::integer as status_id,
+    {{ payload_text('situacaoCompraNome', 'latest') }} as status_name,
+    {{ payload_text('modoDisputaNome', 'latest') }} as dispute_mode_name,
+    {{ without_person_id(payload_text(['amparoLegal', 'nome'], 'latest')) }}
         as legal_basis,
-    {{ without_person_id("latest.payload ->> 'objetoCompra'") }} as object_description,
-    (latest.payload ->> 'srp')::boolean as is_price_registration,
-    (latest.payload ->> 'valorTotalEstimado')::numeric as estimated_value,
-    (latest.payload ->> 'valorTotalHomologado')::numeric as awarded_value,
-    {{ local_timestamp("latest.payload ->> 'dataPublicacaoPncp'") }} as published_at,
-    {{ local_timestamp("latest.payload ->> 'dataAberturaProposta'") }}
+    {{ without_person_id(
+        payload_text('objetoCompra', 'latest')
+    ) }} as object_description,
+    ({{ payload_text('srp', 'latest') }})::boolean as is_price_registration,
+    {{ silver_numeric(
+        payload_text('valorTotalEstimado', 'latest')
+    ) }} as estimated_value,
+    {{ silver_numeric(
+        payload_text('valorTotalHomologado', 'latest')
+    ) }} as awarded_value,
+    {{ local_timestamp(payload_text('dataPublicacaoPncp', 'latest')) }} as published_at,
+    {{ local_timestamp(payload_text('dataAberturaProposta', 'latest')) }}
         as proposals_open_at,
-    {{ local_timestamp("latest.payload ->> 'dataEncerramentoProposta'") }}
+    {{ local_timestamp(payload_text('dataEncerramentoProposta', 'latest')) }}
         as proposals_close_at,
-    {{ local_timestamp("latest.payload ->> 'dataAtualizacaoGlobal'") }}
+    {{ local_timestamp(payload_text('dataAtualizacaoGlobal', 'latest')) }}
         as source_updated_at,
     latest.partition_key,
     latest.run_id,
