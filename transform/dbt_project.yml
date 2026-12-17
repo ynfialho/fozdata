@@ -14,6 +14,9 @@ flags:
   version_check: false
   partial_parse: false
 
+on-run-start:
+  - "{{ create_lake_bronze_views() }}"
+
 vars:
   source_timezone: America/Sao_Paulo
 

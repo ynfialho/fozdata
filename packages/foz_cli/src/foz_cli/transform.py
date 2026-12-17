@@ -4,6 +4,14 @@ Before dbt runs, every registered dataset gets its bronze table created empty
 when missing, so a source that was never loaded yields empty models instead of
 a missing relation.
 
+With ``--target lake`` dbt runs on DuckDB instead and reads the bronze Parquet
+files in the lake bucket; Postgres is not touched. The ``lake`` profile output
+reads FOZ_DBT_LAKE_* variables, which this command derives from the FOZ_LAKE_*
+settings. FOZ_DBT_LAKE_PREFIX (a key prefix inside the bucket) and
+FOZ_DBT_LAKE_PATH (a DuckDB file that keeps what dbt builds) are read straight
+from the environment. dbt never installs an extension: httpfs must already be
+in the extension directory, as ``python -m foz_lake.duckdb_extensions`` leaves it.
+
 The dbt project lives in ``transform/`` at the repository root. Its profile
 reads the connection from FOZ_DBT_* variables, which this command derives
 from FOZ_DATABASE_URL, so the password never sits in a file. dbt's usage
@@ -37,6 +45,11 @@ QUERY_PARAMETERS = {
     "connect_timeout": "FOZ_DBT_CONNECT_TIMEOUT",
 }
 URL_FORMAT = "postgresql://user:password@host:port/db[?sslmode=&connect_timeout=]"
+DEFAULT_TARGET = "default"
+LAKE_TARGET = "lake"
+TARGETS = (DEFAULT_TARGET, LAKE_TARGET)
+ENDPOINT_SCHEMES = frozenset({"http", "https"})
+DEFAULT_LAKE_ENDPOINT = "s3.amazonaws.com"
 QUIET_ENV = {
     "DO_NOT_TRACK": "1",
     "DBT_SEND_ANONYMOUS_USAGE_STATS": "false",
@@ -88,6 +101,54 @@ def dbt_environment(database_url: str) -> dict[str, str]:
     return environment
 
 
+def lake_environment(settings: Settings) -> dict[str, str]:
+    """Return the FOZ_DBT_LAKE_* variables the dbt ``lake`` output reads.
+
+    Raises click.UsageError when the lake credentials are missing or
+    FOZ_LAKE_ENDPOINT_URL is not ``http(s)://host[:port]``.
+    """
+    if settings.lake_access_key is None or settings.lake_secret_key is None:
+        msg = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
+        raise click.UsageError(msg)
+    endpoint = DEFAULT_LAKE_ENDPOINT
+    use_ssl = "true"
+    url_style = "vhost"
+    if settings.lake_endpoint_url is not None:
+        url = urlsplit(settings.lake_endpoint_url)
+        if (
+            url.scheme not in ENDPOINT_SCHEMES
+            or not url.hostname
+            or url.path not in {"", "/"}
+            or url.query
+            or url.fragment
+            or url.username is not None
+        ):
+            msg = (
+                "FOZ_LAKE_ENDPOINT_URL must be http(s)://host[:port] "
+                "with no path, query or credentials"
+            )
+            raise click.UsageError(msg)
+        endpoint = url.netloc
+        use_ssl = "true" if url.scheme == "https" else "false"
+        url_style = "path"
+    return {
+        "FOZ_DBT_LAKE_ENDPOINT": endpoint,
+        "FOZ_DBT_LAKE_USE_SSL": use_ssl,
+        "FOZ_DBT_LAKE_URL_STYLE": url_style,
+        "FOZ_DBT_LAKE_ACCESS_KEY": settings.lake_access_key,
+        "FOZ_DBT_LAKE_SECRET_KEY": settings.lake_secret_key.get_secret_value(),
+        "FOZ_DBT_LAKE_REGION": settings.lake_region,
+        "FOZ_DBT_LAKE_BUCKET": settings.lake_bucket,
+        "FOZ_DBT_LAKE_MEMORY_LIMIT": settings.lake_duckdb_memory_limit,
+        "FOZ_DBT_LAKE_THREADS": str(settings.lake_duckdb_threads),
+        "FOZ_DBT_LAKE_TEMP_DIRECTORY": settings.lake_duckdb_temp_directory,
+        "FOZ_DBT_LAKE_EXTENSION_DIRECTORY": (
+            settings.lake_duckdb_extension_directory or ""
+        ),
+        **QUIET_ENV,
+    }
+
+
 def default_project_dir(start: Path) -> Path:
     """Return ``transform`` of the nearest ancestor of start that has the project.
 
@@ -123,9 +184,12 @@ def run_dbt(arguments: Sequence[str], environment: Mapping[str, str]) -> int:
 
 
 def dbt_arguments(
-    project_dir: Path, full_refresh: bool, select: Sequence[str]
+    project_dir: Path,
+    full_refresh: bool,
+    select: Sequence[str],
+    target: str = DEFAULT_TARGET,
 ) -> list[str]:
-    """Return the ``dbt build`` arguments for a project folder."""
+    """Return the ``dbt build`` arguments for a project folder and target."""
     arguments = [
         "build",
         "--project-dir",
@@ -133,6 +197,8 @@ def dbt_arguments(
         "--profiles-dir",
         str(project_dir),
     ]
+    if target != DEFAULT_TARGET:
+        arguments += ["--target", target]
     if full_refresh:
         arguments.append("--full-refresh")
     for selector in select:
@@ -221,17 +287,32 @@ def transform_command(
         help="Rebuild gold tables from scratch; row_id values are renumbered.",
     )
     @click.option("--select", multiple=True, help="dbt node selector; may be repeated.")
+    @click.option(
+        "--target",
+        type=click.Choice(TARGETS),
+        default=DEFAULT_TARGET,
+        show_default=True,
+        help="default builds in Postgres; lake runs dbt on DuckDB over the bucket.",
+    )
     def transform(
-        project_dir: Path | None, full_refresh: bool, select: tuple[str, ...]
+        project_dir: Path | None,
+        full_refresh: bool,
+        select: tuple[str, ...],
+        target: str,
     ) -> None:
         """Build silver and gold from bronze with dbt build, tests included."""
         folder = project_dir or default_project_dir(Path.cwd())
-        database_url = settings().database_url
-        environment = dbt_environment(database_url)
-        ensure_bronze_tables(
-            registry(), connection_url(database_url, environment), connector
-        )
-        code = runner(dbt_arguments(folder, full_refresh, select), environment)
+        loaded = settings()
+        if target == LAKE_TARGET:
+            environment = lake_environment(loaded)
+        else:
+            environment = dbt_environment(loaded.database_url)
+            ensure_bronze_tables(
+                registry(),
+                connection_url(loaded.database_url, environment),
+                connector,
+            )
+        code = runner(dbt_arguments(folder, full_refresh, select, target), environment)
         if code != 0:
             raise SystemExit(code)
 
