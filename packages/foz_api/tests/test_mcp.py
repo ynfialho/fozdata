@@ -9,12 +9,13 @@ import httpx2
 import pytest
 from api_testing import call, post_json
 from api_testing.gold import Gold, make_gold
-from api_testing.stack import Stack
+from api_testing.stack import RECORDS_ROUTE, Stack
 from fastapi import FastAPI
 from foz_api.core.catalog import Catalog, CatalogDataset
+from foz_api.http.app import MCP_PATH
 from foz_api.http.routes.catalog import install_catalog_routes
 from foz_api.http.routes.exports import install_export_routes
-from foz_api.mcp.server import MCP_PATH, app_catalog, install_mcp
+from foz_api.mcp.server import app_catalog, install_mcp
 from foz_api.mcp.tools import TOOLS
 from foz_api.mcp.tools.search_catalog import NAME, search
 from mcp import Client
@@ -131,6 +132,34 @@ async def test_each_request_takes_a_rate_limit_token(gold: Gold) -> None:
     assert "ratelimit-remaining" in first.headers
     assert second.status == HTTPStatus.TOO_MANY_REQUESTS
     assert "retry-after" in second.headers
+
+
+async def test_a_spent_quota_still_lists_tools_and_searches(gold: Gold) -> None:
+    tiny = await gold.stack.plan(requests_per_second=100, burst=100, records=5)
+    issued = await gold.stack.key(tiny)
+    spent = await call(gold.stack.app, f"{RECORDS_ROUTE}?n=6", key=issued.key)
+    assert spent.status == HTTPStatus.OK
+    blocked = await call(gold.stack.app, f"{RECORDS_ROUTE}?n=1", key=issued.key)
+    assert blocked.status == HTTPStatus.PAYMENT_REQUIRED
+    http = httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=gold.stack.app), base_url=BASE
+    )
+    async with http:
+        listed = await http.post(
+            MCP_PATH,
+            json=LIST_TOOLS,
+            headers={
+                "Authorization": f"Bearer {issued.key}",
+                "Accept": "application/json, text/event-stream",
+            },
+        )
+    assert listed.status_code == HTTPStatus.OK
+    async with connect(gold.stack.app, issued.key) as client:
+        tools = await client.list_tools()
+        found = await client.call_tool(NAME, {"query": "awards"})
+    assert [tool.name for tool in tools.tools] == [spec.name for spec in TOOLS]
+    assert found.is_error is False
+    assert found_names(found) == ["awards"]
 
 
 def test_search_with_an_empty_query_keeps_every_dataset() -> None:

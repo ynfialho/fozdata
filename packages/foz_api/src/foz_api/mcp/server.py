@@ -3,11 +3,14 @@
 The SDK's route is added to the API application after its other routes, so
 ``AccessMiddleware`` admits every MCP request like a REST one: a missing or bad
 ``Authorization: Bearer <key>`` gets a 401 problem document, an empty token
-bucket a 429, a spent records quota a 402, and each HTTP request takes one
-token. The server is stateless, so every tool call is its own HTTP request
-and its key is checked again. No SDK ``AuthSettings`` are set: clients are not
-sent to an OAuth flow. DNS rebinding protection is off because every request
-needs a key a browser page cannot know.
+bucket a 429, and each HTTP request takes one token. Like ``/v1/catalog``,
+``/mcp`` is exempt from the records quota check, so a client with a spent
+quota can still initialize, list tools and search the catalog; tools that
+return rows meter and enforce the quota themselves. The server is stateless,
+so every tool call is its own HTTP request and its key is checked again. No
+SDK ``AuthSettings`` are set: clients are not sent to an OAuth flow. DNS
+rebinding protection is off because every request needs a key a browser page
+cannot know.
 
 The SDK session manager runs inside the API's own lifespan, so it stops before
 the connections close and a failing shutdown raises its own error.
@@ -24,11 +27,11 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from foz_api.core.catalog import Catalog, build_catalog
 from foz_api.core.query import DatasetAccess
+from foz_api.http.app import MCP_PATH
 from foz_api.http.routes.catalog import routes_of
 from foz_api.mcp.tools import ToolDeps, register_tools
 from foz_api.mcp.tools.search_catalog import CatalogReader
 
-MCP_PATH = "/mcp"
 SERVER_NAME = "foz-data"
 SERVER_TITLE = "Foz Data"
 INSTRUCTIONS = (
