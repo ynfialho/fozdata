@@ -9,12 +9,14 @@ files in the lake bucket; Postgres is not touched. The ``lake`` profile output
 reads FOZ_DBT_LAKE_* variables, which this command derives from the FOZ_LAKE_*
 settings. FOZ_DBT_LAKE_PREFIX (a key prefix inside the bucket) and
 FOZ_DBT_LAKE_ALLOW_EMPTY (true lets a bronze source with no files read as
-empty instead of failing the run) are read from the environment. What dbt builds
+empty instead of failing the run) are test-isolation knobs read straight from
+the environment, not settings; production leaves both unset. What dbt builds
 is kept in the DuckDB file FOZ_LAKE_DUCKDB_PATH, ``target/lake.duckdb`` of the
-dbt project by default. On the lake target dbt first runs the
+dbt project by default; ``:memory:`` is refused. On the lake target dbt first runs the
 ``create_lake_bronze_views`` operation, which points each bronze source at the
 latest file of every partition, and then builds only the models tagged
-``lake``, since the others are still written for Postgres. dbt never installs an
+``lake``, since the others are still written for Postgres. A ``--select``
+that matches no lake model fails the command. dbt never installs an
 extension: httpfs must already be in the extension directory, as
 ``python -m foz_lake.duckdb_extensions`` leaves it.
 
@@ -69,6 +71,7 @@ QUIET_ENV = {
 }
 
 DbtRunner = Callable[[Sequence[str], Mapping[str, str]], int]
+DbtLister = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str]]
 Connector = Callable[[str], Connection[Any]]
 
 
@@ -136,8 +139,8 @@ def lake_environment(
     """Return the FOZ_DBT_LAKE_* variables the dbt ``lake`` output reads.
 
     The DuckDB file is FOZ_LAKE_DUCKDB_PATH, or ``target/lake.duckdb`` of the
-    project, and its folder is created. Raises click.UsageError when the lake
-    credentials are missing, FOZ_LAKE_ENDPOINT_URL is not
+    project, and its folder is created. Raises click.UsageError when the path is
+    ``:memory:``, the lake credentials are missing, FOZ_LAKE_ENDPOINT_URL is not
     ``http(s)://host[:port]`` or the prefix is invalid.
     """
     if settings.lake_access_key is None or settings.lake_secret_key is None:
@@ -147,8 +150,13 @@ def lake_environment(
     database = settings.lake_duckdb_path
     if database is None:
         database = str((project_dir / LAKE_DATABASE).resolve())
-    if database != ":memory:":
-        Path(database).parent.mkdir(parents=True, exist_ok=True)
+    if database.startswith(":memory:"):
+        msg = (
+            "FOZ_LAKE_DUCKDB_PATH cannot be :memory: for the lake target; "
+            "use a file path"
+        )
+        raise click.UsageError(msg)
+    Path(database).parent.mkdir(parents=True, exist_ok=True)
     endpoint = DEFAULT_LAKE_ENDPOINT
     use_ssl = "true"
     url_style = "vhost"
@@ -224,6 +232,46 @@ def run_dbt(arguments: Sequence[str], environment: Mapping[str, str]) -> int:
     return completed.returncode
 
 
+def list_dbt(
+    arguments: Sequence[str], environment: Mapping[str, str]
+) -> tuple[int, str]:
+    """Run dbt and return its exit code and what it printed."""
+    command = [dbt_executable(), *arguments]
+    completed = subprocess.run(  # noqa: S603
+        command,
+        env={**os.environ, **environment},
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    return completed.returncode, completed.stdout + completed.stderr
+
+
+def lake_selectors(select: Sequence[str]) -> list[str]:
+    """Return the selectors that keep ``select`` to the models tagged ``lake``."""
+    words = [word for selector in select for word in selector.split()]
+    return [f"{LAKE_TAG},{word}" for word in words] or [LAKE_TAG]
+
+
+def lake_list_arguments(project_dir: Path, select: Sequence[str]) -> list[str]:
+    """Return the ``dbt ls`` arguments that list the lake models ``select`` keeps."""
+    arguments = [
+        "ls",
+        "--quiet",
+        "--output",
+        "name",
+        "--project-dir",
+        str(project_dir),
+        "--profiles-dir",
+        str(project_dir),
+        "--target",
+        LAKE_TARGET,
+    ]
+    for selector in lake_selectors(select):
+        arguments += ["--select", selector]
+    return arguments
+
+
 def lake_views_arguments(project_dir: Path) -> list[str]:
     """Return the ``dbt run-operation`` arguments that create the bronze views."""
     return [
@@ -256,11 +304,7 @@ def dbt_arguments(
         arguments += ["--target", target]
     if full_refresh:
         arguments.append("--full-refresh")
-    if target == LAKE_TARGET:
-        words = [word for selector in select for word in selector.split()]
-        selectors = [f"{LAKE_TAG},{word}" for word in words] or [LAKE_TAG]
-    else:
-        selectors = list(select)
+    selectors = lake_selectors(select) if target == LAKE_TARGET else list(select)
     for selector in selectors:
         arguments += ["--select", selector]
     return arguments
@@ -327,13 +371,31 @@ def ensure_bronze_tables(
                 raise click.ClickException(msg) from error
 
 
+def lake_model_count(
+    lister: DbtLister,
+    project_dir: Path,
+    select: Sequence[str],
+    environment: Mapping[str, str],
+) -> int:
+    """Return how many nodes tagged ``lake`` ``select`` keeps.
+
+    Raises click.ClickException with dbt's output when it cannot list them.
+    """
+    code, output = lister(lake_list_arguments(project_dir, select), environment)
+    if code != 0:
+        msg = f"dbt could not list the lake models (exit {code}):\n{output.strip()}"
+        raise click.ClickException(msg)
+    return len([line for line in output.splitlines() if line.strip()])
+
+
 def transform_command(
     runner: DbtRunner = run_dbt,
     settings: Callable[[], Settings] = Settings.load,
     registry: Callable[[], Registry] = load_registry,
     connector: Connector = connect,
+    lister: DbtLister = list_dbt,
 ) -> click.Command:
-    """Build the ``foz transform`` command over a dbt runner."""
+    """Build the ``foz transform`` command over a dbt runner and lister."""
 
     @click.command(name="transform")
     @click.option(
@@ -354,7 +416,9 @@ def transform_command(
         show_default=True,
         help=(
             "default builds in Postgres; lake runs dbt on DuckDB over the bucket "
-            "and builds only the models tagged lake, narrowed by --select."
+            "and builds only the models tagged lake, narrowed by --select, which "
+            "must match one. The environment variables FOZ_DBT_LAKE_PREFIX and "
+            "FOZ_DBT_LAKE_ALLOW_EMPTY are test-isolation knobs, not settings."
         ),
     )
     def transform(
@@ -378,9 +442,20 @@ def transform_command(
                 connector,
             )
         if target == LAKE_TARGET:
+            lake_models = lake_model_count(lister, folder, select, environment)
+            if select and not lake_models:
+                names = " ".join(f"'{selector}'" for selector in select)
+                msg = (
+                    f"--select {names} matches no model tagged lake; "
+                    "only models tagged lake run on the lake target"
+                )
+                raise click.ClickException(msg)
             code = runner(lake_views_arguments(folder), environment)
             if code != 0:
                 raise SystemExit(code)
+            if not lake_models:
+                click.echo("no models tagged lake yet; only the bronze views exist")
+                return
         code = runner(dbt_arguments(folder, full_refresh, select, target), environment)
         if code != 0:
             raise SystemExit(code)

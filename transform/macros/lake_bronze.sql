@@ -41,6 +41,12 @@
         {%- set allow_empty = env_var('FOZ_DBT_LAKE_ALLOW_EMPTY', '') == 'true' -%}
         {%- do run_query('create schema if not exists bronze') -%}
         {%- for node in graph.sources.values() if node.source_name == 'bronze' -%}
+            {%- if not node.meta.get('lake_path') -%}
+                {%- do exceptions.raise_compiler_error(
+                    'bronze source ' ~ node.name
+                    ~ ' has no meta.lake_path in models/sources.yml'
+                ) -%}
+            {%- endif -%}
             {%- set location = 's3://' ~ bucket ~ '/' ~ prefix ~ node.meta.lake_path -%}
             {%- set latest = run_query(
                 "select file from glob(" ~ lake_quote(location ~ '/*/*.parquet') ~ ") "
