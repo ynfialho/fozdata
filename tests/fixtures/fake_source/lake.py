@@ -8,6 +8,7 @@ from urllib.parse import urlparse
 
 import pytest
 from botocore.exceptions import BotoCoreError
+from foz_bronze.parquet import BronzeParquet
 from foz_common.settings import Settings
 from foz_lake import LakeClient
 
@@ -60,6 +61,13 @@ class PrefixedLake:
     def list(self, prefix: str) -> Sequence[str]:
         found = self.inner.list(self.prefix + prefix)
         return [key.removeprefix(self.prefix) for key in found]
+
+
+def prefixed_parquet(lake: PrefixedLake) -> BronzeParquet:
+    """Return a bronze Parquet store on the local MinIO under ``lake``'s prefix."""
+    with pytest.MonkeyPatch.context() as patch:
+        settings = minio_settings(patch)
+    return BronzeParquet.from_settings(settings, lake.prefix)
 
 
 class LakeDownError(Exception):

@@ -22,6 +22,14 @@ md5 of that text and the number dropped is logged and returned. ``record_no``
 is the 1-based position of the record in the run, so gaps show where
 duplicates were dropped.
 
+When the loader has a ``BronzeParquet`` store, the same rows are also staged
+in DuckDB. Before the Postgres transaction commits, the deduplicated counts
+are compared (a mismatch rolls back and uploads nothing), then the run's own
+Parquet file is uploaded (see ``foz_bronze.parquet``); a failed upload rolls
+the partition back and leaves no file. Nothing is ever deleted from the lake:
+earlier runs' files stay, and if the commit fails after the upload the new
+file stays too, as a complete newer snapshot, with a warning logged.
+
 File datasets are turned into records by the ``parse`` callable the caller
 supplies, which keeps this package free of the source contract. Every file is
 streamed from the lake (``read_files``), never read whole into memory.
@@ -30,9 +38,10 @@ streamed from the lake (``read_files``), never read whole into memory.
 import hashlib
 import json
 import math
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal, cast
 from uuid import UUID
@@ -44,6 +53,7 @@ from foz_ingest.manifest import Lake, Manifest, ManifestStore, Parser, read_file
 from psycopg import Connection, sql
 
 from foz_bronze.ddl import COLUMNS, ensure_table, table_identifier, table_name
+from foz_bronze.parquet import BronzeParquet, PartitionWriter
 
 LoadStatus = Literal["loaded", "skipped", "failed"]
 
@@ -164,6 +174,17 @@ def payload_hash(payload: str) -> str:
     return hashlib.md5(payload.encode(), usedforsecurity=False).hexdigest()
 
 
+def utc_now() -> datetime:
+    """Return the current time in UTC."""
+    return datetime.now(UTC)
+
+
+def _require_same(postgres: int, parquet: int) -> None:
+    if postgres != parquet:
+        msg = f"Parquet got {parquet} rows but Postgres got {postgres}"
+        raise RuntimeError(msg)
+
+
 def _records(
     lake: Lake, manifest: Manifest, files: tuple[str, ...], parse: Parser | None
 ) -> Iterator[dict[str, Any]]:
@@ -176,11 +197,23 @@ def _records(
 class BronzeLoader:
     """Loads partitions from a lake into bronze tables of one database."""
 
-    def __init__(self, lake: Lake, connection: Connection[Any]) -> None:
-        """Read from ``lake`` and write through ``connection``."""
+    def __init__(
+        self,
+        lake: Lake,
+        connection: Connection[Any],
+        parquet: BronzeParquet | None = None,
+        now: Callable[[], datetime] = utc_now,
+    ) -> None:
+        """Read from ``lake`` and write through ``connection``.
+
+        With ``parquet``, every loaded partition is also written to its bronze
+        Parquet file, stamped with ``now()`` as ``loaded_at``.
+        """
         self._lake = lake
         self._store = ManifestStore(lake)
         self._connection = connection
+        self._parquet = parquet
+        self._now = now
 
     def load_partition(
         self, partition: Partition, schema_version: int, parse: Parser | None = None
@@ -214,24 +247,25 @@ class BronzeLoader:
         if run is None:
             msg = "manifest has no complete run"
             raise ValueError(msg)
-        table = table_identifier(partition.source, partition.dataset)
         records = _records(self._lake, manifest, files, parse)
         ensure_table(self._connection, partition.source, partition.dataset)
-        lock = table_name(partition.source, partition.dataset)
-        with self._connection.transaction(), self._connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
-                (lock, partition.key),
-            )
-            cursor.execute(
-                sql.SQL("DELETE FROM {} WHERE partition_key = %s").format(table),
-                (partition.key,),
-            )
-            counts = self._stage(cursor, records)
-            counts.kept = self._insert(
-                cursor, table, partition, run.run_id, manifest.schema_version
-            )
-            counts.dropped = counts.staged - counts.kept
+        writer = (
+            nullcontext(None)
+            if self._parquet is None
+            else self._parquet.writer(partition, run.run_id, self._now())
+        )
+        with writer as parquet:
+            try:
+                counts = self._replace(manifest, run.run_id, records, parquet)
+            except Exception:
+                if parquet is not None and parquet.uploaded:
+                    logger.warning(
+                        "%s: Postgres did not commit run %s after its Parquet file "
+                        "was uploaded; the file stays as a newer snapshot",
+                        partition,
+                        run.run_id,
+                    )
+                raise
         logger.info(
             "%s loaded run %s: %d records, %d duplicates dropped, "
             "%d NUL characters removed, %d non-finite numbers set to null",
@@ -252,8 +286,40 @@ class BronzeLoader:
             counts.non_finite,
         )
 
+    def _replace(
+        self,
+        manifest: Manifest,
+        run_id: str,
+        records: Iterator[dict[str, Any]],
+        parquet: PartitionWriter | None,
+    ) -> _Counts:
+        partition = manifest.partition
+        table = table_identifier(partition.source, partition.dataset)
+        lock = table_name(partition.source, partition.dataset)
+        with self._connection.transaction(), self._connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_advisory_xact_lock(hashtext(%s), hashtext(%s))",
+                (lock, partition.key),
+            )
+            cursor.execute(
+                sql.SQL("DELETE FROM {} WHERE partition_key = %s").format(table),
+                (partition.key,),
+            )
+            counts = self._stage(cursor, records, parquet)
+            counts.kept = self._insert(
+                cursor, table, partition, run_id, manifest.schema_version
+            )
+            counts.dropped = counts.staged - counts.kept
+            if parquet is not None:
+                _require_same(counts.kept, parquet.count())
+                _require_same(counts.kept, parquet.write())
+        return counts
+
     def _stage(
-        self, cursor: psycopg.Cursor[Any], records: Iterator[dict[str, Any]]
+        self,
+        cursor: psycopg.Cursor[Any],
+        records: Iterator[dict[str, Any]],
+        parquet: PartitionWriter | None,
     ) -> _Counts:
         cursor.execute(
             sql.SQL(
@@ -268,7 +334,10 @@ class BronzeLoader:
         with cursor.copy(statement) as copy:
             for number, record in enumerate(records, start=1):
                 payload = canonical_json(record, counts)
-                copy.write_row((number, payload, payload_hash(payload)))
+                digest = payload_hash(payload)
+                copy.write_row((number, payload, digest))
+                if parquet is not None:
+                    parquet.add(number, payload, digest)
                 counts.staged += 1
         return counts
 

@@ -10,7 +10,13 @@ from fake_source.database import (
     drop_source_tables,
     unique_source,
 )
-from fake_source.lake import PrefixedLake, connect_minio, minio_settings
+from fake_source.lake import (
+    PrefixedLake,
+    connect_minio,
+    minio_settings,
+    prefixed_parquet,
+)
+from foz_bronze.parquet import BronzeParquet
 from foz_lake import LakeClient
 from psycopg import Connection
 
@@ -24,6 +30,12 @@ def minio() -> LakeClient:
 @pytest.fixture
 def lake(minio: LakeClient) -> PrefixedLake:
     return PrefixedLake(minio)
+
+
+@pytest.fixture
+def parquet(lake: PrefixedLake) -> Iterator[BronzeParquet]:
+    with prefixed_parquet(lake) as store:
+        yield store
 
 
 @pytest.fixture
