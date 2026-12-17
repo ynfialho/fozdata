@@ -11,7 +11,7 @@ the manifest. The examples use the environment `staging` and the daily item
 | Name | Type | Example | Notes |
 | --- | --- | --- | --- |
 | `environment` | lowercase kebab-case | `staging` | Railway environment and GitHub environment of the same name |
-| `secrets` | list of variable names | `LUME_CGU_API_KEY` | every name under `secrets` in the manifest; values come from the user, or for `LUME_PORTAL_API_KEY` from a `pro` key issued in the API container (`deploy/README.md`, The portal) |
+| `secrets` | list of variable names | `FOZ_CGU_API_KEY` | every name under `secrets` in the manifest; values come from the user, or for `FOZ_PORTAL_API_KEY` from a `pro` key issued in the API container (`deploy/README.md`, The portal) |
 
 ## Preconditions
 
@@ -44,7 +44,7 @@ password need a human decision. This playbook never takes them.
    - `renames` for services that already exist under an old name;
    - `retired` for services the manifest no longer has. They are stopped,
      never deleted; deleting one needs the user's confirmation. Example: a `staging` override that drops
-   `acme_weather:daily_readings` from `LUME_JOBS_DAILY`.
+   `acme_weather:daily_readings` from `FOZ_JOBS_DAILY`.
    Confirm: `uv run pytest tests/test_provision.py` exits 0.
 3. **Dry run.** Nothing changes in this step.
    Confirm: `deploy/railway/provision.sh --dry-run <environment>`
@@ -78,14 +78,14 @@ password need a human decision. This playbook never takes them.
      returns 200 and the plan.
    - Portal: `curl -fsS https://<web-domain>/robots.txt` (the domain comes from
      `railway domain list --service web --environment <environment> --json`)
-     answers `Disallow: /` unless the environment sets `LUME_PORTAL_INDEXING=true`,
+     answers `Disallow: /` unless the environment sets `FOZ_PORTAL_INDEXING=true`,
      and `/fornecedor/<cnpj>` of a supplier the API knows answers 200.
    - Revoke the key in the same shell:
      `UPDATE billing.api_keys SET revoked_at = now() WHERE id = <key_id>`. The
      API caches keys for up to 60 seconds.
    Confirm: after 60 seconds, the same `/v1/me` call returns 401.
 8. **Scheduled job.** Start `pipeline` once with *Run now* in the dashboard (or
-   the `run-cron` MCP tool). The daily part runs only at `LUME_JOBS_DAILY_HOUR`.
+   the `run-cron` MCP tool). The daily part runs only at `FOZ_JOBS_DAILY_HOUR`.
    To check it outside that hour, set the variable to the current UTC hour for
    one run, then set it back.
    Confirm: `railway logs --service pipeline --environment <environment> --lines 200`

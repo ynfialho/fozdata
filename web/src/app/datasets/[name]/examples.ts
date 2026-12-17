@@ -1,4 +1,4 @@
-export const KEY_PLACEHOLDER = "$LUME_API_KEY";
+export const KEY_PLACEHOLDER = "$FOZ_API_KEY";
 export const EXAMPLE_CNPJ = "00000000000191";
 const SNAPSHOT_SUFFIX = "/snapshots";
 
@@ -51,7 +51,7 @@ export function pythonExample(apiUrl: string, dataset: string, filters: string[]
     "import requests",
     "",
     `API_URL = "${apiUrl}"`,
-    `HEADERS = {"Authorization": f"Bearer {os.environ['LUME_API_KEY']}"}`,
+    `HEADERS = {"Authorization": f"Bearer {os.environ['FOZ_API_KEY']}"}`,
     "",
     "",
     "def sync(cursor=None):",

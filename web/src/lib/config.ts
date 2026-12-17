@@ -59,14 +59,14 @@ export function publicApiUrlOf(apiDocsUrl: string, siteUrl: string): string {
 }
 
 export function loadConfig(): PortalConfig {
-  const apiUrl = required("LUME_PORTAL_API_URL").replace(/\/+$/, "");
-  const apiDocsUrl = process.env["LUME_PORTAL_API_DOCS_URL"] || `${apiUrl}${OPENAPI_SUFFIX}`;
-  const siteUrl = (process.env["LUME_PORTAL_SITE_URL"] ?? "http://localhost:3000").replace(/\/+$/, "");
-  const alerts = process.env["LUME_PORTAL_ALERTS_URL"] ?? "";
-  const flag = process.env["LUME_PORTAL_SHOW_SANCTIONS"] ?? "";
+  const apiUrl = required("FOZ_PORTAL_API_URL").replace(/\/+$/, "");
+  const apiDocsUrl = process.env["FOZ_PORTAL_API_DOCS_URL"] || `${apiUrl}${OPENAPI_SUFFIX}`;
+  const siteUrl = (process.env["FOZ_PORTAL_SITE_URL"] ?? "http://localhost:3000").replace(/\/+$/, "");
+  const alerts = process.env["FOZ_PORTAL_ALERTS_URL"] ?? "";
+  const flag = process.env["FOZ_PORTAL_SHOW_SANCTIONS"] ?? "";
   return {
     apiUrl,
-    apiKey: required("LUME_PORTAL_API_KEY"),
+    apiKey: required("FOZ_PORTAL_API_KEY"),
     siteUrl,
     apiDocsUrl,
     publicApiUrl: publicApiUrlOf(apiDocsUrl, siteUrl),
@@ -78,11 +78,11 @@ export function loadConfig(): PortalConfig {
 // The login throttle and the concurrent-login cap live in the memory of each
 // process: with N replicas the limits apply N times. Dev runs one replica.
 export function loadAuthConfig(): AuthConfig {
-  const siteUrl = (process.env["LUME_PORTAL_SITE_URL"] ?? "http://localhost:3000").replace(/\/+$/, "");
+  const siteUrl = (process.env["FOZ_PORTAL_SITE_URL"] ?? "http://localhost:3000").replace(/\/+$/, "");
   return {
-    user: required("LUME_PORTAL_AUTH_USER"),
-    passwordHash: required("LUME_PORTAL_AUTH_PASSWORD_HASH"),
-    sessionSecret: required("LUME_PORTAL_SESSION_SECRET"),
+    user: required("FOZ_PORTAL_AUTH_USER"),
+    passwordHash: required("FOZ_PORTAL_AUTH_PASSWORD_HASH"),
+    sessionSecret: required("FOZ_PORTAL_SESSION_SECRET"),
     secureCookie: secureCookie(siteUrl),
     siteUrl,
   };

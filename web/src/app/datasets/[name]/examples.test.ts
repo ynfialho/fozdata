@@ -20,7 +20,7 @@ describe("call examples", () => {
   it("call the public URL with the key placeholder and the cursor", () => {
     const curl = curlExample(API, "awards", ["uf"]);
     expect(curl).toContain(`"${API}/v1/datasets/awards?uf=SP&limit=1000"`);
-    expect(curl).toContain("Bearer $LUME_API_KEY");
+    expect(curl).toContain("Bearer $FOZ_API_KEY");
     expect(curl).toContain("cursor=<next_cursor>");
   });
 
@@ -30,6 +30,6 @@ describe("call examples", () => {
     expect(python).toContain("/v1/datasets/contracts");
     expect(python).toContain(`params = {"limit": 1000}`);
     expect(python).toContain(`cursor = page["next_cursor"] or cursor`);
-    expect(python).toContain(`os.environ['LUME_API_KEY']`);
+    expect(python).toContain(`os.environ['FOZ_API_KEY']`);
   });
 });

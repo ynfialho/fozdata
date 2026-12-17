@@ -144,10 +144,10 @@ async def test_app_from_settings_serves_and_flushes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     prefix = unique_prefix()
-    monkeypatch.setenv("LUME_DATABASE_URL", billing_db)
-    monkeypatch.setenv("LUME_VALKEY_URL", redis_url)
-    monkeypatch.setenv("LUME_API_REDIS_PREFIX", prefix)
-    monkeypatch.setenv("LUME_API_FLUSH_INTERVAL_SECONDS", FLUSH_INTERVAL)
+    monkeypatch.setenv("FOZ_DATABASE_URL", billing_db)
+    monkeypatch.setenv("FOZ_VALKEY_URL", redis_url)
+    monkeypatch.setenv("FOZ_API_REDIS_PREFIX", prefix)
+    monkeypatch.setenv("FOZ_API_FLUSH_INTERVAL_SECONDS", FLUSH_INTERVAL)
     issued = await stack.key("free")
     app = create_app_from_settings()
     try:
@@ -291,9 +291,9 @@ async def test_open_connections_closes_the_pool_when_migrations_fail(
 async def test_shutdown_closes_connections_when_the_last_flush_fails(
     billing_db: str, redis_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("LUME_DATABASE_URL", billing_db)
-    monkeypatch.setenv("LUME_VALKEY_URL", redis_url)
-    monkeypatch.setenv("LUME_API_REDIS_PREFIX", unique_prefix())
+    monkeypatch.setenv("FOZ_DATABASE_URL", billing_db)
+    monkeypatch.setenv("FOZ_VALKEY_URL", redis_url)
+    monkeypatch.setenv("FOZ_API_REDIS_PREFIX", unique_prefix())
     app = create_app_from_settings()
 
     async def failing() -> list[Any]:

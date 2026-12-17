@@ -7,7 +7,7 @@ a primary-key lookup. Each step runs in a new process on a new connection, so
 no cache is shared and the reported peak RSS belongs to that step alone. The
 scratch prefix is deleted at the end.
 
-Credentials come from the ``LUME_LAKE_*`` and ``LUME_DATABASE_URL`` settings
+Credentials come from the ``FOZ_LAKE_*`` and ``FOZ_DATABASE_URL`` settings
 and are never printed.
 
 Usage:
@@ -54,7 +54,7 @@ class LakeTarget:
 def lake_target(settings: Settings) -> LakeTarget:
     """Build the bucket target from settings, failing when credentials are unset."""
     if settings.lake_access_key is None or settings.lake_secret_key is None:
-        msg = "LUME_LAKE_ACCESS_KEY and LUME_LAKE_SECRET_KEY must be set"
+        msg = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
         raise ValueError(msg)
     url = urlsplit(settings.lake_endpoint_url or "https://s3.amazonaws.com")
     return LakeTarget(

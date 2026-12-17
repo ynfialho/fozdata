@@ -15,4 +15,4 @@ ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
 WORKDIR /app
 USER foz
 EXPOSE 8000
-CMD ["sh", "-c", "exec uvicorn foz_api.http.health:create_served_app --factory --host :: --port ${PORT:-8000} --workers ${LUME_API_WORKERS:-2} --proxy-headers --forwarded-allow-ips '*' --no-server-header"]
+CMD ["sh", "-c", "exec uvicorn foz_api.http.health:create_served_app --factory --host :: --port ${PORT:-8000} --workers ${FOZ_API_WORKERS:-2} --proxy-headers --forwarded-allow-ips '*' --no-server-header"]

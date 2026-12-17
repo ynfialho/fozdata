@@ -458,7 +458,7 @@ ApiSettingsLoader = Callable[[], ApiSettings]
 
 
 def lake_from_settings() -> FileLake:
-    """Return the lake configured by LUME_LAKE_* settings."""
+    """Return the lake configured by FOZ_LAKE_* settings."""
     return LakeClient.from_settings(Settings.load())
 
 

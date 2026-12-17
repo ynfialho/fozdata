@@ -17,12 +17,12 @@ SCRIPT = REPO / "deploy" / "railway" / "provision.sh"
 MANIFEST = REPO / "deploy" / "railway" / "environment.toml"
 SAMPLE_VALUE = "s3cr3t-value-never-printed"
 WEB_SECRETS = {
-    "LUME_PORTAL_API_KEY": SAMPLE_VALUE,
-    "LUME_PORTAL_AUTH_USER": SAMPLE_VALUE,
-    "LUME_PORTAL_AUTH_PASSWORD_HASH": SAMPLE_VALUE,
-    "LUME_PORTAL_SESSION_SECRET": SAMPLE_VALUE,
+    "FOZ_PORTAL_API_KEY": SAMPLE_VALUE,
+    "FOZ_PORTAL_AUTH_USER": SAMPLE_VALUE,
+    "FOZ_PORTAL_AUTH_PASSWORD_HASH": SAMPLE_VALUE,
+    "FOZ_PORTAL_SESSION_SECRET": SAMPLE_VALUE,
 }
-SECRETS = {"LUME_CGU_API_KEY": SAMPLE_VALUE, **WEB_SECRETS}
+SECRETS = {"FOZ_CGU_API_KEY": SAMPLE_VALUE, **WEB_SECRETS}
 PROJECT = "lumescope"
 MISSING_SECRET = 3
 USAGE = 2
@@ -168,7 +168,7 @@ class Fake:
         environ = {
             key: value
             for key, value in os.environ.items()
-            if not key.startswith("LUME_")
+            if not key.startswith("FOZ_")
         }
         return {
             **environ,
@@ -229,15 +229,15 @@ def test_manifest_services_match_the_deploy_folders() -> None:
 def test_prod_overrides_the_daily_list_and_dev_takes_a_sample() -> None:
     config = manifest()
     environments: dict[str, Any] = config["environments"]
-    base: str = config["services"]["pipeline"]["variables"]["LUME_JOBS_DAILY"]
+    base: str = config["services"]["pipeline"]["variables"]["FOZ_JOBS_DAILY"]
     prod: dict[str, str] = environments["prod"]["services"]["pipeline"]["variables"]
     assert "receita_cnpj" not in base
-    assert "receita_cnpj" in prod["LUME_JOBS_DAILY"]
+    assert "receita_cnpj" in prod["FOZ_JOBS_DAILY"]
     dev: dict[str, str] = environments["dev"]["services"]["pipeline"]["variables"]
-    assert "LUME_JOBS_DAILY" not in dev
-    assert dev["LUME_JOBS_MAX_RECORDS"] == "500"
-    assert "LUME_JOBS_MAX_RECORDS" not in base_variables(config)
-    assert "LUME_JOBS_MAX_RECORDS" not in prod
+    assert "FOZ_JOBS_DAILY" not in dev
+    assert dev["FOZ_JOBS_MAX_RECORDS"] == "500"
+    assert "FOZ_JOBS_MAX_RECORDS" not in base_variables(config)
+    assert "FOZ_JOBS_MAX_RECORDS" not in prod
 
 
 def base_variables(config: dict[str, Any]) -> dict[str, str]:
@@ -251,12 +251,12 @@ def test_fresh_environment_is_created_with_everything(empty: Fake) -> None:
     assert "environment dev matches environment.toml" in result.stdout
     services = empty.services("dev")
     assert sorted(services) == sorted(["Postgres", "Redis", *app_services()])
-    assert services["pipeline"]["LUME_CGU_API_KEY"] == SAMPLE_VALUE
-    assert services["pipeline"]["LUME_DATABASE_URL"] == "${{Postgres.DATABASE_URL}}"
-    assert "receita_cnpj" not in services["pipeline"]["LUME_JOBS_DAILY"]
-    assert services["api"]["LUME_API_WORKERS"] == "2"
-    assert services["pipeline"]["LUME_JOBS_MAX_RECORDS"] == "500"
-    assert "LUME_CGU_API_KEY" not in services["api"]
+    assert services["pipeline"]["FOZ_CGU_API_KEY"] == SAMPLE_VALUE
+    assert services["pipeline"]["FOZ_DATABASE_URL"] == "${{Postgres.DATABASE_URL}}"
+    assert "receita_cnpj" not in services["pipeline"]["FOZ_JOBS_DAILY"]
+    assert services["api"]["FOZ_API_WORKERS"] == "2"
+    assert services["pipeline"]["FOZ_JOBS_MAX_RECORDS"] == "500"
+    assert "FOZ_CGU_API_KEY" not in services["api"]
     assert empty.state["environments"]["dev"]["buckets"] == ["lake"]
     assert SAMPLE_VALUE not in result.stdout + result.stderr
     assert SAMPLE_VALUE not in empty.log_path.read_text()
@@ -265,9 +265,9 @@ def test_fresh_environment_is_created_with_everything(empty: Fake) -> None:
 def test_prod_gets_its_override(empty: Fake) -> None:
     result = empty.run("prod", secrets=SECRETS)
     assert result.returncode == 0, result.stderr
-    assert "receita_cnpj" in empty.services("prod")["pipeline"]["LUME_JOBS_DAILY"]
-    assert "LUME_JOBS_MAX_RECORDS" not in empty.services("prod")["pipeline"]
-    assert empty.services("prod")["pipeline"]["LUME_JOBS_LOOKBACK_DAYS"] == "7"
+    assert "receita_cnpj" in empty.services("prod")["pipeline"]["FOZ_JOBS_DAILY"]
+    assert "FOZ_JOBS_MAX_RECORDS" not in empty.services("prod")["pipeline"]
+    assert empty.services("prod")["pipeline"]["FOZ_JOBS_LOOKBACK_DAYS"] == "7"
 
 
 def test_web_holds_only_its_own_variables_and_a_public_domain(empty: Fake) -> None:
@@ -278,12 +278,12 @@ def test_web_holds_only_its_own_variables_and_a_public_domain(empty: Fake) -> No
         [*manifest()["services"]["web"]["variables"], *WEB_SECRETS]
     )
     assert all(web[name] == SAMPLE_VALUE for name in WEB_SECRETS)
-    assert web["LUME_PORTAL_SHOW_SANCTIONS"] == "false"
-    assert web["LUME_PORTAL_INDEXING"] == "false"
-    assert web["LUME_PORTAL_API_URL"].startswith(
+    assert web["FOZ_PORTAL_SHOW_SANCTIONS"] == "false"
+    assert web["FOZ_PORTAL_INDEXING"] == "false"
+    assert web["FOZ_PORTAL_API_URL"].startswith(
         "http://${{api.RAILWAY_PRIVATE_DOMAIN}}"
     )
-    assert web["LUME_PORTAL_SITE_URL"] == "https://${{RAILWAY_PUBLIC_DOMAIN}}"
+    assert web["FOZ_PORTAL_SITE_URL"] == "https://${{RAILWAY_PUBLIC_DOMAIN}}"
     assert empty.state["domains"] == {"dev/web": ["dev-web.up.railway.app"]}
     for service in ("api", "pipeline"):
         assert not set(WEB_SECRETS) & set(empty.services("dev")[service])
@@ -293,8 +293,8 @@ def test_prod_lets_search_engines_in_and_keeps_sanctions_off(empty: Fake) -> Non
     result = empty.run("prod", secrets=SECRETS)
     assert result.returncode == 0, result.stderr
     web = empty.services("prod")["web"]
-    assert web["LUME_PORTAL_INDEXING"] == "true"
-    assert web["LUME_PORTAL_SHOW_SANCTIONS"] == "false"
+    assert web["FOZ_PORTAL_INDEXING"] == "true"
+    assert web["FOZ_PORTAL_SHOW_SANCTIONS"] == "false"
 
 
 def test_existing_domain_is_kept(tmp_path: Path) -> None:
@@ -330,13 +330,13 @@ def test_dry_run_changes_nothing(empty: Fake) -> None:
     assert "would create environment dev" in result.stdout
     assert "would add service pipeline" in result.stdout
     assert "would add a public domain to service web" in result.stdout
-    assert "would set secret pipeline LUME_CGU_API_KEY" in result.stdout
+    assert "would set secret pipeline FOZ_CGU_API_KEY" in result.stdout
     assert result.stdout.strip().endswith("dry run: nothing changed")
     assert SAMPLE_VALUE not in result.stdout
 
 
 def test_rename_keeps_the_service_and_its_variables(tmp_path: Path) -> None:
-    existing = {"LUME_CGU_API_KEY": "kept", "LUME_JOBS_LOOKBACK_DAYS": "3"}
+    existing = {"FOZ_CGU_API_KEY": "kept", "FOZ_JOBS_LOOKBACK_DAYS": "3"}
     fake = Fake(
         tmp_path,
         {
@@ -351,13 +351,13 @@ def test_rename_keeps_the_service_and_its_variables(tmp_path: Path) -> None:
     dry = fake.run("--dry-run", "dev")
     assert "would rename service ingest to pipeline" in dry.stdout
     assert "would add service pipeline" not in dry.stdout
-    assert "LUME_CGU_API_KEY" not in dry.stdout + dry.stderr
+    assert "FOZ_CGU_API_KEY" not in dry.stdout + dry.stderr
     result = fake.run("dev", secrets=WEB_SECRETS)
     assert result.returncode == 0, result.stderr
     services = fake.services("dev")
     assert "ingest" not in services
-    assert services["pipeline"]["LUME_CGU_API_KEY"] == "kept"
-    assert services["pipeline"]["LUME_JOBS_LOOKBACK_DAYS"] == "2"
+    assert services["pipeline"]["FOZ_CGU_API_KEY"] == "kept"
+    assert services["pipeline"]["FOZ_JOBS_LOOKBACK_DAYS"] == "2"
     adds = [
         call for call in fake.calls() if call[:3] == ["add", "--service", "pipeline"]
     ]
@@ -373,16 +373,16 @@ def test_secret_from_stdin(empty: Fake) -> None:
         ),
     )
     assert result.returncode == 0, result.stderr
-    assert empty.services("dev")["pipeline"]["LUME_CGU_API_KEY"] == SAMPLE_VALUE
+    assert empty.services("dev")["pipeline"]["FOZ_CGU_API_KEY"] == SAMPLE_VALUE
     web = empty.services("dev")["web"]
     assert all(web[name] == SAMPLE_VALUE for name in WEB_SECRETS)
     assert SAMPLE_VALUE not in result.stdout + result.stderr
 
 
 def test_stdin_is_ignored_without_the_flag(empty: Fake) -> None:
-    result = empty.run("dev", stdin=f"LUME_CGU_API_KEY={SAMPLE_VALUE}\n")
+    result = empty.run("dev", stdin=f"FOZ_CGU_API_KEY={SAMPLE_VALUE}\n")
     assert result.returncode == MISSING_SECRET
-    assert "LUME_CGU_API_KEY" not in empty.services("dev")["pipeline"]
+    assert "FOZ_CGU_API_KEY" not in empty.services("dev")["pipeline"]
 
 
 def test_open_stdin_without_the_flag_does_not_hang(empty: Fake) -> None:
@@ -403,9 +403,9 @@ def test_open_stdin_without_the_flag_does_not_hang(empty: Fake) -> None:
 def test_missing_secret_applies_the_rest_and_exits_3(empty: Fake) -> None:
     result = empty.run("dev")
     assert result.returncode == MISSING_SECRET
-    assert "missing secret pipeline LUME_CGU_API_KEY" in result.stderr
-    assert "missing secret web LUME_PORTAL_AUTH_PASSWORD_HASH" in result.stderr
-    assert empty.services("dev")["api"]["LUME_API_WORKERS"] == "2"
+    assert "missing secret pipeline FOZ_CGU_API_KEY" in result.stderr
+    assert "missing secret web FOZ_PORTAL_AUTH_PASSWORD_HASH" in result.stderr
+    assert empty.services("dev")["api"]["FOZ_API_WORKERS"] == "2"
 
 
 def test_never_deletes(empty: Fake) -> None:

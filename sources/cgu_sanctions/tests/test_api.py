@@ -27,7 +27,7 @@ Maker = Callable[..., dict[str, Any]]
 
 
 def test_key_is_sent_in_its_header(respx_mock: respx.MockRouter) -> None:
-    settings = CguSettings.model_validate({"LUME_CGU_API_KEY": "k-123"})
+    settings = CguSettings.model_validate({"FOZ_CGU_API_KEY": "k-123"})
     route = respx_mock.get(URL).respond(200, json=[])
     with HttpClient(build_http_config(settings)) as client:
         assert read_page(client, "/api-de-dados/ceis", 1) == []
@@ -36,18 +36,18 @@ def test_key_is_sent_in_its_header(respx_mock: respx.MockRouter) -> None:
 
 
 def test_key_defaults_to_empty(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.delenv("LUME_CGU_API_KEY", raising=False)
+    monkeypatch.delenv("FOZ_CGU_API_KEY", raising=False)
     monkeypatch.chdir(tmp_path)
     assert CguSettings.model_validate({}).api_key.get_secret_value() == ""
 
 
 def test_key_is_read_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LUME_CGU_API_KEY", "from-env")
+    monkeypatch.setenv("FOZ_CGU_API_KEY", "from-env")
     assert CguSettings().api_key.get_secret_value() == "from-env"
 
 
 def test_key_never_appears_in_repr() -> None:
-    settings = CguSettings.model_validate({"LUME_CGU_API_KEY": "k-123"})
+    settings = CguSettings.model_validate({"FOZ_CGU_API_KEY": "k-123"})
     assert "k-123" not in repr(settings)
 
 
@@ -120,7 +120,7 @@ def test_rejected_key_is_a_configuration_error(
     status: int, respx_mock: respx.MockRouter, http: HttpClient
 ) -> None:
     respx_mock.get(URL).respond(status)
-    with pytest.raises(CguConfigError, match="LUME_CGU_API_KEY"):
+    with pytest.raises(CguConfigError, match="FOZ_CGU_API_KEY"):
         read_page(http, "/api-de-dados/ceis", 1)
 
 

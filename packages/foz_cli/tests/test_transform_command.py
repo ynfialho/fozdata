@@ -103,25 +103,25 @@ def count_rows(url: str, source: str, dataset: str) -> int:
 
 def test_environment_splits_the_database_url() -> None:
     environment = dbt_environment(URL)
-    assert environment["LUME_DBT_HOST"] == "db.local"
-    assert environment["LUME_DBT_PORT"] == "6543"
-    assert environment["LUME_DBT_USER"] == "foz"
-    assert environment["LUME_DBT_PASSWORD"] == DECODED_AT_SIGN
-    assert environment["LUME_DBT_DBNAME"] == "lake"
+    assert environment["FOZ_DBT_HOST"] == "db.local"
+    assert environment["FOZ_DBT_PORT"] == "6543"
+    assert environment["FOZ_DBT_USER"] == "foz"
+    assert environment["FOZ_DBT_PASSWORD"] == DECODED_AT_SIGN
+    assert environment["FOZ_DBT_DBNAME"] == "lake"
     assert environment["DO_NOT_TRACK"] == "1"
 
 
 def test_environment_defaults_the_port_and_password() -> None:
     environment = dbt_environment("postgres://foz@db.local/lake")
-    assert environment["LUME_DBT_PORT"] == "5432"
-    assert environment["LUME_DBT_PASSWORD"] == ""
-    assert environment["LUME_DBT_SSLMODE"] == "prefer"
+    assert environment["FOZ_DBT_PORT"] == "5432"
+    assert environment["FOZ_DBT_PASSWORD"] == ""
+    assert environment["FOZ_DBT_SSLMODE"] == "prefer"
 
 
 def test_environment_passes_ssl_and_timeout_parameters() -> None:
     environment = dbt_environment(f"{URL}?sslmode=require&connect_timeout=3")
-    assert environment["LUME_DBT_SSLMODE"] == "require"
-    assert environment["LUME_DBT_CONNECT_TIMEOUT"] == "3"
+    assert environment["FOZ_DBT_SSLMODE"] == "require"
+    assert environment["FOZ_DBT_CONNECT_TIMEOUT"] == "3"
 
 
 @pytest.mark.parametrize(
@@ -137,7 +137,7 @@ def test_environment_passes_ssl_and_timeout_parameters() -> None:
     ],
 )
 def test_environment_rejects_other_urls(url: str) -> None:
-    with pytest.raises(Exception, match="LUME_DATABASE_URL"):
+    with pytest.raises(Exception, match="FOZ_DATABASE_URL"):
         dbt_environment(url)
 
 
@@ -180,7 +180,7 @@ def test_command_runs_dbt_build_with_the_derived_environment() -> None:
     assert result.exit_code == 0, result.output
     ((arguments, environment),) = fake.calls
     assert arguments == dbt_arguments(PROJECT, False, ("gold",))
-    assert environment["LUME_DBT_DBNAME"] == "lake"
+    assert environment["FOZ_DBT_DBNAME"] == "lake"
     assert QUIET_ENV.items() <= environment.items()
 
 
@@ -198,7 +198,7 @@ def test_command_refuses_a_bad_url() -> None:
     )
     result = CliRunner().invoke(command, ["--project-dir", str(PROJECT)])
     assert result.exit_code == EXIT_USAGE
-    assert "LUME_DATABASE_URL" in result.output
+    assert "FOZ_DATABASE_URL" in result.output
 
 
 def test_registered_dataset_without_bronze_gets_an_empty_table_before_dbt(

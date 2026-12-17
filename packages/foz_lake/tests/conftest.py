@@ -16,14 +16,14 @@ RUN_PREFIX = f"tests/{uuid.uuid4().hex}/"
 
 @pytest.fixture(scope="session")
 def lake_settings() -> Iterator[Settings]:
-    endpoint = os.environ.get("LUME_LAKE_ENDPOINT_URL") or "http://localhost:9000"
+    endpoint = os.environ.get("FOZ_LAKE_ENDPOINT_URL") or "http://localhost:9000"
     if urlparse(endpoint).hostname not in LOCAL_HOSTS:
         pytest.fail(f"lake tests only run against a local MinIO, not {endpoint}")
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("LUME_LAKE_ENDPOINT_URL", endpoint)
-        patch.setenv("LUME_LAKE_BUCKET", "lumescope-lake")
-        patch.setenv("LUME_LAKE_ACCESS_KEY", "lumescope-dev")
-        patch.setenv("LUME_LAKE_SECRET_KEY", "lumescope-dev-secret")
+        patch.setenv("FOZ_LAKE_ENDPOINT_URL", endpoint)
+        patch.setenv("FOZ_LAKE_BUCKET", "lumescope-lake")
+        patch.setenv("FOZ_LAKE_ACCESS_KEY", "lumescope-dev")
+        patch.setenv("FOZ_LAKE_SECRET_KEY", "lumescope-dev-secret")
         yield Settings.load(env_file=None)
 
 

@@ -96,7 +96,7 @@ def test_k6_runs_locally_or_in_its_image(
 @contextmanager
 def fake_server(workers: int, environment: Mapping[str, str]) -> Generator[str]:
     assert workers >= 1
-    assert environment["LUME_API_REDIS_PREFIX"].endswith(":")
+    assert environment["FOZ_API_REDIS_PREFIX"].endswith(":")
     yield "http://127.0.0.1:8123"
 
 

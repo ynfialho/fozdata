@@ -76,7 +76,7 @@ def read_page(http: HttpClient, path: str, page: int) -> list[dict[str, Any]]:
         body = b"".join(http.get_stream(path, {PAGE_PARAM: str(page)}))
     except HttpStatusError as error:
         if error.status in UNAUTHORIZED:
-            msg = "LUME_CGU_API_KEY is missing, empty or rejected by the API"
+            msg = "FOZ_CGU_API_KEY is missing, empty or rejected by the API"
             raise CguConfigError(msg) from error
         raise
     if not body.strip():

@@ -4,11 +4,11 @@ services:
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_USER: ${LUME_POSTGRES_USER:-lumescope}
-      POSTGRES_PASSWORD: ${LUME_POSTGRES_PASSWORD:-lumescope-dev}
-      POSTGRES_DB: ${LUME_POSTGRES_DB:-lumescope}
+      POSTGRES_USER: ${FOZ_POSTGRES_USER:-lumescope}
+      POSTGRES_PASSWORD: ${FOZ_POSTGRES_PASSWORD:-lumescope-dev}
+      POSTGRES_DB: ${FOZ_POSTGRES_DB:-lumescope}
     ports:
-      - "127.0.0.1:${LUME_POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${FOZ_POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -20,7 +20,7 @@ services:
   valkey:
     image: valkey/valkey:8
     ports:
-      - "127.0.0.1:${LUME_VALKEY_PORT:-6379}:6379"
+      - "127.0.0.1:${FOZ_VALKEY_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
@@ -30,12 +30,12 @@ services:
   minio:
     image: bitnamilegacy/minio:2025.7.23-debian-12-r5
     environment:
-      MINIO_ROOT_USER: ${LUME_LAKE_ACCESS_KEY:-lumescope-dev}
-      MINIO_ROOT_PASSWORD: ${LUME_LAKE_SECRET_KEY:-lumescope-dev-secret}
-      MINIO_DEFAULT_BUCKETS: ${LUME_LAKE_BUCKET:-lumescope-lake}
+      MINIO_ROOT_USER: ${FOZ_LAKE_ACCESS_KEY:-lumescope-dev}
+      MINIO_ROOT_PASSWORD: ${FOZ_LAKE_SECRET_KEY:-lumescope-dev-secret}
+      MINIO_DEFAULT_BUCKETS: ${FOZ_LAKE_BUCKET:-lumescope-lake}
     ports:
-      - "127.0.0.1:${LUME_MINIO_PORT:-9000}:9000"
-      - "127.0.0.1:${LUME_MINIO_CONSOLE_PORT:-9001}:9001"
+      - "127.0.0.1:${FOZ_MINIO_PORT:-9000}:9000"
+      - "127.0.0.1:${FOZ_MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - minio-data:/bitnami/minio/data
     healthcheck:
