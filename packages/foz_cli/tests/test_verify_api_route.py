@@ -2,8 +2,13 @@
 
 import asyncio
 import json
-from collections.abc import Generator, Mapping
-from contextlib import AbstractContextManager, contextmanager, nullcontext
+from collections.abc import AsyncGenerator, Generator, Mapping
+from contextlib import (
+    AbstractContextManager,
+    asynccontextmanager,
+    contextmanager,
+    nullcontext,
+)
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -24,7 +29,7 @@ from foz_cli.verify.context import (
     SharedApi,
     no_api,
 )
-from foz_cli.verify.local_api import LocalApi
+from foz_cli.verify.local_api import LocalApi, hold_lifespan
 from foz_cli.verify.schema import ApiRouteItem
 from foz_datasets.registry import load_registry
 from foz_ingest.manifest import Lake
@@ -41,24 +46,40 @@ ROW = {**dict.fromkeys(FIELDS), **SYNC}
 class Canned:
     def __init__(self, reply: ApiReply) -> None:
         self.reply = reply
+        self.sent: list[tuple[str, str, bytes, dict[str, str]]] = []
 
-    def request(self, method: str, target: str) -> ApiReply:
-        assert (method, target.startswith("/v1/")) == ("GET", True)
+    def request(
+        self,
+        method: str,
+        target: str,
+        body: bytes = b"",
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiReply:
+        self.sent.append((method, target, body, dict(headers or {})))
         return self.reply
 
 
-def run(expect: str, reply: ApiReply) -> tuple[str, str]:
+def run(
+    expect: str, reply: ApiReply, extra: Mapping[str, object] | None = None
+) -> tuple[str, str]:
+    return run_with(expect, Canned(reply), extra)
+
+
+def run_with(
+    expect: str, client: Canned, extra: Mapping[str, object] | None = None
+) -> tuple[str, str]:
     item = ApiRouteItem.model_validate(
         {
             "id": "api.t",
             "kind": "api_route",
             "request": "GET /v1/datasets/awards",
             "expect": json.loads(expect),
+            **(extra or {}),
         }
     )
 
     def api() -> AbstractContextManager[ApiClient]:
-        return nullcontext(Canned(reply))
+        return nullcontext(client)
 
     def unused_lake() -> Lake:
         raise AssertionError
@@ -122,6 +143,50 @@ def test_a_single_record_reply_is_checked_as_one_record() -> None:
         run('{"schema": "awards"}', ApiReply(200, json.dumps(ROW).encode(), 0.0))[0]
         == PASSED
     )
+
+
+def test_a_json_body_and_headers_are_sent_with_the_request() -> None:
+    client = Canned(ApiReply(200, b"{}", 0.0))
+    extra = {
+        "request": "POST /mcp",
+        "body": {"method": "tools/list"},
+        "headers": {"Accept": "application/json"},
+    }
+    assert run_with('{"status": 200}', client, extra)[0] == PASSED
+    assert client.sent == [
+        (
+            "POST",
+            "/mcp",
+            b'{"method": "tools/list"}',
+            {"Accept": "application/json", "Content-Type": "application/json"},
+        )
+    ]
+
+
+def test_a_request_without_a_body_sends_none() -> None:
+    client = Canned(ApiReply(200, b"{}", 0.0))
+    run_with('{"status": 200}', client)
+    assert client.sent == [("GET", "/v1/datasets/awards", b"", {})]
+
+
+def test_a_text_missing_from_the_reply_fails() -> None:
+    reply = ApiReply(200, b'{"tools": [{"name": "search_catalog"}]}', 0.0)
+    assert run('{"contains": ["search_catalog"]}', reply) == (PASSED, "")
+    status, reasons = run('{"contains": ["search_catalog", "other"]}', reply)
+    assert status == FAILED
+    assert reasons == "reply lacks 'other'"
+
+
+def test_headers_cannot_replace_the_key() -> None:
+    with pytest.raises(ValueError, match="cannot set Authorization"):
+        ApiRouteItem.model_validate(
+            {
+                "id": "api.t",
+                "kind": "api_route",
+                "request": "GET /v1/me",
+                "headers": {"authorization": "Bearer x"},
+            }
+        )
 
 
 def test_a_context_without_an_api_is_a_usage_error() -> None:
@@ -208,3 +273,50 @@ async def test_closing_the_local_api_always_closes_its_connections(
     with pytest.raises(OSError):
         await api.close()
     assert closed == [True]
+
+
+class Probe:
+    def __init__(self) -> None:
+        self.entered_in: asyncio.Task[object] | None = None
+        self.exited_in: asyncio.Task[object] | None = None
+        self.exited = False
+
+    @asynccontextmanager
+    async def lifespan(self, app: FastAPI) -> AsyncGenerator[None]:
+        self.entered_in = asyncio.current_task()
+        try:
+            yield
+        finally:
+            self.exited_in = asyncio.current_task()
+            self.exited = True
+
+
+@pytest.mark.anyio
+async def test_the_lifespan_runs_in_one_task_until_the_api_closes() -> None:
+    probe = Probe()
+    app = FastAPI(lifespan=probe.lifespan)
+    ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    stop = asyncio.Event()
+    task = asyncio.create_task(hold_lifespan(app, ready, stop))
+    await ready
+    assert probe.entered_in is task
+    assert not probe.exited
+    stop.set()
+    await task
+    assert probe.exited_in is task
+
+
+@pytest.mark.anyio
+async def test_a_lifespan_that_fails_to_start_fails_the_open() -> None:
+    @asynccontextmanager
+    async def broken(app: FastAPI) -> AsyncGenerator[None]:
+        raise OSError
+        yield
+
+    ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+    task = asyncio.create_task(
+        hold_lifespan(FastAPI(lifespan=broken), ready, asyncio.Event())
+    )
+    with pytest.raises(OSError):
+        await ready
+    await task

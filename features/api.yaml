@@ -2,9 +2,9 @@
 # (see foz_cli.verify.local_api), over the gold tables `foz transform` built.
 # `schema` names a registry dataset: each record must carry its fields and
 # nothing outside them. The company lookup routes need a sample CNPJ and are
-# covered by packages/foz_api/tests until samples.yaml has one. The MCP server
-# at /mcp is covered by packages/foz_api/tests/test_mcp.py: an item needs a
-# POST with a JSON body and the app lifespan, which the runner lacks.
+# covered by packages/foz_api/tests until samples.yaml has one. `body` is sent
+# as JSON and `contains` texts must be in the reply; the runner keeps the app
+# lifespan up, so the MCP server answers at /mcp.
 - id: api.me
   kind: api_route
   request: GET /v1/me
@@ -51,3 +51,9 @@
   kind: api_route
   request: GET /v1/catalog
   expect: {status: 200, max_ms: 300, min_records: 1}
+- id: api.mcp.tools_list
+  kind: api_route
+  request: POST /mcp
+  headers: {Accept: "application/json, text/event-stream"}
+  body: {jsonrpc: "2.0", id: 1, method: tools/list, params: {}}
+  expect: {status: 200, max_ms: 300, contains: [search_catalog]}

@@ -20,7 +20,7 @@ Fields are top-level keys of a record (lake) or of the ``payload`` column
 
 import re
 import shlex
-from typing import Annotated, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
     BaseModel,
@@ -162,19 +162,32 @@ class ApiRouteExpect(_Strict):
     max_ms: int | None = Field(default=None, gt=0)
     response_schema: str | None = Field(default=None, alias="schema")
     min_records: int | None = Field(default=None, ge=0)
+    contains: tuple[Name, ...] = ()
 
 
 class ApiRouteItem(_Item):
     """Call an API route as a key of the scale plan and check the reply.
 
-    ``schema`` names a registry dataset: every record must carry its fields
-    and no field outside them (and the sync columns). ``min_records`` is the
-    least number of records in ``data``.
+    ``body`` is sent as JSON and ``headers`` are added to the request
+    (``Authorization`` is always the key of the run). ``schema`` names a
+    registry dataset: every record must carry its fields and no field outside
+    them (and the sync columns). ``min_records`` is the least number of
+    records in ``data``. ``contains`` texts must be in the reply body.
     """
 
     kind: Literal["api_route"]
     request: Annotated[str, StringConstraints(pattern=_REQUEST.pattern)]
+    body: dict[str, Any] | None = None
+    headers: dict[Name, str] = {}
     expect: ApiRouteExpect = ApiRouteExpect()
+
+    @field_validator("headers")
+    @classmethod
+    def _key_is_not_overridden(cls, value: dict[str, str]) -> dict[str, str]:
+        if any(name.lower() == "authorization" for name in value):
+            msg = "headers cannot set Authorization: the run's key is always used"
+            raise ValueError(msg)
+        return value
 
 
 class PageExpect(_Strict):

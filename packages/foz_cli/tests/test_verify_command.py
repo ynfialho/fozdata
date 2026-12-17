@@ -9,7 +9,7 @@
 """
 
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -300,7 +300,13 @@ class FakeApi:
     def __exit__(self, *exc: object) -> None:
         return None
 
-    def request(self, method: str, target: str) -> ApiReply:
+    def request(
+        self,
+        method: str,
+        target: str,
+        body: bytes = b"",
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiReply:
         self.calls.append(f"{method} {target}")
         return self.reply
 
@@ -447,7 +453,13 @@ class BrokenClose:
         msg = f"{self.name} will not close"
         raise OSError(msg)
 
-    def request(self, method: str, target: str) -> ApiReply:
+    def request(
+        self,
+        method: str,
+        target: str,
+        body: bytes = b"",
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiReply:
         return ApiReply(200, b"{}", 0.01)
 
 

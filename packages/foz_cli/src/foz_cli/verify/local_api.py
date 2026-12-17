@@ -4,14 +4,16 @@ It opens the configured Postgres and Valkey, applies the billing migrations,
 issues a key for the ``foz-verify`` account on the ``scale`` plan and calls
 the application through ASGI, so a check exercises the real routes, access
 control and metering without a server. The sync lag is zero: nothing writes
-gold while a check runs. On exit the key is revoked and the run's Redis keys
-are deleted.
+gold while a check runs. The application's lifespan runs in one task for the
+whole run, so what it starts (the MCP session manager) is up for every check.
+On exit the lifespan ends, the key is revoked and the run's Redis keys are
+deleted.
 """
 
 import asyncio
 import time
 import uuid
-from collections.abc import Generator, MutableMapping
+from collections.abc import Generator, Mapping, MutableMapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -52,12 +54,24 @@ class LocalApi:
     key_id: int
     prefix: str
     loop: asyncio.AbstractEventLoop
+    lifespan: asyncio.Task[None] | None = None
+    stop: asyncio.Event | None = None
 
-    def request(self, method: str, target: str) -> ApiReply:
+    def request(
+        self,
+        method: str,
+        target: str,
+        body: bytes = b"",
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiReply:
         """Call the application and time the call."""
-        return self.loop.run_until_complete(self._call(method, target))
+        return self.loop.run_until_complete(
+            self._call(method, target, body, headers or {})
+        )
 
-    async def _call(self, method: str, target: str) -> ApiReply:
+    async def _call(
+        self, method: str, target: str, body: bytes, headers: Mapping[str, str]
+    ) -> ApiReply:
         path, _, query = target.partition("?")
         scope: dict[str, Any] = {
             "type": "http",
@@ -69,7 +83,10 @@ class LocalApi:
             "raw_path": path.encode(),
             "query_string": query.encode(),
             "root_path": "",
-            "headers": [(b"authorization", f"Bearer {self.key}".encode())],
+            "headers": [
+                (b"authorization", f"Bearer {self.key}".encode()),
+                *((n.lower().encode(), v.encode()) for n, v in headers.items()),
+            ],
             "client": ("127.0.0.1", 50000),
             "server": ("verify", 80),
         }
@@ -82,7 +99,7 @@ class LocalApi:
             nonlocal delivered
             if not delivered:
                 delivered = True
-                return {"type": "http.request", "body": b"", "more_body": False}
+                return {"type": "http.request", "body": body, "more_body": False}
             await finished.wait()
             return {"type": "http.disconnect"}
 
@@ -101,9 +118,10 @@ class LocalApi:
         return ApiReply(status, b"".join(chunks), time.perf_counter() - started)
 
     async def close(self) -> None:
-        """Revoke the key, clear this run's counters, close the connections."""
+        """End the lifespan, revoke the key, clear counters, close connections."""
         services = self.app.state.services
         try:
+            await self._stop_lifespan()
             await self.connections.pool.execute(
                 "UPDATE billing.api_keys SET revoked_at = now() WHERE id = $1",
                 self.key_id,
@@ -113,6 +131,26 @@ class LocalApi:
             await script(args=[f"{self.prefix}*"])
         finally:
             await close_connections(self.connections, services.meter)
+
+    async def _stop_lifespan(self) -> None:
+        if self.lifespan is not None and self.stop is not None:
+            self.stop.set()
+            await self.lifespan
+
+
+async def hold_lifespan(
+    app: FastAPI, ready: asyncio.Future[None], stop: asyncio.Event
+) -> None:
+    """Run the app's lifespan in this task until ``stop``; ``ready`` marks start."""
+    try:
+        async with app.router.lifespan_context(app):
+            ready.set_result(None)
+            await stop.wait()
+    except BaseException as error:
+        if not ready.done():
+            ready.set_exception(error)
+            return
+        raise
 
 
 async def _open(loop: asyncio.AbstractEventLoop) -> LocalApi:
@@ -129,10 +167,16 @@ async def _open(loop: asyncio.AbstractEventLoop) -> LocalApi:
         app.state.datasets = DatasetAccess(connections.pool, registry, 0)
         async with connections.pool.acquire() as connection:
             issued = await create_key(connection, ACCOUNT, PLAN, "test")
+        ready: asyncio.Future[None] = loop.create_future()
+        stop = asyncio.Event()
+        lifespan = asyncio.create_task(hold_lifespan(app, ready, stop))
+        await ready
     except BaseException:
         await close_connections(connections, services.meter)
         raise
-    return LocalApi(app, connections, issued.key, issued.key_id, prefix, loop)
+    return LocalApi(
+        app, connections, issued.key, issued.key_id, prefix, loop, lifespan, stop
+    )
 
 
 @contextmanager

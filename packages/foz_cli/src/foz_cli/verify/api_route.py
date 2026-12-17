@@ -1,6 +1,7 @@
 """The ``api_route`` executor: call a route and check status, time and records.
 
-The request runs against the repository's own API (see ``local_api``). With
+The request runs against the repository's own API (see ``local_api``), with
+the item's JSON ``body`` and ``headers``. With
 ``schema: <dataset>`` every record of the reply's ``data`` (or the reply
 itself, for a single record) must carry all the dataset's registry fields and
 nothing outside them besides the sync columns; ``min_records`` is the least
@@ -12,7 +13,7 @@ from typing import Any, cast
 
 from foz_datasets.registry import SYNC_COLUMNS, DatasetSpec, load_registry
 
-from foz_cli.verify.context import PASSED, Context, Outcome, failed
+from foz_cli.verify.context import PASSED, ApiReply, Context, Outcome, failed
 from foz_cli.verify.schema import ApiRouteItem
 
 MS = 1000
@@ -51,11 +52,19 @@ def schema_problems(spec: DatasetSpec, records: list[dict[str, Any]]) -> list[st
     return problems[:5]
 
 
+def _reply(item: ApiRouteItem, context: Context) -> ApiReply:
+    method, _, target = item.request.partition(" ")
+    body = b"" if item.body is None else json.dumps(item.body).encode()
+    headers = dict(item.headers)
+    if item.body is not None:
+        headers.setdefault("Content-Type", "application/json")
+    with context.api() as client:
+        return client.request(method, target, body, headers)
+
+
 def check(item: ApiRouteItem, context: Context) -> Outcome:
     """Send the item's request and compare the reply with its expectations."""
-    method, _, target = item.request.partition(" ")
-    with context.api() as client:
-        reply = client.request(method, target)
+    reply = _reply(item, context)
     expect = item.expect
     reasons: list[str] = []
     if reply.status != expect.status:
@@ -63,16 +72,20 @@ def check(item: ApiRouteItem, context: Context) -> Outcome:
     elapsed = reply.seconds * MS
     if expect.max_ms is not None and elapsed > expect.max_ms:
         reasons.append(f"took {elapsed:.0f} ms, over {expect.max_ms} ms")
+    text = reply.body.decode(errors="replace")
+    reasons.extend(
+        f"reply lacks {needle!r}" for needle in expect.contains if needle not in text
+    )
     if reply.status == expect.status and (
         expect.response_schema or expect.min_records is not None
     ):
         try:
-            body = json.loads(reply.body)
+            document = json.loads(reply.body)
         except ValueError:
             return failed(
                 *reasons, "reply is not JSON", output=reply.body[:300].decode()
             )
-        records = records_of(body)
+        records = records_of(document)
         if records is None:
             return failed(*reasons, "data is not a list")
         if expect.min_records is not None and len(records) < expect.min_records:
@@ -85,5 +98,5 @@ def check(item: ApiRouteItem, context: Context) -> Outcome:
                 reasons.append(f"no records to check against {spec.name}")
             reasons.extend(schema_problems(spec, records))
     if reasons:
-        return failed(*reasons, output=reply.body[:300].decode(errors="replace"))
+        return failed(*reasons, output=text[:300])
     return Outcome(PASSED)
