@@ -19,7 +19,7 @@ The example values are fictitious: the `acme_weather` source does not exist.
 | `http.base_url` | URL | `https://api.example.org` | common root of every path the source calls |
 | `http.rate` | float, requests per second | `0.5` | measured in step 1, never above the upstream terms |
 | `http.max_retries` | int | `8` | enough backoff to outlast the upstream 429 penalty (step 1) |
-| `auth_env` | env var name or none | `LUME_ACME_WEATHER_API_KEY` | only when the upstream needs a key |
+| `auth_env` | env var name or none | `FOZ_ACME_WEATHER_API_KEY` | only when the upstream needs a key |
 | `sample_partition` | partition key | `2026-11-01` | one real, past partition, recorded as the cassette |
 
 ## Preconditions
@@ -152,7 +152,7 @@ Each step names the file it creates or changes and the command that confirms it.
    `source`: a frozen dataclass instance with `name="<source>"`, the
    `http_config` from step 4, the tuple of datasets and `timezone`, the IANA
    zone the upstream's dates are written in (such as `"America/Sao_Paulo"`;
-   `None` falls back to `LUME_TIMEZONE`).
+   `None` falls back to `FOZ_TIMEZONE`).
    Confirm: `uv run python -c "from foz_ingest.registry import load_sources; print(sorted(load_sources()))"`
    lists `<source>`.
 
@@ -207,7 +207,7 @@ Each step names the file it creates or changes and the command that confirms it.
    ```
 
    The script appends the day of the recording, in the source's declared
-   timezone (the fallback must match `LUME_TIMEZONE`), as the top-level
+   timezone (the fallback must match `FOZ_TIMEZONE`), as the top-level
    `recorded_on` key.
 
    `--cassette` replays with `today` set to the `recorded_on` of the
