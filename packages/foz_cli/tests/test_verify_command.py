@@ -15,21 +15,24 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import click
 import pytest
 from click.testing import CliRunner, Result
 from fake_source import FakeSource, RowsDataset, make_source
 from fake_source.clock import FakeClock
 from fake_source.database import connect_postgres
-from fake_source.lake import PrefixedLake
+from fake_source.lake import PrefixedLake, prefixed_parquet
 from fake_source.site import static_site
 from foz_bronze.loader import connect
 from foz_cli.main import Providers, build_cli
-from foz_cli.verify.context import ApiReply, WebSite
+from foz_cli.verify.bronze_table import audit_parquet
+from foz_cli.verify.context import ApiReply, Context, WebSite
+from foz_cli.verify.schema import BronzeTableItem
 from foz_common.types import Partition
 from foz_ingest.contract import Source
 from foz_ingest.registry import Registry
 from foz_ingest.runner import RunnerConfig
-from psycopg import Connection
+from psycopg import Connection, sql
 
 REPO = Path(__file__).resolve().parents[3]
 FAKE_MAP = REPO / "features" / "fake.yaml"
@@ -63,7 +66,7 @@ def verify(
         lake_factory=lake,
         config=config,
         connection_factory=database,
-        providers=Providers(web=static_site),
+        providers=Providers(web=static_site, parquet=lambda: prefixed_parquet(lake())),
     )
     return CliRunner().invoke(cli, ["verify", *args, "--report-dir", str(report_dir)])
 
@@ -611,3 +614,92 @@ def test_live_fails_an_unregistered_source_naming_the_live_command(
         "`foz ingest gone rows --since 2026-11-03 --cassette`: "
         "source 'gone' is not registered"
     ]
+
+
+def bronze_rows_map(folder: Path, source: str, *, parquet: bool = True) -> Path:
+    flag = "" if parquet else " --no-parquet"
+    return write(
+        folder,
+        "bronze.yaml",
+        f"- id: bronze.{source}.rows\n"
+        "  kind: bronze_table\n"
+        f"  source: {source}\n"
+        "  dataset: rows\n"
+        "  run:\n"
+        f"    - foz ingest {source} rows --since 2026-11-03 --until 2026-11-04\n"
+        f"    - foz load {source} rows --since 2026-11-03 --until 2026-11-04{flag}\n"
+        "  expect: {min_records: 6}\n",
+    )
+
+
+def test_bronze_item_fails_when_the_parquet_files_are_missing(
+    lake: PrefixedLake, tmp_path: Path, source: str
+) -> None:
+    path = bronze_rows_map(tmp_path, source, parquet=False)
+    out = tmp_path / "out"
+    result = verify(
+        ["--features", str(path)],
+        out,
+        make_source(source),
+        lambda: lake,
+        connect_postgres,
+    )
+    assert result.exit_code == EXIT_FAILED, result.output
+    (item,) = report_of(out)["items"]
+    assert len(item["reasons"]) == len(["2026-11-03", "2026-11-04"])
+    assert all(reason.endswith("is missing") for reason in item["reasons"])
+    assert item["reasons"][0].startswith(f"parquet bronze/{source}/rows/2026-11-03/")
+
+
+def test_bronze_item_reports_stale_and_different_parquet_files(
+    lake: PrefixedLake, tmp_path: Path, db: Connection[Any], source: str
+) -> None:
+    path = bronze_rows_map(tmp_path, source)
+    out = tmp_path / "out"
+    first = verify(
+        ["--features", str(path)],
+        out,
+        make_source(source),
+        lambda: lake,
+        connect_postgres,
+    )
+    assert first.exit_code == 0, first.output
+    table = sql.Identifier("bronze", f"{source}__rows")
+    db.execute(
+        sql.SQL("UPDATE {} SET run_id = 'OTHER' WHERE partition_key = %s").format(
+            table
+        ),
+        ("2026-11-03",),
+    )
+    db.execute(
+        sql.SQL("DELETE FROM {} WHERE partition_key = %s AND record_no = 1").format(
+            table
+        ),
+        ("2026-11-04",),
+    )
+    with prefixed_parquet(lake) as store:
+        item = BronzeTableItem(
+            id=f"bronze.{source}.rows",
+            kind="bronze_table",
+            source=source,
+            dataset="rows",
+        )
+        reasons = audit_parquet(db, store, item)
+    assert reasons[0] == (
+        f"parquet bronze/{source}/rows/2026-11-03/OTHER.parquet is missing"
+    )
+    assert reasons[1].endswith("is stale: no such partition run in the table")
+    assert reasons[2].startswith(f"parquet bronze/{source}/rows/2026-11-04/")
+    assert "3 row(s)" in reasons[2]
+    assert "2 row(s)" in reasons[2]
+
+
+def test_bronze_item_without_a_parquet_store_fails(tmp_path: Path) -> None:
+    context = Context(
+        build_cli(load=lambda: Registry(sources={})),
+        Registry(),
+        no_lake,
+        connect_postgres,
+    )
+    with pytest.raises(click.UsageError, match="no bronze Parquet store"):
+        context.parquet()

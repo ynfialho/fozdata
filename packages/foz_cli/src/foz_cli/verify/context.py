@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, cast
 
 import click
+from foz_bronze.parquet import BronzeParquet, ParquetFactory
 from foz_ingest.manifest import Lake
 from foz_ingest.registry import Registry
 from foz_ingest.runner import RunnerConfig
@@ -149,6 +150,12 @@ class Shared[T]:
 SharedApi = Shared[ApiClient]
 
 
+def no_parquet() -> AbstractContextManager[BronzeParquet]:
+    """Fail: this context was built without a bronze Parquet store."""
+    msg = "this foz command group has no bronze Parquet store to verify"
+    raise click.UsageError(msg)
+
+
 def no_api() -> AbstractContextManager[ApiClient]:
     """Fail: this context was built without an API to call."""
     msg = "this foz command group has no API to verify"
@@ -177,6 +184,7 @@ class Context:
     api: ApiFactory = no_api
     web: WebFactory = no_web
     screens_dir: Path = Path(".verify/screens")
+    parquet: ParquetFactory = no_parquet
 
     def run(self, argv: Sequence[str]) -> CommandResult:
         """Run ``foz <argv>`` in this process, capturing its output and logs.

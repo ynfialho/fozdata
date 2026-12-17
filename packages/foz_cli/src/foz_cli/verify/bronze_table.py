@@ -4,11 +4,19 @@ The whole table ``bronze.<source>__<dataset>`` is audited: its row count,
 unique keys and not-null fields, read from the ``payload`` column. A key
 missing from a payload counts as null. Field names are bound as query
 parameters, never formatted into SQL.
+
+The table's Parquet copy on the lake is checked too: every partition and run
+in the table must have exactly the file
+``bronze/<source>/<dataset>/<partition_key>/<run_id>.parquet``, holding that
+partition and run only, with the same row count and the same payload hashes
+(compared by an md5 over the sorted hashes). Any other file of the dataset is
+reported as stale.
 """
 
 from typing import Any
 
 from foz_bronze.ddl import SCHEMA, table_identifier, table_name
+from foz_bronze.parquet import BRONZE_PREFIX, PARQUET_SUFFIX, BronzeParquet
 from psycopg import Connection, OperationalError, sql
 
 from foz_cli.verify.audit import key_label, record_count_reasons
@@ -46,11 +54,15 @@ def _nulls(connection: Connection[Any], table: sql.Identifier, name: str) -> int
     return int(_scalar(connection, query, [name]))
 
 
+def _exists(connection: Connection[Any], name: str) -> bool:
+    query = sql.SQL("SELECT to_regclass(%s::text)")
+    return _scalar(connection, query, [name]) is not None
+
+
 def audit_table(connection: Connection[Any], item: BronzeTableItem) -> list[str]:
     """Return why a bronze table misses the item's expectation, if it does."""
     name = f"{SCHEMA}.{table_name(item.source, item.dataset)}"
-    exists = _scalar(connection, sql.SQL("SELECT to_regclass(%s::text)"), [name])
-    if exists is None:
+    if not _exists(connection, name):
         return [f"table {name} does not exist"]
     table = table_identifier(item.source, item.dataset)
     count = int(
@@ -72,6 +84,62 @@ def audit_table(connection: Connection[Any], item: BronzeTableItem) -> list[str]
     return reasons
 
 
+Content = tuple[str, str, int, str]
+
+
+def _table_contents(
+    connection: Connection[Any], table: sql.Identifier
+) -> dict[str, Content]:
+    rows = connection.execute(
+        sql.SQL(
+            "SELECT partition_key, run_id, count(*), "
+            "md5(string_agg(payload_hash, ',' ORDER BY payload_hash)) "
+            "FROM {} GROUP BY partition_key, run_id"
+        ).format(table)
+    ).fetchall()
+    return {
+        f"{key}/{run}{PARQUET_SUFFIX}": (key, run, int(count), digest)
+        for key, run, count, digest in rows
+    }
+
+
+def audit_parquet(
+    connection: Connection[Any], parquet: BronzeParquet, item: BronzeTableItem
+) -> list[str]:
+    """Return why the dataset's Parquet files differ from its bronze table."""
+    folder = f"{BRONZE_PREFIX}/{item.source}/{item.dataset}"
+    expected = _table_contents(connection, table_identifier(item.source, item.dataset))
+    found: dict[str, list[Content]] = {}
+    for summary in parquet.summaries(item.source, item.dataset):
+        found.setdefault(summary.path, []).append(
+            (summary.partition_key, summary.run_id, summary.rows, summary.digest)
+        )
+    reasons = [
+        f"parquet {folder}/{path} is missing"
+        for path in sorted(expected.keys() - found.keys())
+    ]
+    reasons += [
+        f"parquet {folder}/{path} is stale: no such partition run in the table"
+        for path in sorted(found.keys() - expected.keys())
+    ]
+    for path in sorted(expected.keys() & found.keys()):
+        want = expected[path]
+        got = found[path]
+        if got != [want]:
+            reasons.append(
+                f"parquet {folder}/{path} holds {_describe(got)}, "
+                f"the table holds {_describe([want])}"
+            )
+    return reasons
+
+
+def _describe(contents: list[Content]) -> str:
+    return "; ".join(
+        f"{key} run {run}: {rows} row(s), hashes md5 {digest}"
+        for key, run, rows, digest in contents
+    )
+
+
 def check(item: BronzeTableItem, context: Context) -> Outcome:
     """Run the item's commands and audit its bronze table."""
     failure = context.run_all(item.commands)
@@ -84,6 +152,9 @@ def check(item: BronzeTableItem, context: Context) -> Outcome:
         return failed(f"cannot connect to Postgres: {reason}")
     with connection:
         reasons = audit_table(connection, item)
+        if _exists(connection, f"{SCHEMA}.{table_name(item.source, item.dataset)}"):
+            with context.parquet() as parquet:
+                reasons += audit_parquet(connection, parquet, item)
     if reasons:
         return failed(*reasons)
     return Outcome(PASSED)
