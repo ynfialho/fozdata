@@ -72,7 +72,7 @@ def valkey_url() -> str:
         pytest.fail(f"API tests only run against a local Valkey, not {url}")
     client = redis.from_url(url, socket_connect_timeout=2)
     try:
-        client.get("lume:ping")
+        client.get("foz:ping")
     except redis.ConnectionError as error:
         fail_or_skip(f"Valkey is unreachable (run docker compose up -d): {error}")
     finally:

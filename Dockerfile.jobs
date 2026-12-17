@@ -9,11 +9,11 @@ COPY sources sources
 RUN uv sync --locked --no-dev --no-editable
 
 FROM python:3.12-slim-bookworm
-RUN useradd --create-home --uid 10001 lume
+RUN useradd --create-home --uid 10001 foz
 COPY --from=build /app/.venv /app/.venv
-COPY --chown=lume:lume transform /app/transform
+COPY --chown=foz:foz transform /app/transform
 COPY deploy/railway/pipeline/pipeline.py /app/pipeline.py
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 TZ=America/Sao_Paulo
 WORKDIR /app
-USER lume
-CMD ["lume", "--help"]
+USER foz
+CMD ["foz", "--help"]

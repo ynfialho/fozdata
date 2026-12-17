@@ -1,8 +1,8 @@
-"""``lume export-worker``: run the exports clients queued with ``POST /v1/exports``.
+"""``foz export-worker``: run the exports clients queued with ``POST /v1/exports``.
 
 The worker waits on the Redis queue, claims the export in Postgres (so two
 workers never run the same one) and writes its files to the lake the way
-``lume snapshot`` does, in the export's format, under
+``foz snapshot`` does, in the export's format, under
 ``exports/jobs/{export_id}/``. When the queue is empty it still claims any
 export left queued, so an id lost from Redis delays an export but never drops
 it. A running export holds a lease, renewed as batches are written; if the
@@ -258,7 +258,7 @@ def redis_from_settings() -> Redis:
 def export_worker_command(
     stores: Stores, redis_factory: RedisFactory = redis_from_settings
 ) -> click.Command:
-    """Return the ``lume export-worker`` command."""
+    """Return the ``foz export-worker`` command."""
 
     @click.command(name="export-worker")
     @click.option("--once", is_flag=True, help="Run every queued export, then exit.")

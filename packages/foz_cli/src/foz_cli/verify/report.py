@@ -95,7 +95,7 @@ def _escape(text: str) -> str:
 def markdown(reports: Sequence[ItemReport], generated_at: datetime) -> str:
     """Return the Markdown report: a summary table, then each failure and skip."""
     lines = [
-        "# lume verify report",
+        "# foz verify report",
         "",
         f"Generated at {generated_at.isoformat()}: {summary_line(reports)}.",
         "",

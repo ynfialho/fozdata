@@ -1,7 +1,7 @@
-// `lume bench` scenario: sync clients walking /v1/datasets/awards by cursor at
+// `foz bench` scenario: sync clients walking /v1/datasets/awards by cursor at
 // a constant arrival rate. Each VU starts at a random point of the seeded
 // range (updated_since), then follows next_cursor and starts over at the end.
-// The summary is written as JSON to OUTPUT for `lume bench` to judge.
+// The summary is written as JSON to OUTPUT for `foz bench` to judge.
 import http from "k6/http";
 import { check, sleep } from "k6";
 

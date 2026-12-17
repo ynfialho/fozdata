@@ -1,4 +1,4 @@
-"""Tests for running ``lume`` commands in-process from ``lume verify``."""
+"""Tests for running ``foz`` commands in-process from ``foz verify``."""
 
 import io
 import logging

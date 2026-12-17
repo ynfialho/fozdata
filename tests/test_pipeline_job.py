@@ -1,4 +1,4 @@
-"""deploy/railway/pipeline/pipeline.py with a fake ``lume`` and a fake clock."""
+"""deploy/railway/pipeline/pipeline.py with a fake ``foz`` and a fake clock."""
 
 import importlib.util
 import os
@@ -284,10 +284,10 @@ def test_real_registry_has_no_redistributable_dataset_yet() -> None:
     assert job.redistributable() == []
 
 
-def test_main_runs_lume_from_path(tmp_path: Path) -> None:
-    fake = tmp_path / "lume"
+def test_main_runs_foz_from_path(tmp_path: Path) -> None:
+    fake = tmp_path / "foz"
     fake.write_text(
-        '#!/bin/sh\necho "lume $*" >> "$FAKE_LOG"\n',
+        '#!/bin/sh\necho "foz $*" >> "$FAKE_LOG"\n',
         encoding="utf-8",
     )
     fake.chmod(fake.stat().st_mode | stat.S_IEXEC)

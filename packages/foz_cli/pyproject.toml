@@ -1,7 +1,7 @@
 [project]
 name = "foz-cli"
 version = "0.0.0"
-description = "The lume command line"
+description = "The foz command line"
 requires-python = ">=3.12"
 dependencies = [
     "click>=8.1",
@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
-lume = "foz_cli.main:main"
+foz = "foz_cli.main:main"
 
 [build-system]
 requires = ["hatchling"]

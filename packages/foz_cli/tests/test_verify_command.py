@@ -1,6 +1,6 @@
-"""Tests for ``lume verify`` with the fake source (T8 acceptance items).
+"""Tests for ``foz verify`` with the fake source (T8 acceptance items).
 
-- ``lume verify --kind source_dataset`` passes on the fake source:
+- ``foz verify --kind source_dataset`` passes on the fake source:
   test_verify_source_dataset_passes_on_the_fake_source.
 - A wrong expectation exits 1 and the report says which item and why:
   test_wrong_expectation_exits_1_and_the_report_says_why.
@@ -106,11 +106,11 @@ def test_wrong_expectation_exits_1_and_the_report_says_why(
         "wrong.yaml",
         "- id: source.fake.rows\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest fake rows --since 2026-11-03\n"
+        "  run: foz ingest fake rows --since 2026-11-03\n"
         "  expect: {min_records: 3, unique: [id], not_null: [id]}\n"
         "- id: source.fake.rows_wrong\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest fake rows --since 2026-11-03 --until 2026-11-04\n"
+        "  run: foz ingest fake rows --since 2026-11-03 --until 2026-11-04\n"
         "  expect:\n"
         "    min_records: 999\n"
         "    unique: [id]\n"
@@ -155,7 +155,7 @@ def test_unknown_expect_key_exits_2_pointing_at_the_line(tmp_path: Path) -> None
         "typo.yaml",
         "- id: source.fake.rows\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest fake rows --since 2026-11-03\n"
+        "  run: foz ingest fake rows --since 2026-11-03\n"
         "  expect:\n"
         "    min_record: 1\n",
     )
@@ -172,16 +172,16 @@ def test_failing_command_fails_the_item_with_its_output(
         "map.yaml",
         "- id: source.fake.nothing\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest fake nothing --since 2026-11-03\n"
+        "  run: foz ingest fake nothing --since 2026-11-03\n"
         "- id: source.fake.later\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest fake rows --since 2026-11-04 --until 2026-11-03\n",
+        "  run: foz ingest fake rows --since 2026-11-04 --until 2026-11-03\n",
     )
     result = verify(["--features", str(path)], tmp_path, lake=lambda: lake)
     assert result.exit_code == EXIT_FAILED
     items = report_of(tmp_path)["items"]
     assert items[0]["reasons"] == [
-        "`lume ingest fake nothing --since 2026-11-03` exited 2"
+        "`foz ingest fake nothing --since 2026-11-03` exited 2"
     ]
     assert "has no datasets ['nothing']" in items[0]["output"]
     assert items[1]["reasons"][0].endswith("exited 2")
@@ -196,7 +196,7 @@ def test_partition_without_a_complete_run_fails(
         "map.yaml",
         "- id: source.fake.rows\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest fake rows --since 2026-11-03\n",
+        "  run: foz ingest fake rows --since 2026-11-03\n",
     )
 
     def fresh_each_time() -> PrefixedLake:
@@ -223,7 +223,7 @@ def test_errors_inside_an_item_fail_only_that_item(
         "map.yaml",
         "- id: source.fake.rows\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest fake rows --since 2026-11-03\n"
+        "  run: foz ingest fake rows --since 2026-11-03\n"
         "- id: web.fake.home\n  kind: page\n  url: /\n",
     )
     result = verify(["--features", str(path)], tmp_path, lake=down)
@@ -231,7 +231,7 @@ def test_errors_inside_an_item_fail_only_that_item(
     assert statuses(tmp_path) == {"source.fake.rows": "fail", "web.fake.home": "pass"}
     item = report_of(tmp_path)["items"][0]
     assert item["reasons"] == [
-        "`lume ingest fake rows --since 2026-11-03 --today 2026-12-10` exited 1"
+        "`foz ingest fake rows --since 2026-11-03 --today 2026-12-10` exited 1"
     ]
     assert "ConnectionError: lake is down" in item["output"]
 
@@ -253,7 +253,7 @@ def test_errors_after_the_command_fail_only_that_item(
         "map.yaml",
         "- id: source.fake.rows\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest fake rows --since 2026-11-03\n",
+        "  run: foz ingest fake rows --since 2026-11-03\n",
     )
     result = verify(["--features", str(path)], tmp_path, lake=fails_second_time)
     assert result.exit_code == EXIT_FAILED
@@ -276,7 +276,7 @@ def test_ctrl_c_stops_the_whole_run(lake: PrefixedLake, tmp_path: Path) -> None:
         "map.yaml",
         "- id: source.fake.rows\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest fake rows --since 2026-11-03\n"
+        "  run: foz ingest fake rows --since 2026-11-03\n"
         "- id: web.fake.home\n  kind: page\n  url: /\n",
     )
     result = verify(["--features", str(path)], tmp_path, source, lambda: lake)
@@ -385,8 +385,8 @@ def test_bronze_table_misses_are_explained(
         "  source: '{sample.source}'\n"
         "  dataset: rows\n"
         "  run:\n"
-        "    - lume ingest {sample.source} rows --since 2026-11-03 --until 2026-11-04\n"
-        "    - lume load {sample.source} rows --since 2026-11-03 --until 2026-11-04\n"
+        "    - foz ingest {sample.source} rows --since 2026-11-03 --until 2026-11-04\n"
+        "    - foz load {sample.source} rows --since 2026-11-03 --until 2026-11-04\n"
         "  expect:\n"
         "    min_records: 7\n"
         "    unique: [id, [id, day]]\n"
@@ -504,13 +504,13 @@ def test_a_new_run_removes_screenshots_of_the_last(
 LIVE_MAP = (
     "- id: source.fake.rows\n"
     "  kind: source_dataset\n"
-    "  run: lume ingest fake rows --since 2026-11-03 --cassette\n"
+    "  run: foz ingest fake rows --since 2026-11-03 --cassette\n"
     "  expect: {min_records: 999, unique: [[id, day]], not_null: [id, day]}\n"
     "- id: bronze.fake.rows\n"
     "  kind: bronze_table\n"
     "  source: fake\n"
     "  dataset: rows\n"
-    "  run: lume load fake rows --since 2026-11-03\n"
+    "  run: foz load fake rows --since 2026-11-03\n"
 )
 
 
@@ -562,7 +562,7 @@ def test_live_skips_an_item_that_opts_out(lake: PrefixedLake, tmp_path: Path) ->
         "map.yaml",
         "- id: source.fake.rows\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest fake rows --since 2026-11-03\n"
+        "  run: foz ingest fake rows --since 2026-11-03\n"
         "  live: false\n"
         "  live_reason: too big\n",
     )
@@ -584,7 +584,7 @@ def test_live_opt_out_needs_a_reason(tmp_path: Path) -> None:
         "map.yaml",
         "- id: source.fake.rows\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest fake rows --since 2026-11-03\n"
+        "  run: foz ingest fake rows --since 2026-11-03\n"
         "  live: false\n",
     )
     result = verify(["--features", str(path)], tmp_path / "out")
@@ -600,7 +600,7 @@ def test_live_fails_an_unregistered_source_naming_the_live_command(
         "map.yaml",
         "- id: source.gone.rows\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest gone rows --since 2026-11-03 --cassette\n",
+        "  run: foz ingest gone rows --since 2026-11-03 --cassette\n",
     )
     result = verify(
         ["--live", "--features", str(path)], tmp_path / "out", lake=lambda: lake
@@ -608,6 +608,6 @@ def test_live_fails_an_unregistered_source_naming_the_live_command(
     assert result.exit_code == EXIT_FAILED
     reasons = report_of(tmp_path / "out")["items"][0]["reasons"]
     assert reasons == [
-        "`lume ingest gone rows --since 2026-11-03 --cassette`: "
+        "`foz ingest gone rows --since 2026-11-03 --cassette`: "
         "source 'gone' is not registered"
     ]

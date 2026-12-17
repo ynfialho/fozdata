@@ -1,4 +1,4 @@
-"""The ``lume`` command line."""
+"""The ``foz`` command line."""
 
 import importlib
 import json
@@ -161,9 +161,9 @@ def build_cli(
     connection_factory: ConnectionFactory = connection_from_settings,
     providers: Providers | None = None,
 ) -> click.Group:
-    """Build the ``lume`` command group over the registered sources.
+    """Build the ``foz`` command group over the registered sources.
 
-    Sources that fail to load are listed as broken in ``lume ingest --help``
+    Sources that fail to load are listed as broken in ``foz ingest --help``
     and refused with a clear message, instead of breaking the whole command.
     """
     registry = load()
@@ -173,7 +173,7 @@ def build_cli(
 
     @click.group()
     def cli() -> None:
-        """Lumescope command line."""
+        """Foz Data command line."""
 
     @cli.command(epilog=_sources_epilog(registry))
     @click.argument("source", type=click.Choice(names))
@@ -331,7 +331,7 @@ def _partition_key(partition: Partition) -> str:
 
 
 def main() -> None:
-    """Entry point of the ``lume`` console script."""
+    """Entry point of the ``foz`` console script."""
     settings = Settings.load()
     configure_logging(settings.log_level)
     config = RunnerConfig(timezone=ZoneInfo(settings.timezone))

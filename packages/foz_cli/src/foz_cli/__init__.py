@@ -1,1 +1,1 @@
-"""The lume command line."""
+"""The foz command line."""

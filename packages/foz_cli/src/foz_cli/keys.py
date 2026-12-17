@@ -1,4 +1,4 @@
-"""``lume keys``: issue API keys for accounts on a plan."""
+"""``foz keys``: issue API keys for accounts on a plan."""
 
 import asyncio
 import json
@@ -32,7 +32,7 @@ async def issue(
 
 
 def keys_command(dsn_factory: DsnFactory = dsn_from_settings) -> click.Group:
-    """Return the ``lume keys`` command group."""
+    """Return the ``foz keys`` command group."""
 
     @click.group(name="keys")
     def keys() -> None:

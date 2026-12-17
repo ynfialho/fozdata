@@ -72,7 +72,7 @@ def _pinned(argv: tuple[str, ...], context: Context) -> tuple[str, ...]:
 
 
 def check(item: SourceDatasetItem, context: Context, *, live: bool = False) -> Outcome:
-    """Fix today, run the item's ``lume ingest`` on it and audit the lake."""
+    """Fix today, run the item's ``foz ingest`` on it and audit the lake."""
     if live and not item.live:
         return skipped(f"live check disabled: {item.live_reason}")
     argv = item.argv
@@ -80,7 +80,7 @@ def check(item: SourceDatasetItem, context: Context, *, live: bool = False) -> O
         argv = live_argv(argv, context) if live else argv
         argv = _pinned(argv, context)
     except click.ClickException as error:
-        return failed(f"`lume {' '.join(argv)}`: {error.format_message()}")
+        return failed(f"`foz {' '.join(argv)}`: {error.format_message()}")
     failure = context.run_all([argv])
     if failure is not None:
         return failure

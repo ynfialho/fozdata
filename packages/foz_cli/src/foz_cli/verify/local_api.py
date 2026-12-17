@@ -1,7 +1,7 @@
 """The API the ``api_route`` executor calls: this repository's, in process.
 
 It opens the configured Postgres and Valkey, applies the billing migrations,
-issues a key for the ``lume-verify`` account on the ``scale`` plan and calls
+issues a key for the ``foz-verify`` account on the ``scale`` plan and calls
 the application through ASGI, so a check exercises the real routes, access
 control and metering without a server. The sync lag is zero: nothing writes
 gold while a check runs. On exit the key is revoked and the run's Redis keys
@@ -33,7 +33,7 @@ from foz_datasets.registry import load_registry
 
 from foz_cli.verify.context import ApiClient, ApiReply
 
-ACCOUNT = "lume-verify"
+ACCOUNT = "foz-verify"
 PLAN = "scale"
 DELETE_PREFIX = """
 local keys = redis.call('KEYS', ARGV[1])

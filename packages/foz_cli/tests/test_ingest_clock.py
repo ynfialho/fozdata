@@ -1,4 +1,4 @@
-"""The clock of ``lume ingest``: --today, cassette recorded_on and lookback."""
+"""The clock of ``foz ingest``: --today, cassette recorded_on and lookback."""
 
 import json
 from collections.abc import Iterable
@@ -243,7 +243,7 @@ def test_verify_audits_the_partitions_of_the_ingest_clock(
     features.write_text(
         "- id: source.fake.rows\n"
         "  kind: source_dataset\n"
-        "  run: lume ingest fake rows --since 2026-11-01 --until 2026-11-30"
+        "  run: foz ingest fake rows --since 2026-11-01 --until 2026-11-30"
         " --today 2026-11-15\n"
         "  expect: {min_records: 3, unique: [id]}\n",
         encoding="utf-8",
@@ -256,7 +256,7 @@ def test_verify_audits_the_partitions_of_the_ingest_clock(
     assert [item["status"] for item in items] == ["pass"]
 
 
-def test_source_timezone_decides_today_whatever_lume_timezone(
+def test_source_timezone_decides_today_whatever_foz_timezone(
     lake: PrefixedLake,
 ) -> None:
     late_evening_in_brasilia = FakeClock(datetime(2026, 12, 11, 1, 0, tzinfo=UTC))

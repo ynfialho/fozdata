@@ -9,7 +9,7 @@ const SITE = "https://portal.example.test";
 describe("publicApiUrlOf", () => {
   it("drops /openapi.json and keeps a path prefix", () => {
     expect(publicApiUrlOf("https://api.example.test/openapi.json", SITE)).toBe("https://api.example.test");
-    expect(publicApiUrlOf("https://example.test/lume/openapi.json", SITE)).toBe("https://example.test/lume");
+    expect(publicApiUrlOf("https://example.test/foz/openapi.json", SITE)).toBe("https://example.test/foz");
   });
 
   it("never throws on a docs URL it cannot use", () => {

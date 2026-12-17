@@ -26,7 +26,7 @@ ready for readers (upstream dependents, the bronze loader) even while a rerun
 is in progress or after a rerun failed.
 
 ``read_files`` streams the records of a run's files for every reader
-(upstream dependents, the bronze loader, ``lume verify``): NDJSON parts are
+(upstream dependents, the bronze loader, ``foz verify``): NDJSON parts are
 decompressed as they are read, and an original file is spooled to a bounded
 seekable copy before ``parse`` sees it, so no file is ever held whole.
 
