@@ -4,7 +4,9 @@
     Strings, booleans and JSON null match on every target. JSON numbers do not:
     DuckDB re-serializes them (1.50 becomes 1.5) and loses digits past a double,
     so cast numbers in the model and never hash the raw text. Objects and arrays
-    are not compared across targets.
+    are not compared across targets. Integer parts are non-negative array indexes
+    only: negative integers raise a compile error and numeric object keys are
+    unsupported.
 #}
 
 {% macro payload_column(relation) -%}
@@ -12,6 +14,13 @@
 {%- endmacro %}
 
 {% macro payload_text(field, relation=none) -%}
+    {%- for part in ([field] if field is string or field is integer else field) -%}
+        {%- if part is integer and part < 0 -%}
+            {%- do exceptions.raise_compiler_error(
+                'payload_text: negative array index ' ~ part ~ ' is not supported'
+            ) -%}
+        {%- endif -%}
+    {%- endfor -%}
     {%- if adapter is defined -%}
         {{ return(adapter.dispatch('payload_text')(field, relation)) }}
     {%- endif -%}

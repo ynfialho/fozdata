@@ -37,11 +37,19 @@
 {%- endmacro %}
 
 {% macro duckdb__local_timestamp(expression) -%}
+    {%- set zone = '[zZ]|[uU][tT][cC]|[gG][mM][tT]'
+        ~ '|[+-][0-9]{2}(:?[0-9]{2}(:?[0-9]{2})?)?' -%}
+    {%- set glued = '[zZ]|[uU][tT][cC]|[gG][mM][tT]'
+        ~ '|[+][0-9]{2}(:?[0-9]{2}(:?[0-9]{2})?)?' -%}
     (
         (
             regexp_replace(
-                {{ expression }},
-                '^(.*[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?)\s*([zZ]|[+-][0-9]{2}(:?[0-9]{2})?)$',
+                regexp_replace(
+                    {{ expression }},
+                    '^(.*[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?)\s*({{ zone }})$',
+                    '\1'
+                ),
+                '^([0-9]{4}-[0-9]{2}-[0-9]{2})(\s+({{ zone }})|({{ glued }}))$',
                 '\1'
             )
         )::timestamp at time zone '{{ var("source_timezone") }}'

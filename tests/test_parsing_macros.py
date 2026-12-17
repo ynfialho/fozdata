@@ -103,6 +103,15 @@ class MacroReturnError(Exception):
         self.value = value
 
 
+class CompilerError(Exception):
+    pass
+
+
+class Exceptions:
+    def raise_compiler_error(self, message: str) -> None:
+        raise CompilerError(message)
+
+
 def raise_return(value: Any) -> None:
     raise MacroReturnError(value)
 
@@ -125,6 +134,7 @@ def macro_namespace(target: str, dbt_adapter: bool = True) -> dict[str, Any]:
         environment_globals["adapter"] = Dispatcher(target, namespace)
     environment_globals["var"] = VARIABLES.__getitem__
     environment_globals["return"] = raise_return
+    environment_globals["exceptions"] = Exceptions()
     for path in MACRO_FILES:
         module = environment.from_string(path.read_text(encoding="utf-8")).module
         for name in dir(module):
@@ -339,3 +349,22 @@ def test_brazilian_number_limits_on_duckdb(postgres: Engine, duck: Engine) -> No
     )
     with pytest.raises(duckdb.Error):
         literal_result(duck, duck_number, large)
+
+
+@pytest.mark.parametrize("field", [-1, ["a", -2], ["a", 1, -1]])
+@pytest.mark.parametrize("target", TARGETS)
+def test_negative_payload_indexes_fail_at_compile_time(
+    target: str, field: int | list[str | int]
+) -> None:
+    with pytest.raises(CompilerError, match="negative array index"):
+        macro_namespace(target)[PAYLOAD_MACRO](field, "cases")
+
+
+@pytest.mark.parametrize(
+    "raw",
+    ["2026-01-01-03", "2026-01-01-03:00", "2026-01-01 10:00:00Z UTC", "not a date"],
+)
+def test_ambiguous_timestamps_raise_on_both_targets(raw: str, engine: Engine) -> None:
+    expression = engine.namespace["local_timestamp"]("cases.raw_value")
+    with pytest.raises((psycopg.Error, duckdb.Error), match="invalid"):
+        literal_result(engine, expression, raw)
