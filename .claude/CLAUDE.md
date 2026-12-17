@@ -35,7 +35,7 @@ web/                    Next.js SEO pages, Portuguese (planned)
 features/               feature maps read by `foz verify`
 tests/cassettes/        recorded HTTP responses (planned)
 scripts/check.sh        every verification gate in one command
-.claude/skills/         verify, run-playbook, write-playbook
+.claude/skills/         verify, deliver, run-playbook, write-playbook
 .claude/playbooks/      parameterized recipes; start from _template.md
 .claude/templates/      task-card.md, pr-body.md
 ```
@@ -80,3 +80,7 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 Repeatable work (new source, new dataset, backfill) follows a playbook in
 `.claude/playbooks/`. Use the `run-playbook` skill to execute one and
 `write-playbook` to add one. Playbooks never name a real source outside examples.
+
+## Delivery
+
+The manager session turns an approved plan into issues and merged PRs with the `deliver` skill.
