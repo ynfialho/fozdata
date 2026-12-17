@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Self, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     lake_region: str = "us-east-1"
     lake_access_key: str | None = None
     lake_secret_key: SecretStr | None = None
+    lake_duckdb_memory_limit: str = Field(default="256MB", min_length=1)
+    lake_duckdb_threads: int = Field(default=2, ge=1)
 
     @field_validator("lake_endpoint_url", mode="after")
     @classmethod
