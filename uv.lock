@@ -844,6 +844,21 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/7e/55/ad3a8c3645a57abdc6ab6976b3aa454e51afc8294607911af8eddd67ed58/dbt_core_experimental_parser-2.0.15.tar.gz", hash = "sha256:43f3f3aaef835d2e14a6eeacd97a4b2955361c92b0e1b892740600ecd1eb5cfd", size = 4854, upload-time = "2026-12-03T09:57:36.742Z" }
 
 [[package]]
+name = "dbt-duckdb"
+version = "1.12.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "dbt-adapters" },
+    { name = "dbt-common" },
+    { name = "dbt-core" },
+    { name = "duckdb" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/60/ad/fcdbf2068ed90b2e9f092b6dafc91a2d171cf535c3e60dfeb4d987047ec5/dbt_duckdb-1.12.0.tar.gz", hash = "sha256:9c036ce894c7018b292bf3b4ce8f966e063d876984259db55ff71f65df9a3137", size = 241147, upload-time = "2026-12-14T17:39:21.498Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ff/cf/452edc5b5ec33af68d7be342f07f59f74f40fed293a3587b64de15da1363/dbt_duckdb-1.12.0-py3-none-any.whl", hash = "sha256:dec5ae86a5e87d0939a64d7725aa4a909c85f037f6d53dc4f0979bd3c7a41ed8", size = 132987, upload-time = "2026-12-14T17:39:19.965Z" },
+]
+
+[[package]]
 name = "dbt-extractor"
 version = "0.6.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1641,6 +1656,7 @@ version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
     { name = "dbt-core" },
+    { name = "dbt-duckdb" },
     { name = "dbt-postgres" },
     { name = "foz-api" },
     { name = "foz-bronze" },
@@ -1679,6 +1695,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "dbt-core", specifier = ">=1.10" },
+    { name = "dbt-duckdb", specifier = ">=1.12.0" },
     { name = "dbt-postgres", specifier = ">=1.9" },
     { name = "foz-api", editable = "packages/foz_api" },
     { name = "foz-bronze", editable = "packages/foz_bronze" },

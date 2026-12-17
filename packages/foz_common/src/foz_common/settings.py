@@ -27,13 +27,17 @@ class Settings(BaseSettings):
     lake_duckdb_memory_limit: str = Field(default="256MB", min_length=1)
     lake_duckdb_threads: int = Field(default=2, ge=1)
     lake_duckdb_extension_directory: str | None = None
+    lake_duckdb_path: str | None = None
     lake_duckdb_temp_directory: str = Field(
         default_factory=lambda: str(Path(tempfile.gettempdir()) / "foz-duckdb"),
         min_length=1,
     )
 
     @field_validator(
-        "lake_endpoint_url", "lake_duckdb_extension_directory", mode="after"
+        "lake_endpoint_url",
+        "lake_duckdb_extension_directory",
+        "lake_duckdb_path",
+        mode="after",
     )
     @classmethod
     def _blank_is_none(cls, value: str | None) -> str | None:

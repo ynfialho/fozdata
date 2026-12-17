@@ -5,10 +5,26 @@ sources:
     schema: bronze
     tables:
       - name: pncp__procurements
+        meta:
+          lake_path: bronze/pncp/procurements
       - name: pncp__procurement_items
+        meta:
+          lake_path: bronze/pncp/procurement_items
       - name: pncp__awards
+        meta:
+          lake_path: bronze/pncp/awards
       - name: pncp__contracts
+        meta:
+          lake_path: bronze/pncp/contracts
       - name: receita_cnpj__companies
+        meta:
+          lake_path: bronze/receita_cnpj/companies
       - name: receita_cnpj__establishments
+        meta:
+          lake_path: bronze/receita_cnpj/establishments
       - name: cgu_sanctions__ceis
+        meta:
+          lake_path: bronze/cgu_sanctions/ceis
       - name: cgu_sanctions__cnep
+        meta:
+          lake_path: bronze/cgu_sanctions/cnep

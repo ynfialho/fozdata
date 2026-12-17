@@ -12,3 +12,24 @@ lumescope:
       connect_timeout: "{{ env_var('FOZ_DBT_CONNECT_TIMEOUT', '10') | as_number }}"
       schema: public
       threads: 4
+    lake:
+      type: duckdb
+      path: "{{ env_var('FOZ_DBT_LAKE_PATH', 'target/lake.duckdb') }}"
+      schema: main
+      threads: "{{ env_var('FOZ_DBT_LAKE_THREADS', '2') | as_number }}"
+      config_options:
+        memory_limit: "{{ env_var('FOZ_DBT_LAKE_MEMORY_LIMIT', '256MB') }}"
+        threads: "{{ env_var('FOZ_DBT_LAKE_THREADS', '2') }}"
+        temp_directory: "{{ env_var('FOZ_DBT_LAKE_TEMP_DIRECTORY', 'target/duckdb-tmp') }}"
+        extension_directory: "{{ env_var('FOZ_DBT_LAKE_EXTENSION_DIRECTORY', '') or '~/.duckdb/extensions' }}"
+        autoinstall_known_extensions: false
+        autoload_known_extensions: true
+      secrets:
+        - type: s3
+          name: lake
+          key_id: "{{ env_var('FOZ_DBT_LAKE_ACCESS_KEY', '') }}"
+          secret: "{{ env_var('FOZ_DBT_LAKE_SECRET_KEY', '') }}"
+          region: "{{ env_var('FOZ_DBT_LAKE_REGION', 'us-east-1') }}"
+          endpoint: "{{ env_var('FOZ_DBT_LAKE_ENDPOINT', 's3.amazonaws.com') }}"
+          use_ssl: "{{ env_var('FOZ_DBT_LAKE_USE_SSL', 'true') }}"
+          url_style: "{{ env_var('FOZ_DBT_LAKE_URL_STYLE', 'vhost') }}"
