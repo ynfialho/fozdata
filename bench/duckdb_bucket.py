@@ -31,7 +31,7 @@ from urllib.parse import unquote, urlsplit
 import boto3
 import duckdb
 from botocore.config import Config
-from lume_common.settings import Settings
+from foz_common.settings import Settings
 
 SCRATCH_PREFIX = "scratch/duckdb-bench/"
 SPREAD_MONTHS = 24
