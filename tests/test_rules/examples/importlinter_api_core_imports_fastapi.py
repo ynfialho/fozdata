@@ -1,4 +1,4 @@
-"""Breaks api-core-framework-free: lume_api.core stays framework-free."""
+"""Breaks api-core-framework-free: foz_api.core stays framework-free."""
 
 from fastapi import HTTPException
 

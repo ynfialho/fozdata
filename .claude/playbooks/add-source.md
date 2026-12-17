@@ -1,7 +1,7 @@
 # Playbook: add-source
 
 Adds a new data source package under `sources/`. The package implements the
-`Source` contract from `lume_ingest.contract`, registers itself through an
+`Source` contract from `foz_ingest.contract`, registers itself through an
 entry point, and ships at least one dataset with a cassette and feature map
 items. This playbook never changes the core (ingest runner, lake, bronze,
 verify). If a step seems to need a core change, stop and report it.
@@ -12,7 +12,7 @@ The example values are fictitious: the `acme_weather` source does not exist.
 
 | Name | Type | Example | Notes |
 | --- | --- | --- | --- |
-| `source` | snake_case string | `acme_weather` | English; package `lume_source_<source>`, folder `sources/<source>/` |
+| `source` | snake_case string | `acme_weather` | English; package `foz_source_<source>`, folder `sources/<source>/` |
 | `datasets` | list of snake_case strings | `[stations, daily_readings]` | English plural nouns |
 | `raw_format` | `ndjson` or `file`, per dataset | `ndjson` | `ndjson`: the dataset implements `fetch`. `file`: it implements `download` and `parse`, and the lake keeps the original file |
 | `partition_kind` | `day` or `month`, per dataset | `day` | partition key `YYYY-MM-DD` or `YYYY-MM` |
@@ -30,7 +30,7 @@ Commands that must pass before step 1. Stop if any fails.
 git status --porcelain                                  # empty
 scripts/check.sh --fast                                 # exit 0
 test ! -e sources/<source>                              # the source is new
-uv run python -c "import lume_ingest.contract"          # the contract exists
+uv run python -c "import foz_ingest.contract"          # the contract exists
 docker compose up -d --wait postgres minio              # lake and bronze for step 11
 ```
 
@@ -62,33 +62,33 @@ Each step names the file it creates or changes and the command that confirms it.
    Confirm: the PR body draft answers every point above.
 
 2. Create `sources/<source>/pyproject.toml` with project
-   `lume-source-<source>` (hyphens), dependencies `lume-common`, `lume-http`
-   and `lume-ingest` as `{ workspace = true }` sources, the hatch wheel
-   `packages = ["src/lume_source_<source>"]`, and the entry point:
+   `foz-source-<source>` (hyphens), dependencies `foz-common`, `foz-http`
+   and `foz-ingest` as `{ workspace = true }` sources, the hatch wheel
+   `packages = ["src/foz_source_<source>"]`, and the entry point:
 
    ```toml
    [project.entry-points."lumescope.sources"]
-   <source> = "lume_source_<source>:source"
+   <source> = "foz_source_<source>:source"
    ```
 
    With `auth_env`, also depend on `pydantic-settings>=2.6` (step 4).
-   Add an empty `sources/<source>/src/lume_source_<source>/py.typed`.
+   Add an empty `sources/<source>/src/foz_source_<source>/py.typed`.
    Confirm: `test -f sources/<source>/pyproject.toml`.
 
 3. Wire the package into the workspace and the import contracts:
-   - Root `pyproject.toml`: add `"lume-source-<source>"` to
-     `[project] dependencies` and `lume-source-<source> = { workspace = true }`
+   - Root `pyproject.toml`: add `"foz-source-<source>"` to
+     `[project] dependencies` and `foz-source-<source> = { workspace = true }`
      to `[tool.uv.sources]`. Then run `uv lock` and `uv sync`, so `uv.lock`
      changes too (`scripts/check.sh` runs with `UV_LOCKED=1`).
-   - `.importlinter`: add `lume_source_<source>` to `root_packages` and to
-     every list that already names a `lume_source_*` package
+   - `.importlinter`: add `foz_source_<source>` to `root_packages` and to
+     every list that already names a `foz_source_*` package
      (`source_modules`, `forbidden_modules`, `modules`, `ignore_imports`).
      If a test says a pending contract is due, follow its message.
 
    Confirm: `uv run pytest tests/test_rules -q` and `uv run lint-imports`
    exit 0.
 
-4. Create `sources/<source>/src/lume_source_<source>/api.py` with the
+4. Create `sources/<source>/src/foz_source_<source>/api.py` with the
    `HttpConfig` from `http.base_url`, `http.rate` and `http.max_retries`, and
    the helpers the datasets share (pagination walk, date formatting). Rules:
    - Read pages with `http.get_stream(...)` and `json.loads` the joined bytes
@@ -100,14 +100,14 @@ Each step names the file it creates or changes and the command that confirms it.
      source package (the env var name as the field alias, `SecretStr` type),
      pass it in `HttpConfig.headers` or `query_params`, and add the variable
      with an empty value to `.env.example`.
-   - Only `lume_common`, `lume_http` and `lume_ingest.contract` may be
-     imported. Never `lume_lake`, `lume_ingest.runner`, `httpx` or another
+   - Only `foz_common`, `foz_http` and `foz_ingest.contract` may be
+     imported. Never `foz_lake`, `foz_ingest.runner`, `httpx` or another
      source.
 
    Confirm: `uv run pyright sources/<source>` exits 0.
 
 5. For each item of `datasets`, create
-   `sources/<source>/src/lume_source_<source>/<dataset>.py`: a frozen
+   `sources/<source>/src/foz_source_<source>/<dataset>.py`: a frozen
    dataclass with `name`, `schema_version = 1`, `raw_format`,
    `depends_on = ()`, `lookback_days`, `http_config = None` and the methods
    of `Dataset`. The methods it does not use raise `NotImplementedError`.
@@ -148,12 +148,12 @@ Each step names the file it creates or changes and the command that confirms it.
 
    Confirm: `uv run pyright sources/<source>` exits 0.
 
-6. Create `sources/<source>/src/lume_source_<source>/__init__.py` exposing
+6. Create `sources/<source>/src/foz_source_<source>/__init__.py` exposing
    `source`: a frozen dataclass instance with `name="<source>"`, the
    `http_config` from step 4, the tuple of datasets and `timezone`, the IANA
    zone the upstream's dates are written in (such as `"America/Sao_Paulo"`;
    `None` falls back to `LUME_TIMEZONE`).
-   Confirm: `uv run python -c "from lume_ingest.registry import load_sources; print(sorted(load_sources()))"`
+   Confirm: `uv run python -c "from foz_ingest.registry import load_sources; print(sorted(load_sources()))"`
    lists `<source>`.
 
 7. Record the cassette of `sample_partition` for each dataset with the
@@ -167,9 +167,9 @@ Each step names the file it creates or changes and the command that confirms it.
    from zoneinfo import ZoneInfo
 
    import vcr
-   from lume_common.types import Partition
-   from lume_http import HttpClient
-   from lume_source_acme_weather import source
+   from foz_common.types import Partition
+   from foz_http import HttpClient
+   from foz_source_acme_weather import source
 
    name, key, path = sys.argv[1:4]
    KEEP = {"content-type"}
@@ -215,8 +215,8 @@ Each step names the file it creates or changes and the command that confirms it.
    did; a cassette without it, or a range whose cassettes disagree, is
    refused. `--today YYYY-MM-DD` overrides it.
 
-   The example imports the fictitious `lume_source_acme_weather`; use
-   `lume_source_<source>`. Dropping non-2xx responses keeps 429 retries out
+   The example imports the fictitious `foz_source_acme_weather`; use
+   `foz_source_<source>`. Dropping non-2xx responses keeps 429 retries out
    of the cassette: replay would otherwise sleep through them.
    Confirm, for each cassette:
    - `grep -c "code: 429" <cassette>` prints 0.
@@ -238,7 +238,7 @@ Each step names the file it creates or changes and the command that confirms it.
    - Build `HttpClient(source.http_config, sleep=no_sleep)` so the rate
      limiter never sleeps, and replay the cassette with
      `vcr.VCR(record_mode="none").use_cassette(...)`
-     (`vcr = importlib.import_module("vcr")`, as in `lume_http` tests).
+     (`vcr = importlib.import_module("vcr")`, as in `foz_http` tests).
    - Cover: the source loads through `load_sources()`, `partitions`, `fetch`
      or `parse` on the cassette (record count, unique natural key, a page
      boundary crossed), and with `respx_mock` the empty body, every
@@ -255,7 +255,7 @@ Each step names the file it creates or changes and the command that confirms it.
     ingest and then `lume load` for the same range. `expect` uses top-level
     keys of the raw records: `min_records` = the recorded count, `unique` =
     the natural key, `not_null` = the key plus the fields silver relies on.
-    Confirm: `uv run python -c "from pathlib import Path; from lume_cli.verify.loader import load_maps; load_maps([Path('features/<source>.yaml')])"`
+    Confirm: `uv run python -c "from pathlib import Path; from foz_cli.verify.loader import load_maps; load_maps([Path('features/<source>.yaml')])"`
     exits 0.
 
 11. Run the acceptance commands with the lake and Postgres up:

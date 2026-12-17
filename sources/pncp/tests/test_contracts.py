@@ -7,11 +7,11 @@ from typing import Any, cast
 
 import pytest
 import respx
-from lume_common.types import Partition
-from lume_http import HttpClient
-from lume_source_pncp.api import BASE_URL, MAX_PAGE_SIZE, UnexpectedPayloadError
-from lume_source_pncp.contracts import UPDATES_PATH, Contracts
-from lume_source_pncp.procurements import ID_FIELD
+from foz_common.types import Partition
+from foz_http import HttpClient
+from foz_source_pncp.api import BASE_URL, MAX_PAGE_SIZE, UnexpectedPayloadError
+from foz_source_pncp.contracts import UPDATES_PATH, Contracts
+from foz_source_pncp.procurements import ID_FIELD
 
 DAY = "2026-12-06"
 CONTRACTS_ON_DAY = 115

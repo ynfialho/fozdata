@@ -1,0 +1,5 @@
+"""Append-only S3-compatible lake client."""
+
+from foz_lake.client import KeyExistsError, KeyNotFoundError, LakeClient, spool
+
+__all__ = ["KeyExistsError", "KeyNotFoundError", "LakeClient", "spool"]

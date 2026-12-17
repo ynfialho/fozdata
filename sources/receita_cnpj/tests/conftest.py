@@ -8,9 +8,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from lume_common.types import Partition
-from lume_http import HttpClient
-from lume_source_receita_cnpj import source
+from foz_common.types import Partition
+from foz_http import HttpClient
+from foz_source_receita_cnpj import source
 
 vcr: Any = importlib.import_module("vcr")
 

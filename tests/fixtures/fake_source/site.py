@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import ClassVar
 from urllib.parse import parse_qs, quote, urlsplit
 
-from lume_cli.verify.context import WebSite
+from foz_cli.verify.context import WebSite
 
 HTML = (
     "<!doctype html><html lang='pt-BR'><head><title>Lumescope vendeu R$ 1,00</title>"

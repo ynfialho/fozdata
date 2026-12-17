@@ -6,12 +6,12 @@ from contextlib import AbstractContextManager
 from datetime import date, timedelta
 from typing import Any
 
-from lume_common.types import Partition
-from lume_http import HttpClient
-from lume_ingest.registry import load_sources, validate_source
-from lume_source_pncp import source
-from lume_source_pncp.api import PAGE_SIZE
-from lume_source_pncp.procurements import ID_FIELD, Procurements
+from foz_common.types import Partition
+from foz_http import HttpClient
+from foz_ingest.registry import load_sources, validate_source
+from foz_source_pncp import source
+from foz_source_pncp.api import PAGE_SIZE
+from foz_source_pncp.procurements import ID_FIELD, Procurements
 
 DAY = "2026-12-06"
 RECORDS_ON_DAY = 61

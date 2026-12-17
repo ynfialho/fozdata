@@ -8,15 +8,15 @@ from typing import Any, cast
 
 import pytest
 import respx
-from lume_common.types import Partition
-from lume_http import HttpClient, HttpStatusError
-from lume_source_pncp.api import BASE_URL, MAX_PAGE_SIZE, UnexpectedPayloadError
-from lume_source_pncp.procurement_items import (
+from foz_common.types import Partition
+from foz_http import HttpClient, HttpStatusError
+from foz_source_pncp.api import BASE_URL, MAX_PAGE_SIZE, UnexpectedPayloadError
+from foz_source_pncp.procurement_items import (
     MAX_ITEM_PAGES,
     PROCUREMENT_KEY,
     ProcurementItems,
 )
-from lume_source_pncp.procurements import ID_FIELD, Procurements
+from foz_source_pncp.procurements import ID_FIELD, Procurements
 
 DAY = "2026-12-06"
 ITEMS_ON_DAY = 419

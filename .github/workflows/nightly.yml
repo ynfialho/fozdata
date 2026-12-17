@@ -79,9 +79,9 @@ jobs:
 
           plan() {
             uv run python - <<'PY'
-          from lume_cli.verify.command import default_features
-          from lume_cli.verify.loader import expand, load_maps
-          from lume_ingest.registry import load_registry
+          from foz_cli.verify.command import default_features
+          from foz_cli.verify.loader import expand, load_maps
+          from foz_ingest.registry import load_registry
           from pathlib import Path
 
           registry = load_registry()

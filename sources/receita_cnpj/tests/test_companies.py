@@ -6,9 +6,9 @@ from datetime import date
 from typing import Any
 
 import pytest
-from lume_ingest.registry import load_sources
-from lume_source_receita_cnpj.api import ReceitaFormatError, shard_names
-from lume_source_receita_cnpj.companies import COLUMNS
+from foz_ingest.registry import load_sources
+from foz_source_receita_cnpj.api import ReceitaFormatError, shard_names
+from foz_source_receita_cnpj.companies import COLUMNS
 
 SAMPLE_ROWS = 1000
 Dataset = Callable[[str], Any]

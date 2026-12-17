@@ -5,9 +5,9 @@ from typing import Any
 
 import pytest
 import respx
-from lume_common.types import Partition
-from lume_http import HttpClient, HttpStatusError
-from lume_source_pncp.api import (
+from foz_common.types import Partition
+from foz_http import HttpClient, HttpStatusError
+from foz_source_pncp.api import (
     BASE_URL,
     MAX_WALKS,
     MODALITIES_PATH,
@@ -22,7 +22,7 @@ from lume_source_pncp.api import (
     read_array_if_present,
     walk_pages,
 )
-from lume_source_pncp.procurements import UPDATES_PATH, Procurements
+from foz_source_pncp.procurements import UPDATES_PATH, Procurements
 
 MODALITIES = f"{BASE_URL}/{MODALITIES_PATH}"
 UPDATES = f"{BASE_URL}/{UPDATES_PATH}"

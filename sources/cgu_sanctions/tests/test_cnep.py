@@ -6,8 +6,8 @@ from datetime import date
 from typing import Any
 
 import pytest
-from lume_common.types import Partition
-from lume_http import HttpClient
+from foz_common.types import Partition
+from foz_http import HttpClient
 
 DAY = "2026-12-10"
 RECORDS = 40

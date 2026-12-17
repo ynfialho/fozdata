@@ -44,7 +44,7 @@ checks, rollback and cost.
 
 | Service        | Kind      | Image             | Schedule (UTC)   | What it runs |
 | -------------- | --------- | ----------------- | ---------------- | ------------ |
-| `api`          | web       | `Dockerfile.api`  | always on        | `uvicorn lume_api.http.health:create_served_app`; health check `GET /healthz` |
+| `api`          | web       | `Dockerfile.api`  | always on        | `uvicorn foz_api.http.health:create_served_app`; health check `GET /healthz` |
 | `web`          | web       | `Dockerfile.web`  | always on        | the portal (`next build` with `output: "standalone"`, run by `node server.js`); health check `GET /robots.txt` |
 | `pipeline`     | cron      | `Dockerfile.jobs` | `0 * * * *`      | `deploy/railway/pipeline/pipeline.py`: the daily part at `LUME_JOBS_DAILY_HOUR`, then the queue, every hour |
 | `Postgres`     | database  | Railway template  |                  | bronze, silver, gold and `billing` |
@@ -76,7 +76,7 @@ default). It runs these steps in order:
 4. `lume transform`, once, even if a source failed. A late source should not
    hold back the others.
 5. `lume snapshot <dataset> --delta` for each dataset with `redistributable: true`
-   in `packages/lume_datasets/src/lume_datasets/registry.yaml`. While no dataset
+   in `packages/foz_datasets/src/foz_datasets/registry.yaml`. While no dataset
    has that flag, the step logs that it wrote nothing.
 
 **Queue:** in every run. It is for datasets that cannot keep up with one day per
@@ -287,8 +287,8 @@ with Railway, then run:
 python - <<'PY'
 import asyncio, json, os
 import asyncpg
-from lume_api.core.auth import create_key
-from lume_api.migrations import migrate
+from foz_api.core.auth import create_key
+from foz_api.migrations import migrate
 
 async def main():
     connection = await asyncpg.connect(os.environ["LUME_DATABASE_URL"])

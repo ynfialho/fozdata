@@ -1,4 +1,4 @@
-"""Violates print-outside-lume-cli: only the CLI prints."""
+"""Violates print-outside-foz-cli: only the CLI prints."""
 
 
 def report(count: int) -> None:

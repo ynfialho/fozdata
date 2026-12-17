@@ -17,177 +17,177 @@
 ; with the same id listing every planned source, so the stub-tree tests can
 ; still exercise it (sources-independent needs a second source to break).
 ;
-; Source packages are named lume_source_<source>. A test fails until every
-; lume_source_* package in the workspace is listed wherever sources are listed
+; Source packages are named foz_source_<source>. A test fails until every
+; foz_source_* package in the workspace is listed wherever sources are listed
 ; below (source_modules, forbidden_modules, modules and ignore_imports).
 ;
-; sources-boundary and bronze-boundary forbid lume_ingest as a whole, root
-; package included, and re-allow only lume_ingest.contract and
-; lume_ingest.manifest through ignore_imports.
+; sources-boundary and bronze-boundary forbid foz_ingest as a whole, root
+; package included, and re-allow only foz_ingest.contract and
+; foz_ingest.manifest through ignore_imports.
 
 [importlinter]
 root_packages =
-    lume_api
-    lume_bronze
-    lume_cli
-    lume_common
-    lume_datasets
-    lume_http
-    lume_ingest
-    lume_lake
-    lume_source_cgu_sanctions
-    lume_source_pncp
-    lume_source_receita_cnpj
+    foz_api
+    foz_bronze
+    foz_cli
+    foz_common
+    foz_datasets
+    foz_http
+    foz_ingest
+    foz_lake
+    foz_source_cgu_sanctions
+    foz_source_pncp
+    foz_source_receita_cnpj
 include_external_packages = True
 
 [importlinter:contract:common-is-leaf]
-name = lume_common imports nothing else from the project
+name = foz_common imports nothing else from the project
 type = forbidden
 source_modules =
-    lume_common
+    foz_common
 forbidden_modules =
-    lume_lake
-    lume_http
-    lume_ingest
-    lume_bronze
-    lume_datasets
-    lume_api
-    lume_cli
-    lume_source_pncp
-    lume_source_receita_cnpj
-    lume_source_cgu_sanctions
+    foz_lake
+    foz_http
+    foz_ingest
+    foz_bronze
+    foz_datasets
+    foz_api
+    foz_cli
+    foz_source_pncp
+    foz_source_receita_cnpj
+    foz_source_cgu_sanctions
 
 [importlinter:contract:lake-boundary]
-name = lume_lake imports only lume_common
+name = foz_lake imports only foz_common
 type = forbidden
 source_modules =
-    lume_lake
+    foz_lake
 forbidden_modules =
-    lume_http
-    lume_ingest
-    lume_bronze
-    lume_datasets
-    lume_api
-    lume_cli
-    lume_source_pncp
-    lume_source_receita_cnpj
-    lume_source_cgu_sanctions
+    foz_http
+    foz_ingest
+    foz_bronze
+    foz_datasets
+    foz_api
+    foz_cli
+    foz_source_pncp
+    foz_source_receita_cnpj
+    foz_source_cgu_sanctions
 
 [importlinter:contract:http-boundary]
-name = lume_http imports only lume_common
+name = foz_http imports only foz_common
 type = forbidden
 source_modules =
-    lume_http
+    foz_http
 forbidden_modules =
-    lume_lake
-    lume_ingest
-    lume_bronze
-    lume_datasets
-    lume_api
-    lume_cli
-    lume_source_pncp
-    lume_source_receita_cnpj
-    lume_source_cgu_sanctions
+    foz_lake
+    foz_ingest
+    foz_bronze
+    foz_datasets
+    foz_api
+    foz_cli
+    foz_source_pncp
+    foz_source_receita_cnpj
+    foz_source_cgu_sanctions
 
 [importlinter:contract:ingest-boundary]
-name = lume_ingest imports only common, lake and http
+name = foz_ingest imports only common, lake and http
 type = forbidden
 source_modules =
-    lume_ingest
+    foz_ingest
 forbidden_modules =
-    lume_bronze
-    lume_datasets
-    lume_api
-    lume_cli
-    lume_source_pncp
-    lume_source_receita_cnpj
-    lume_source_cgu_sanctions
+    foz_bronze
+    foz_datasets
+    foz_api
+    foz_cli
+    foz_source_pncp
+    foz_source_receita_cnpj
+    foz_source_cgu_sanctions
 
 [importlinter:contract:sources-boundary]
 name = sources import only common, http and the ingest contract
 type = forbidden
 source_modules =
-    lume_source_pncp
-    lume_source_receita_cnpj
-    lume_source_cgu_sanctions
+    foz_source_pncp
+    foz_source_receita_cnpj
+    foz_source_cgu_sanctions
 forbidden_modules =
-    lume_lake
-    lume_bronze
-    lume_datasets
-    lume_api
-    lume_cli
-    lume_ingest
+    foz_lake
+    foz_bronze
+    foz_datasets
+    foz_api
+    foz_cli
+    foz_ingest
 ignore_imports =
-    lume_source_pncp -> lume_ingest.contract
-    lume_source_pncp.** -> lume_ingest.contract
-    lume_source_receita_cnpj -> lume_ingest.contract
-    lume_source_receita_cnpj.** -> lume_ingest.contract
-    lume_source_cgu_sanctions -> lume_ingest.contract
-    lume_source_cgu_sanctions.** -> lume_ingest.contract
+    foz_source_pncp -> foz_ingest.contract
+    foz_source_pncp.** -> foz_ingest.contract
+    foz_source_receita_cnpj -> foz_ingest.contract
+    foz_source_receita_cnpj.** -> foz_ingest.contract
+    foz_source_cgu_sanctions -> foz_ingest.contract
+    foz_source_cgu_sanctions.** -> foz_ingest.contract
 unmatched_ignore_imports_alerting = none
 
 [importlinter:contract:sources-independent]
 name = sources do not import each other
 type = independence
 modules =
-    lume_source_pncp
-    lume_source_receita_cnpj
-    lume_source_cgu_sanctions
+    foz_source_pncp
+    foz_source_receita_cnpj
+    foz_source_cgu_sanctions
 
 [importlinter:contract:bronze-boundary]
-name = lume_bronze imports only common, lake and the ingest manifest
+name = foz_bronze imports only common, lake and the ingest manifest
 type = forbidden
 source_modules =
-    lume_bronze
+    foz_bronze
 forbidden_modules =
-    lume_http
-    lume_datasets
-    lume_api
-    lume_cli
-    lume_ingest
-    lume_source_pncp
-    lume_source_receita_cnpj
-    lume_source_cgu_sanctions
+    foz_http
+    foz_datasets
+    foz_api
+    foz_cli
+    foz_ingest
+    foz_source_pncp
+    foz_source_receita_cnpj
+    foz_source_cgu_sanctions
 ignore_imports =
-    lume_bronze -> lume_ingest.manifest
-    lume_bronze.** -> lume_ingest.manifest
+    foz_bronze -> foz_ingest.manifest
+    foz_bronze.** -> foz_ingest.manifest
 unmatched_ignore_imports_alerting = none
 
 [importlinter:contract:datasets-boundary]
-name = lume_datasets imports only lume_common
+name = foz_datasets imports only foz_common
 type = forbidden
 source_modules =
-    lume_datasets
+    foz_datasets
 forbidden_modules =
-    lume_lake
-    lume_http
-    lume_ingest
-    lume_bronze
-    lume_api
-    lume_cli
-    lume_source_pncp
-    lume_source_receita_cnpj
-    lume_source_cgu_sanctions
+    foz_lake
+    foz_http
+    foz_ingest
+    foz_bronze
+    foz_api
+    foz_cli
+    foz_source_pncp
+    foz_source_receita_cnpj
+    foz_source_cgu_sanctions
 
 [importlinter:contract:api-boundary]
-name = lume_api imports only common, datasets and lake
+name = foz_api imports only common, datasets and lake
 type = forbidden
 source_modules =
-    lume_api
+    foz_api
 forbidden_modules =
-    lume_ingest
-    lume_http
-    lume_bronze
-    lume_cli
-    lume_source_pncp
-    lume_source_receita_cnpj
-    lume_source_cgu_sanctions
+    foz_ingest
+    foz_http
+    foz_bronze
+    foz_cli
+    foz_source_pncp
+    foz_source_receita_cnpj
+    foz_source_cgu_sanctions
 
 [importlinter:contract:api-core-framework-free]
-name = lume_api.core does not import fastapi or starlette
+name = foz_api.core does not import fastapi or starlette
 type = forbidden
 source_modules =
-    lume_api.core
+    foz_api.core
 forbidden_modules =
     fastapi
     starlette
