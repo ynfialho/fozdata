@@ -41,11 +41,15 @@ Only after the user approves the plan:
 - Pick tasks whose blockers are all Done and whose `Files` do not overlap any
   running task.
 - Assign the issue to the user and move it to In Progress.
+- Run `git fetch origin` before each spawn.
 - Spawn one Agent per task with `isolation: worktree` and the card's `Model`.
   `Agent` accepts `haiku`, `sonnet` or `opus`; map legacy card values
   `small` to `sonnet` and `strong` to `opus`.
   Brief = the card, the plan sections it cites, the known flaky tests, and
-  "commit on branch `FOZ-<n>/<slug>`, do not push".
+  "create branch `FOZ-<n>/<slug>` from `origin/main`, commit on it, do not push,
+  run the `verify` skill (`scripts/check.sh` and `foz verify`) and return the
+  acceptance outputs and the `foz verify` table". The manager fills
+  `.claude/templates/pr-body.md` from that report.
 - Record the worktree path and branch of each task. Step 4 may need them.
 - Run independent tasks of a wave in parallel.
 
@@ -68,25 +72,28 @@ Only after the user approves the plan:
 - Push the branch and open the PR with `.claude/templates/pr-body.md`. The title
   starts with `FOZ-<n>:`.
 - Every PR merges when CI is green, strong (`opus`) tasks included.
-- Start a background watcher: a haiku Agent, or a background shell. It polls
-  `gh pr checks <n>` with short sleeps until at least one check is listed (a
-  "no checks reported" state is not a failure), then runs
-  `gh pr checks <n> --watch && gh pr merge <n> --squash --delete-branch`. When a
-  check is red it reports to the manager, who routes the failure back to the
-  developer.
-- Judge the merge by `gh pr view <n> --json state` being `MERGED`, not by the
-  exit code of `gh pr merge`: deleting the local branch fails while the worktree
-  exists.
-- A branch behind main is updated with `git merge origin/main` and a normal
-  push. Never rebase and force push.
+- Start the watcher as a Bash command with `run_in_background` (a foreground
+  poll blocks sleep and caps at 10 minutes). It waits until
+  `gh pr checks <n>` lists at least one check (a "no checks reported" state is
+  not a failure), then runs
+  `gh pr checks <n> --watch && gh pr merge <n> --squash`. No `--delete-branch`.
+- Judge the merge by `gh pr view <n> --json state` being `MERGED`. Route ANY
+  failure back to the developer: a red check, or a refused merge such as a
+  branch behind main.
+- A branch behind main is updated by the developer with `git merge origin/main`
+  and a normal push. Never rebase and force push.
 - Never run `/ship` or `/steward`.
 
 ## 6. Close
 
+Only after the PR state is `MERGED`:
+
+- Run `git worktree remove --force <path>` (worktrees often hold untracked
+  `.DS_Store`), then `git branch -D <branch>` (squash merges are never "fully
+  merged", so `-d` fails), then `git push origin --delete <branch>` if the
+  remote branch still exists.
 - Move the issue to Done and comment minimal evidence: PR link, `scripts/check.sh`
   result, decisions taken.
-- After `MERGED`, run `git worktree remove <path>`, then `git branch -D <branch>`
-  (squash merges are never "fully merged", so `-d` fails).
 - Pull the next unblocked task and repeat from step 3.
 - After two failures with the same cause, stop and report the cause.
 
