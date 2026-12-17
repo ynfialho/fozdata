@@ -9,7 +9,7 @@
   expect:
     redirect_to: /entrar?next=%2Ffornecedor%2F{sample.supplier_cnpj}
     status: 200
-    contains: ["lumescope", "Entrar", "Usuário", "Senha"]
+    contains: ["Foz Data", "Entrar", "Usuário", "Senha"]
     screenshot: true
 - id: web.supplier_profile
   kind: page
