@@ -15,8 +15,9 @@ from foz_datasets.registry import DatasetRegistry
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
-from foz_api.mcp.tools import describe_dataset, search_catalog
+from foz_api.mcp.tools import describe_dataset, get_company, search_catalog
 from foz_api.mcp.tools.describe_dataset import ColumnTypesReader
+from foz_api.mcp.tools.get_company import CallerReader
 from foz_api.mcp.tools.search_catalog import CatalogReader
 
 
@@ -28,6 +29,7 @@ class ToolDeps:
     column_types: ColumnTypesReader
     registry: DatasetRegistry
     zone: ZoneInfo
+    caller: CallerReader
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,12 @@ TOOLS: tuple[ToolSpec, ...] = (
             deps.registry,
             lambda: datetime.now(deps.zone).date(),
         ),
+    ),
+    ToolSpec(
+        get_company.NAME,
+        get_company.TITLE,
+        get_company.DESCRIPTION,
+        lambda deps: get_company.get_company_tool(deps.caller, deps.registry),
     ),
 )
 
