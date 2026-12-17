@@ -979,12 +979,14 @@ version = "0.0.0"
 source = { editable = "packages/foz_lake" }
 dependencies = [
     { name = "boto3" },
+    { name = "duckdb" },
     { name = "foz-common" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = ">=1.35" },
+    { name = "duckdb", specifier = ">=2.0.1" },
     { name = "foz-common", editable = "packages/foz_common" },
 ]
 

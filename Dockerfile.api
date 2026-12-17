@@ -7,11 +7,14 @@ COPY pyproject.toml uv.lock ./
 COPY packages packages
 COPY sources sources
 RUN uv sync --locked --no-dev --no-editable --package foz-api
+ENV FOZ_LAKE_DUCKDB_EXTENSION_DIRECTORY=/app/duckdb-extensions
+RUN /app/.venv/bin/python -m foz_lake.duckdb_extensions
 
 FROM python:3.12-slim-bookworm
 RUN useradd --create-home --uid 10001 foz
 COPY --from=build /app/.venv /app/.venv
-ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
+COPY --from=build /app/duckdb-extensions /app/duckdb-extensions
+ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 FOZ_LAKE_DUCKDB_EXTENSION_DIRECTORY=/app/duckdb-extensions
 WORKDIR /app
 USER foz
 EXPOSE 8000

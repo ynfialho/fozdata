@@ -1,10 +1,12 @@
 """Environment-driven settings shared by every Lumescope process."""
 
+import tempfile
 from collections.abc import Callable
+from pathlib import Path
 from typing import Self, cast
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,10 +24,19 @@ class Settings(BaseSettings):
     lake_region: str = "us-east-1"
     lake_access_key: str | None = None
     lake_secret_key: SecretStr | None = None
+    lake_duckdb_memory_limit: str = Field(default="256MB", min_length=1)
+    lake_duckdb_threads: int = Field(default=2, ge=1)
+    lake_duckdb_extension_directory: str | None = None
+    lake_duckdb_temp_directory: str = Field(
+        default_factory=lambda: str(Path(tempfile.gettempdir()) / "foz-duckdb"),
+        min_length=1,
+    )
 
-    @field_validator("lake_endpoint_url", mode="after")
+    @field_validator(
+        "lake_endpoint_url", "lake_duckdb_extension_directory", mode="after"
+    )
     @classmethod
-    def _blank_endpoint_is_none(cls, value: str | None) -> str | None:
+    def _blank_is_none(cls, value: str | None) -> str | None:
         return value or None
 
     @field_validator("timezone", mode="after")
