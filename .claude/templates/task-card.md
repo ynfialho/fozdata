@@ -9,4 +9,4 @@
 - **Out of scope:** what this task must not do, even if it looks related.
 - **Model:** `haiku` (mechanical change that follows an existing pattern),
   `sonnet` (default; follows a pattern with some judgment) or `opus` (sets a
-  pattern others copy; the PR needs human review).
+  pattern others copy).

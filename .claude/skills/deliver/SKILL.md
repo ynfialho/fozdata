@@ -42,8 +42,11 @@ Only after the user approves the plan:
   running task.
 - Assign the issue to the user and move it to In Progress.
 - Spawn one Agent per task with `isolation: worktree` and the card's `Model`.
+  `Agent` accepts `haiku`, `sonnet` or `opus`; map legacy card values
+  `small` to `sonnet` and `strong` to `opus`.
   Brief = the card, the plan sections it cites, the known flaky tests, and
   "commit on branch `FOZ-<n>/<slug>`, do not push".
+- Record the worktree path and branch of each task. Step 4 may need them.
 - Run independent tasks of a wave in parallel.
 
 ## 4. Review
@@ -54,16 +57,22 @@ Only after the user approves the plan:
   `.claude/CLAUDE.md`). If so, the fix and the rule land in the same PR.
 - Send findings and CI failures to the SAME developer subagent with
   `SendMessage`. It has the context. The manager does not fix them itself.
-- If that subagent cannot be resumed, spawn a new one in the same worktree.
+- If that subagent cannot be resumed, spawn a fresh Agent WITHOUT isolation.
+  Tell it to `cd` to the recorded worktree path and keep working on branch
+  `FOZ-<n>/<slug>`.
 
 ## 5. Merge
 
 - Push the branch and open the PR with `.claude/templates/pr-body.md`. The title
   starts with `FOZ-<n>:`.
+- Every PR merges when CI is green, strong (`opus`) tasks included.
 - Start a background watcher: a haiku Agent, or a background
   `gh pr checks --watch`. When every check is green it runs
   `gh pr merge --squash --delete-branch`. When a check is red it reports to the
   manager, who routes the failure back to the developer.
+- Judge the merge by `gh pr view <n> --json state` being `MERGED`, not by the
+  exit code of `gh pr merge`: deleting the local branch fails while the worktree
+  exists.
 - A branch behind main is updated with `git merge origin/main` and a normal
   push. Never rebase and force push.
 - Never run `/ship` or `/steward`.
@@ -72,7 +81,7 @@ Only after the user approves the plan:
 
 - Move the issue to Done and comment minimal evidence: PR link, `scripts/check.sh`
   result, decisions taken.
-- Remove the worktree.
+- Remove the worktree, then delete the local branch.
 - Pull the next unblocked task and repeat from step 3.
 - After two failures with the same cause, stop and report the cause.
 
