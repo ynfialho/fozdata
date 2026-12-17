@@ -12,7 +12,13 @@ import asyncpg
 import pytest
 from api_testing import call, delete_prefix, unique_prefix
 from api_testing.stack import TIMEZONE, UPGRADE_URL, Stack
-from foz_api.core.auth import KeyIssueError, PlanLimits, create_key
+from foz_api.core.auth import (
+    KeyIssueError,
+    PlanLimits,
+    PostgresKeyStore,
+    create_key,
+    hash_key,
+)
 from foz_api.core.limits import RedisLimiter
 from foz_api.core.metering import Meter, MeterConfig
 from foz_api.http import app as app_module
@@ -26,7 +32,9 @@ from redis.asyncio import from_url
 pytestmark = pytest.mark.anyio
 
 BURST = 3
-FAST = PlanLimits("fast", "Fast", 100.0, BURST, None, None, snapshots=True)
+FAST = PlanLimits(
+    "fast", "Fast", 100.0, BURST, None, None, snapshots=True, history=True
+)
 SEEDED_PLANS = {"free", "essential", "pro", "scale"}
 DAY_RECORDS = 40
 LATE_RECORDS = 2
@@ -116,7 +124,28 @@ async def test_migrations_are_idempotent_and_seed_the_plans(stack: Stack) -> Non
         "0001_billing",
         "0002_plan_tier",
         "0003_exports",
+        "0004_plan_history",
     ]
+
+
+async def test_seeded_plans_say_whether_they_read_history(stack: Stack) -> None:
+    rows = await stack.pool.fetch(
+        "SELECT id, history FROM billing.plans WHERE id = ANY($1)",
+        list(SEEDED_PLANS),
+    )
+    assert {row["id"]: row["history"] for row in rows} == {
+        "free": False,
+        "essential": True,
+        "pro": True,
+        "scale": True,
+    }
+
+
+async def test_resolved_key_carries_its_plans_history_flag(stack: Stack) -> None:
+    issued = await stack.key("free")
+    principal = await PostgresKeyStore(stack.pool).resolve(hash_key(issued.key))
+    assert principal is not None
+    assert principal.plan.history is False
 
 
 async def test_create_key_refuses_unknown_plans_and_plan_mismatches(
