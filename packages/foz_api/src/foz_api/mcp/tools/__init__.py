@@ -7,13 +7,16 @@ What a tool needs from the running API arrives in :class:`ToolDeps`.
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from foz_datasets.registry import DatasetRegistry
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from foz_api.mcp.tools import describe_dataset, search_catalog
+from foz_api.mcp.tools.describe_dataset import ColumnTypesReader
 from foz_api.mcp.tools.search_catalog import CatalogReader
 
 
@@ -22,7 +25,9 @@ class ToolDeps:
     """What tools read from the running API."""
 
     catalog: CatalogReader
+    column_types: ColumnTypesReader
     registry: DatasetRegistry
+    zone: ZoneInfo
 
 
 @dataclass(frozen=True)
@@ -48,7 +53,10 @@ TOOLS: tuple[ToolSpec, ...] = (
         describe_dataset.TITLE,
         describe_dataset.DESCRIPTION,
         lambda deps: describe_dataset.describe_dataset_tool(
-            deps.catalog, deps.registry
+            deps.catalog,
+            deps.column_types,
+            deps.registry,
+            lambda: datetime.now(deps.zone).date(),
         ),
     ),
 )

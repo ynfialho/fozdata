@@ -1,21 +1,23 @@
-"""``describe_dataset``: one dataset of the catalog, its hot window and example.
+"""``describe_dataset``: one dataset of the catalog, its hot window and an example path.
 
 The fields, types, filters, licence and routes are the ones ``search_catalog``
 returns for the dataset; the hot window comes from the registry. The example
-is the dataset's REST path with a filter on its first registry filter, and the
-``query_dataset`` arguments that ask for the same rows. An unknown name is a
-tool error that lists the valid names.
+is the dataset's REST path: a filter on its first filter whose SQL column type
+is known, with a sample value of that type, and ``limit``. A temporal filter
+is a lower bound (``__gte``) at the start of the hot window, or 30 days back
+when the dataset has none. An unknown name is a tool error listing the valid
+names.
 """
 
-import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
+from datetime import date, timedelta
 from urllib.parse import urlencode
 
-from foz_datasets.registry import DatasetRegistry
+from foz_datasets.registry import DatasetRegistry, DatasetSpec
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel
 
-from foz_api.core.catalog import Catalog, CatalogDataset, JsonType
+from foz_api.core.catalog import Catalog, CatalogDataset
 from foz_api.core.query import DEFAULT_LIMIT
 from foz_api.mcp.tools.search_catalog import CatalogReader
 
@@ -24,15 +26,23 @@ TITLE = "Describe a dataset"
 DESCRIPTION = (
     "Describe one Foz Data dataset by name: its fields with JSON types, filters, "
     "keys, minimum plan, sources, licence, attribution, REST routes, hot window "
-    "(the recent slice kept served, or null) and an example query with its REST "
-    "path and the equivalent query_dataset arguments. Returns no rows."
+    "(the recent slice kept served, or null) and an example REST path. Returns "
+    "no rows."
 )
 DATASET_PATH = "/v1/datasets/{name}"
-EXAMPLE_NUMBER = "1"
-EXAMPLE_BOOLEAN = "true"
-EXAMPLE_DATE = "2026-01-01"
-EXAMPLE_TEXT = "example"
-TEMPORAL_COLUMN = re.compile(r"[a-z][a-z0-9_]*_(at|date)")
+RECENT_DAYS = 30
+ColumnTypes = Mapping[str, Mapping[str, str]]
+ColumnTypesReader = Callable[[], Awaitable[ColumnTypes]]
+INTEGER_TYPES = frozenset({"smallint", "integer", "bigint"})
+DECIMAL_TYPES = frozenset({"numeric", "real", "double precision"})
+TEXT_TYPES = frozenset({"text", "character varying", "character"})
+DATE_TYPE = "date"
+TIMESTAMP_TYPES = frozenset({"timestamp with time zone", "timestamp without time zone"})
+BOOLEAN_TYPE = "boolean"
+SAMPLE_INTEGER = "1"
+SAMPLE_DECIMAL = "1.5"
+SAMPLE_BOOLEAN = "true"
+SAMPLE_TEXT = "example"
 
 
 class HotWindowInfo(BaseModel):
@@ -43,54 +53,62 @@ class HotWindowInfo(BaseModel):
     null_is_hot: bool
 
 
-class Example(BaseModel):
-    """A REST path and the equivalent ``query_dataset`` arguments."""
-
-    rest_path: str
-    query_dataset: dict[str, object]
-
-
 class DatasetDescription(CatalogDataset):
-    """A catalog entry with its hot window and an example query."""
+    """A catalog entry with its hot window and an example REST path."""
 
     hot_window: HotWindowInfo | None
-    example: Example
+    example_path: str
 
 
-def example_value(column: str, json_type: JsonType | None) -> str:
-    """Return a sample filter value for ``column`` of the given JSON type."""
-    if json_type in ("integer", "number"):
-        return EXAMPLE_NUMBER
-    if json_type == "boolean":
-        return EXAMPLE_BOOLEAN
-    if TEMPORAL_COLUMN.fullmatch(column):
-        return EXAMPLE_DATE
-    return EXAMPLE_TEXT
+def is_temporal(sql_type: str) -> bool:
+    """Return True when a column of this SQL type is a date or a timestamp."""
+    return sql_type == DATE_TYPE or sql_type in TIMESTAMP_TYPES
 
 
-def example_of(dataset: CatalogDataset) -> Example:
-    """Return the example query of a dataset: its first filter, if it has one."""
-    path = DATASET_PATH.format(name=dataset.name)
-    types: dict[str, JsonType | None] = {
-        field.name: field.type for field in dataset.fields
-    }
-    filters = {
-        column: example_value(column, types.get(column))
-        for column in dataset.filters[:1]
-    }
-    rest_path = f"{path}?{urlencode(filters)}" if filters else path
-    return Example(
-        rest_path=rest_path,
-        query_dataset={
-            "name": dataset.name,
-            "filters": filters,
-            "limit": DEFAULT_LIMIT,
-        },
-    )
+def sample_value(sql_type: str) -> str | None:
+    """Return a sample filter value for an SQL type, None if the type is unknown."""
+    if sql_type in INTEGER_TYPES:
+        return SAMPLE_INTEGER
+    if sql_type in DECIMAL_TYPES:
+        return SAMPLE_DECIMAL
+    if sql_type == BOOLEAN_TYPE:
+        return SAMPLE_BOOLEAN
+    if sql_type in TEXT_TYPES:
+        return SAMPLE_TEXT
+    return None
+
+
+def example_path(spec: DatasetSpec, types: Mapping[str, str], today: date) -> str:
+    """Return the REST path of an example over the first usable filter."""
+    params: dict[str, str] = {}
+    for column in spec.filters:
+        sql_type = types.get(column)
+        if sql_type is None:
+            continue
+        if is_temporal(sql_type):
+            params[f"{column}__gte"] = window_start(spec, today).isoformat()
+            break
+        value = sample_value(sql_type)
+        if value is not None:
+            params[column] = value
+            break
+    params["limit"] = str(DEFAULT_LIMIT)
+    return f"{DATASET_PATH.format(name=spec.name)}?{urlencode(params)}"
+
+
+def window_start(spec: DatasetSpec, today: date) -> date:
+    """Return the start of the hot window, or the date 30 days before ``today``."""
+    if spec.hot_window is not None:
+        return spec.hot_window.window_start(today)
+    return today - timedelta(days=RECENT_DAYS)
 
 
 def describe(
-    catalog: Catalog, registry: DatasetRegistry, name: str
+    catalog: Catalog,
+    registry: DatasetRegistry,
+    types: ColumnTypes,
+    today: date,
+    name: str,
 ) -> DatasetDescription:
     """Return the description of the dataset called ``name``, a ToolError if unknown."""
     by_name = {dataset.name: dataset for dataset in catalog.data}
@@ -98,7 +116,7 @@ def describe(
         valid = ", ".join(registry.names())
         msg = f"Unknown dataset {name!r}. Valid names: {valid}."
         raise ToolError(msg)
-    dataset = by_name[name]
+    dataset: CatalogDataset = by_name[name]
     spec = registry.get(name)
     hot = spec.hot_window
     hot_window = (
@@ -107,16 +125,21 @@ def describe(
         else None
     )
     return DatasetDescription(
-        **dataset.model_dump(), hot_window=hot_window, example=example_of(dataset)
+        **dataset.model_dump(),
+        hot_window=hot_window,
+        example_path=example_path(spec, types.get(name, {}), today),
     )
 
 
 def describe_dataset_tool(
-    read: CatalogReader, registry: DatasetRegistry
+    read: CatalogReader,
+    read_types: ColumnTypesReader,
+    registry: DatasetRegistry,
+    today: Callable[[], date],
 ) -> Callable[[str], Awaitable[DatasetDescription]]:
-    """Return the ``describe_dataset`` tool over a catalog reader and the registry."""
+    """Return the ``describe_dataset`` tool over the catalog and registry."""
 
     async def describe_dataset(name: str) -> DatasetDescription:
-        return describe(await read(), registry, name)
+        return describe(await read(), registry, await read_types(), today(), name)
 
     return describe_dataset
