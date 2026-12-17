@@ -33,9 +33,9 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
-from lume_common.settings import Settings
-from lume_datasets.registry import load_registry
-from lume_lake.client import LakeClient
+from foz_common.settings import Settings
+from foz_datasets.registry import load_registry
+from foz_lake.client import LakeClient
 
 MARKER_PREFIX = "state/pipeline/queue"
 MARKER_BODY = b"loaded"

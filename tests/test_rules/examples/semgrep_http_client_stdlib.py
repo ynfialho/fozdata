@@ -1,4 +1,4 @@
-"""Violates http-client-outside-lume-http with stdlib and other clients."""
+"""Violates http-client-outside-foz-http with stdlib and other clients."""
 
 import http.client  # expect
 import urllib.request  # expect

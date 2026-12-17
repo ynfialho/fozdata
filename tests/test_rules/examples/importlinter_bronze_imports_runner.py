@@ -1,6 +1,6 @@
-"""Breaks bronze-boundary: lume_bronze may use only the ingest manifest."""
+"""Breaks bronze-boundary: foz_bronze may use only the ingest manifest."""
 
-import lume_ingest.manifest
-import lume_ingest.runner
+import foz_ingest.manifest
+import foz_ingest.runner
 
-__all__ = ["lume_ingest"]
+__all__ = ["foz_ingest"]

@@ -1,14 +1,14 @@
 rules:
-  - id: http-client-outside-lume-http
+  - id: http-client-outside-foz-http
     languages: [python]
     severity: ERROR
     message: >-
-      Only lume_http may use an HTTP client library. Use lume_http.HttpClient
+      Only foz_http may use an HTTP client library. Use foz_http.HttpClient
       instead of requests, httpx, aiohttp, urllib3, urllib.request or
       http.client.
     paths:
       exclude:
-        - "**/lume_http/**"
+        - "**/foz_http/**"
     pattern-either:
       - pattern: import requests
       - pattern: import requests.$X
@@ -33,15 +33,15 @@ rules:
       - pattern: from http.client import $X
       - pattern: from http import client
 
-  - id: delete-in-lume-lake
+  - id: delete-in-foz-lake
     languages: [python]
     severity: ERROR
     message: >-
-      The lake never deletes: lume_lake exposes put, get and list only. Do not
+      The lake never deletes: foz_lake exposes put, get and list only. Do not
       define or call delete, remove, unlink, rmtree, rm or purge.
     paths:
       include:
-        - "**/lume_lake/**"
+        - "**/foz_lake/**"
     patterns:
       - pattern-either:
           - pattern: |
@@ -97,25 +97,25 @@ rules:
         - "**/pnpm-lock.yaml"
     pattern-regex: \b(\w*_)?(cpf|[A-Za-z0-9]*(Cpf|CPF))s?([_A-Z0-9]\w*)?\b
 
-  - id: print-outside-lume-cli
+  - id: print-outside-foz-cli
     languages: [python]
     severity: ERROR
     message: >-
-      print() is only allowed in lume_cli. Use logging, or write to
+      print() is only allowed in foz_cli. Use logging, or write to
       sys.stdout/sys.stderr explicitly in scripts.
     paths:
       exclude:
-        - "**/lume_cli/**"
+        - "**/foz_cli/**"
     pattern: print(...)
 
-  - id: offset-in-lume-api-sql
+  - id: offset-in-foz-api-sql
     languages: [python]
     severity: ERROR
     message: >-
-      lume_api paginates with a cursor on (updated_at, row_id), never OFFSET.
+      foz_api paginates with a cursor on (updated_at, row_id), never OFFSET.
     paths:
       include:
-        - "**/lume_api/**"
+        - "**/foz_api/**"
     pattern-either:
       - patterns:
           - pattern-either:
@@ -125,12 +125,12 @@ rules:
       - pattern: $QUERY.offset(...)
       - pattern: $QUERY.limit(..., offset=$OFFSET, ...)
 
-  - id: offset-in-lume-api-sql-file
+  - id: offset-in-foz-api-sql-file
     languages: [generic]
     severity: ERROR
     message: >-
-      lume_api paginates with a cursor on (updated_at, row_id), never OFFSET.
+      foz_api paginates with a cursor on (updated_at, row_id), never OFFSET.
     paths:
       include:
-        - "**/lume_api/**/*.sql"
+        - "**/foz_api/**/*.sql"
     pattern-regex: (?i)\boffset\s+(\d|\{|\?|\$|:|%)

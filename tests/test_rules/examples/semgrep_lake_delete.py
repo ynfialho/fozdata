@@ -1,4 +1,4 @@
-"""Violates delete-in-lume-lake: the lake never deletes objects."""
+"""Violates delete-in-foz-lake: the lake never deletes objects."""
 
 import shutil
 from pathlib import Path

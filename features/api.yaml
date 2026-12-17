@@ -1,8 +1,8 @@
 # API routes. `lume verify` calls them in process, as a key of the scale plan
-# (see lume_cli.verify.local_api), over the gold tables `lume transform` built.
+# (see foz_cli.verify.local_api), over the gold tables `lume transform` built.
 # `schema` names a registry dataset: each record must carry its fields and
 # nothing outside them. The company lookup routes need a sample CNPJ and are
-# covered by packages/lume_api/tests until samples.yaml has one.
+# covered by packages/foz_api/tests until samples.yaml has one.
 - id: api.me
   kind: api_route
   request: GET /v1/me

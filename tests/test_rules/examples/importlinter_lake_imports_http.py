@@ -1,5 +1,5 @@
-"""Breaks lake-boundary: lume_lake imports only lume_common."""
+"""Breaks lake-boundary: foz_lake imports only foz_common."""
 
-import lume_http
+import foz_http
 
-__all__ = ["lume_http"]
+__all__ = ["foz_http"]

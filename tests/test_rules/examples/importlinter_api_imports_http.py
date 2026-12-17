@@ -1,5 +1,5 @@
-"""Breaks api-boundary: lume_api must not import lume_http."""
+"""Breaks api-boundary: foz_api must not import foz_http."""
 
-import lume_http
+import foz_http
 
-__all__ = ["lume_http"]
+__all__ = ["foz_http"]

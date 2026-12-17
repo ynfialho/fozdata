@@ -1,7 +1,7 @@
 # Playbook: add-dataset
 
 Adds one dataset to a source that already exists in `sources/`. The dataset
-implements the `Dataset` contract from `lume_ingest.contract`, ships a
+implements the `Dataset` contract from `foz_ingest.contract`, ships a
 cassette, tests and feature map items, and never changes the core (ingest
 runner, lake, bronze, verify). If a step seems to need a core change, stop and
 report it. Run it once per dataset, one commit each.
@@ -12,7 +12,7 @@ The example values are fictitious: the `acme_weather` source does not exist.
 
 | Name | Type | Example | Notes |
 | --- | --- | --- | --- |
-| `source` | snake_case string | `acme_weather` | an existing package `lume_source_<source>` in `sources/<source>/` |
+| `source` | snake_case string | `acme_weather` | an existing package `foz_source_<source>` in `sources/<source>/` |
 | `dataset` | snake_case string | `forecasts` | English plural noun, new in this source |
 | `partition_kind` | `day` or `month` | `day` | partition key `YYYY-MM-DD` or `YYYY-MM` |
 | `listing` | `own` or `per_parent` | `per_parent` | `own`: the upstream lists the records by date. `per_parent`: one request, or a walk, per record of an upstream dataset of the same source |
@@ -27,7 +27,7 @@ Commands that must pass before step 1. Stop if any fails.
 git status --porcelain                                  # empty
 scripts/check.sh --fast                                 # exit 0
 test -d sources/<source>                                # the source exists
-test ! -e sources/<source>/src/lume_source_<source>/<dataset>.py   # the dataset is new
+test ! -e sources/<source>/src/foz_source_<source>/<dataset>.py   # the dataset is new
 test -f tests/cassettes/<source>/<parent>/<sample_partition>.yaml  # per_parent only
 docker compose up -d --wait postgres minio              # lake and bronze for step 9
 ```
@@ -54,12 +54,12 @@ Each step names the file it creates or changes and the command that confirms it.
 
 2. Read the source's `api.py` and its datasets. Reuse their helpers (HTTP
    settings, page walk, date formatting, clock for closed days). Add to
-   `sources/<source>/src/lume_source_<source>/api.py` only what the new
+   `sources/<source>/src/foz_source_<source>/api.py` only what the new
    dataset needs and no existing dataset has. Keep every existing signature
    working.
    Confirm: `uv run pytest sources/<source> -q` still exits 0.
 
-3. Create `sources/<source>/src/lume_source_<source>/<dataset>.py`: a frozen
+3. Create `sources/<source>/src/foz_source_<source>/<dataset>.py`: a frozen
    dataclass with `name`, `schema_version = 1`, `raw_format = "ndjson"`,
    `depends_on`, `lookback_days = 0`, `http_config = None` and the methods of
    `Dataset`; the methods it does not use raise `NotImplementedError`.
@@ -86,8 +86,8 @@ Each step names the file it creates or changes and the command that confirms it.
    Confirm: `uv run pyright sources/<source>` exits 0.
 
 4. Add the dataset to the `datasets` tuple of `source` in
-   `sources/<source>/src/lume_source_<source>/__init__.py`.
-   Confirm: `uv run python -c "from lume_ingest.registry import load_sources; print([d.name for d in load_sources()['<source>'].datasets])"`
+   `sources/<source>/src/foz_source_<source>/__init__.py`.
+   Confirm: `uv run python -c "from foz_ingest.registry import load_sources; print([d.name for d in load_sources()['<source>'].datasets])"`
    lists `<dataset>`.
 
 5. Record the cassette of `sample_partition` into
@@ -127,7 +127,7 @@ Each step names the file it creates or changes and the command that confirms it.
    relies on, never a field step 3 can null. Place a `per_parent` item after
    the parent's item: `lume verify` runs items in file order, and the ingest
    is blocked until the parent partition is complete in the lake.
-   Confirm: `uv run python -c "from pathlib import Path; from lume_cli.verify.loader import load_maps; load_maps([Path('features/<source>.yaml')])"`
+   Confirm: `uv run python -c "from pathlib import Path; from foz_cli.verify.loader import load_maps; load_maps([Path('features/<source>.yaml')])"`
    exits 0.
 
 8. Run the acceptance commands with the lake and Postgres up:
