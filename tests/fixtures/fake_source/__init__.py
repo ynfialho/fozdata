@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import IO, Any
 
-from lume_ingest.contract import (
+from foz_ingest.contract import (
     Dataset,
     HttpClient,
     HttpConfig,

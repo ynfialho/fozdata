@@ -1,5 +1,5 @@
-"""Breaks http-boundary: lume_http imports only lume_common."""
+"""Breaks http-boundary: foz_http imports only foz_common."""
 
-import lume_ingest
+import foz_ingest
 
-__all__ = ["lume_ingest"]
+__all__ = ["foz_ingest"]

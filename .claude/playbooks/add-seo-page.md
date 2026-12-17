@@ -23,7 +23,7 @@ git status --porcelain                                   # empty
 scripts/check.sh --fast                                  # exit 0
 pnpm --dir web install --frozen-lockfile                 # exit 0
 pnpm --dir web build                                     # exit 0
-grep -q "name: <dataset>$" packages/lume_datasets/src/lume_datasets/registry.yaml   # the dataset is registered
+grep -q "name: <dataset>$" packages/foz_datasets/src/foz_datasets/registry.yaml   # the dataset is registered
 docker compose up -d --wait postgres valkey minio        # for `lume verify`
 ```
 
@@ -53,7 +53,7 @@ add an API route in this task.
    Confirm: `pnpm --dir web build` exits 0.
 4. Gate server-only or unconfirmed-licence data behind a flag read in
    `web/src/lib/config.ts`, off by default; `lume verify` turns it on in
-   `packages/lume_cli/src/lume_cli/verify/web_site.py`.
+   `packages/foz_cli/src/foz_cli/verify/web_site.py`.
    Confirm: `pnpm --dir web lint` exits 0.
 5. Add the sample CNPJs to `features/samples.yaml` and the items to
    `features/web.yaml`: status 200, `contains`, `title_contains`,

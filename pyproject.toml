@@ -4,12 +4,13 @@ version = "0.0.0"
 description = "Lumescope public-data platform (workspace root)"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["dbt-core>=1.10", "dbt-postgres>=1.9", "lume-api", "lume-bronze", "lume-cli", "lume-common", "lume-datasets", "lume-http", "lume-ingest", "lume-lake", "lume-source-cgu-sanctions", "lume-source-pncp", "lume-source-receita-cnpj"]
+dependencies = ["dbt-core>=1.10", "dbt-postgres>=1.9", "foz-api", "foz-bronze", "foz-cli", "foz-common", "foz-datasets", "foz-http", "foz-ingest", "foz-lake", "foz-source-cgu-sanctions", "foz-source-pncp", "foz-source-receita-cnpj"]
 
 [dependency-groups]
 dev = [
     "asyncpg-stubs>=0.30",
     "boto3-stubs-lite[s3]>=1.35",
+    "duckdb>=2.0.1",
     "import-linter>=2.17",
     "mutmut>=3.2",
     "numpy>=2.5.5",
@@ -30,20 +31,20 @@ dev = [
 package = false
 
 [tool.uv.sources]
-lume-api = { workspace = true }
-lume-bronze = { workspace = true }
-lume-cli = { workspace = true }
-lume-common = { workspace = true }
-lume-datasets = { workspace = true }
-lume-http = { workspace = true }
-lume-ingest = { workspace = true }
-lume-lake = { workspace = true }
-lume-source-cgu-sanctions = { workspace = true }
-lume-source-pncp = { workspace = true }
-lume-source-receita-cnpj = { workspace = true }
+foz-api = { workspace = true }
+foz-bronze = { workspace = true }
+foz-cli = { workspace = true }
+foz-common = { workspace = true }
+foz-datasets = { workspace = true }
+foz-http = { workspace = true }
+foz-ingest = { workspace = true }
+foz-lake = { workspace = true }
+foz-source-cgu-sanctions = { workspace = true }
+foz-source-pncp = { workspace = true }
+foz-source-receita-cnpj = { workspace = true }
 
 [tool.uv.workspace]
-members = ["packages/*", "sources/*"]
+members = ["packages/foz_*", "sources/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["packages", "sources", "tests"]

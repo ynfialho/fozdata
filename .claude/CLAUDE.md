@@ -23,8 +23,8 @@ Task board: Plane, project `lumescope`, identifier `LUMES`. One issue per task.
 Folders marked (planned) arrive with later tasks.
 
 ```text
-packages/lume_common/   settings, logging, shared types and errors
-packages/lume_*/        lake, http, ingest, bronze, datasets, api, cli (planned)
+packages/foz_common/   settings, logging, shared types and errors
+packages/foz_*/        lake, http, ingest, bronze, datasets, api, cli (planned)
 sources/<name>/         one package per data source (planned)
 transform/              dbt project: silver per source, gold canonical (planned)
 web/                    Next.js SEO pages, Portuguese (planned)

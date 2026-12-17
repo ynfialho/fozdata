@@ -6,7 +6,7 @@ from datetime import date
 from typing import Any
 
 import pytest
-from lume_source_receita_cnpj.establishments import COLUMNS
+from foz_source_receita_cnpj.establishments import COLUMNS
 
 SAMPLE_ROWS = 1000
 COLUMN_COUNT = 30

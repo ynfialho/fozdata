@@ -1,6 +1,6 @@
 """Breaks sources-boundary: a source may use only the ingest contract."""
 
-import lume_ingest.contract
-import lume_ingest.runner
+import foz_ingest.contract
+import foz_ingest.runner
 
-__all__ = ["lume_ingest"]
+__all__ = ["foz_ingest"]

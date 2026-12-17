@@ -8,8 +8,8 @@ from urllib.parse import urlparse
 
 import pytest
 from botocore.exceptions import BotoCoreError
-from lume_common.settings import Settings
-from lume_lake import LakeClient
+from foz_common.settings import Settings
+from foz_lake import LakeClient
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
 

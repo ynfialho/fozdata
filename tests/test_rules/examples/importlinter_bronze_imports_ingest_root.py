@@ -1,5 +1,5 @@
-"""Breaks bronze-boundary: the lume_ingest package root is off limits too."""
+"""Breaks bronze-boundary: the foz_ingest package root is off limits too."""
 
-from lume_ingest import run
+from foz_ingest import run
 
 __all__ = ["run"]

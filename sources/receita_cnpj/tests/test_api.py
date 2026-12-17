@@ -4,9 +4,9 @@ import json
 from datetime import date
 
 import respx
-from lume_common.types import Partition
-from lume_http import HttpClient
-from lume_source_receita_cnpj.api import (
+from foz_common.types import Partition
+from foz_http import HttpClient
+from foz_source_receita_cnpj.api import (
     SHARD_COUNT,
     download_archive,
     month_keys,

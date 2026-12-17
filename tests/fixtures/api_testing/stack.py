@@ -13,10 +13,10 @@ from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import FastAPI, Request
-from lume_api.core.auth import Authenticator, IssuedKey, PostgresKeyStore, create_key
-from lume_api.core.limits import Limiter, RedisLimiter
-from lume_api.core.metering import Meter, MeterConfig
-from lume_api.http.app import Services, charge, create_app
+from foz_api.core.auth import Authenticator, IssuedKey, PostgresKeyStore, create_key
+from foz_api.core.limits import Limiter, RedisLimiter
+from foz_api.core.metering import Meter, MeterConfig
+from foz_api.http.app import Services, charge, create_app
 from redis.asyncio import Redis
 
 RECORDS_ROUTE = "/v1/test/records"
