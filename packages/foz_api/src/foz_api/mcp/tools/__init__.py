@@ -9,10 +9,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from foz_datasets.registry import DatasetRegistry
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
-from foz_api.mcp.tools import search_catalog
+from foz_api.mcp.tools import describe_dataset, search_catalog
 from foz_api.mcp.tools.search_catalog import CatalogReader
 
 
@@ -21,6 +22,7 @@ class ToolDeps:
     """What tools read from the running API."""
 
     catalog: CatalogReader
+    registry: DatasetRegistry
 
 
 @dataclass(frozen=True)
@@ -40,6 +42,14 @@ TOOLS: tuple[ToolSpec, ...] = (
         search_catalog.TITLE,
         search_catalog.DESCRIPTION,
         lambda deps: search_catalog.search_catalog_tool(deps.catalog),
+    ),
+    ToolSpec(
+        describe_dataset.NAME,
+        describe_dataset.TITLE,
+        describe_dataset.DESCRIPTION,
+        lambda deps: describe_dataset.describe_dataset_tool(
+            deps.catalog, deps.registry
+        ),
     ),
 )
 

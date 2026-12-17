@@ -43,7 +43,7 @@ def install_routes(app: FastAPI, registry: DatasetRegistry) -> None:
     install_company_routes(app, registry)
     install_export_routes(app, registry)
     install_openapi(app, registry)
-    install_mcp(app, app_catalog(app, registry))
+    install_mcp(app, app_catalog(app, registry), registry)
 
 
 def create_documented_app(registry: DatasetRegistry | None = None) -> FastAPI:

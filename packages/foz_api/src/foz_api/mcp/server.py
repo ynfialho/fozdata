@@ -62,9 +62,11 @@ def build_server(deps: ToolDeps) -> MCPServer:
     return server
 
 
-def install_mcp(app: FastAPI, catalog: CatalogReader) -> MCPServer:
+def install_mcp(
+    app: FastAPI, catalog: CatalogReader, registry: DatasetRegistry
+) -> MCPServer:
     """Serve the MCP server at ``/mcp`` on ``app`` and run it in its lifespan."""
-    server = build_server(ToolDeps(catalog=catalog))
+    server = build_server(ToolDeps(catalog=catalog, registry=registry))
     sdk_app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
         stateless_http=True,

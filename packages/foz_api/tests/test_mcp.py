@@ -11,15 +11,18 @@ from api_testing import call, post_json
 from api_testing.gold import Gold, make_gold
 from api_testing.stack import RECORDS_ROUTE, Stack
 from fastapi import FastAPI
-from foz_api.core.catalog import Catalog, CatalogDataset
+from foz_api.core.catalog import Catalog, CatalogDataset, JsonType
+from foz_api.core.query import DEFAULT_LIMIT
 from foz_api.http.app import MCP_PATH
 from foz_api.http.routes.catalog import install_catalog_routes
 from foz_api.http.routes.exports import install_export_routes
 from foz_api.mcp.server import app_catalog, install_mcp
-from foz_api.mcp.tools import TOOLS
+from foz_api.mcp.tools import TOOLS, describe_dataset
+from foz_api.mcp.tools.describe_dataset import example_value
 from foz_api.mcp.tools.search_catalog import NAME, search
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.types import TextContent
 
 pytestmark = pytest.mark.anyio
 
@@ -33,7 +36,7 @@ async def gold(stack: Stack) -> AsyncGenerator[Gold]:
     made = await make_gold(stack)
     install_catalog_routes(stack.app, made.registry)
     install_export_routes(stack.app, made.registry)
-    install_mcp(stack.app, app_catalog(stack.app, made.registry))
+    install_mcp(stack.app, app_catalog(stack.app, made.registry), made.registry)
     async with stack.app.router.lifespan_context(stack.app):
         yield made
 
@@ -185,3 +188,80 @@ def test_search_with_an_empty_query_keeps_every_dataset() -> None:
     )
     assert search(catalog, "  ") == catalog
     assert [item.name for item in search(catalog, "TWO cc-by").data] == ["two"]
+
+
+async def test_describe_dataset_returns_the_registry_structure(gold: Gold) -> None:
+    issued = await gold.stack.key()
+    spec = gold.registry.get("awards")
+    async with connect(gold.stack.app, issued.key) as client:
+        reply = await client.call_tool(describe_dataset.NAME, {"name": "awards"})
+    assert reply.is_error is False
+    found = reply.structured_content
+    assert found is not None
+    assert [field["name"] for field in found["fields"]] == list(spec.fields)
+    assert found["license"] == spec.license
+    assert found["attribution"] == spec.attribution
+    assert found["sources"] == list(spec.sources)
+    assert found["hot_window"] == {
+        "column": "awarded_at",
+        "months": 12,
+        "null_is_hot": False,
+    }
+    first = spec.filters[0]
+    query = found["example"]["query_dataset"]
+    assert query["name"] == "awards"
+    assert list(query["filters"]) == [first]
+    assert query["limit"] == DEFAULT_LIMIT
+    assert (
+        found["example"]["rest_path"]
+        == f"/v1/datasets/awards?{first}={query['filters'][first]}"
+    )
+
+
+async def test_describe_dataset_without_a_hot_window_is_null(gold: Gold) -> None:
+    issued = await gold.stack.key()
+    async with connect(gold.stack.app, issued.key) as client:
+        reply = await client.call_tool(describe_dataset.NAME, {"name": "company"})
+    assert reply.is_error is False
+    found = reply.structured_content
+    assert found is not None
+    assert found["hot_window"] is None
+
+
+async def test_describe_dataset_example_is_a_working_rest_path(gold: Gold) -> None:
+    issued = await gold.stack.key()
+    async with connect(gold.stack.app, issued.key) as client:
+        reply = await client.call_tool(describe_dataset.NAME, {"name": "contracts"})
+    found = reply.structured_content
+    assert found is not None
+    rest = await call(gold.stack.app, found["example"]["rest_path"], key=issued.key)
+    assert rest.status == HTTPStatus.OK
+
+
+async def test_describe_dataset_unknown_name_lists_the_valid_names(gold: Gold) -> None:
+    issued = await gold.stack.key()
+    async with connect(gold.stack.app, issued.key) as client:
+        reply = await client.call_tool(describe_dataset.NAME, {"name": "no_such"})
+    assert reply.is_error is True
+    block = reply.content[0]
+    assert isinstance(block, TextContent)
+    text = block.text
+    assert "no_such" in text
+    for name in gold.registry.names():
+        assert name in text
+
+
+@pytest.mark.parametrize(
+    ("column", "json_type", "expected"),
+    [
+        ("cnpj", "string", "example"),
+        ("awarded_at", "string", "2026-01-01"),
+        ("estimated_value", "number", "1"),
+        ("modality_id", "integer", "1"),
+        ("is_headquarters", "boolean", "true"),
+    ],
+)
+def test_example_value_follows_the_column_type(
+    column: str, json_type: JsonType, expected: str
+) -> None:
+    assert example_value(column, json_type) == expected
