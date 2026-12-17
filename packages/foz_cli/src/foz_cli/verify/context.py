@@ -3,7 +3,7 @@
 import io
 import logging
 import traceback
-from collections.abc import Callable, Generator, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from contextlib import (
     AbstractContextManager,
     ExitStack,
@@ -100,8 +100,14 @@ class ApiReply:
 class ApiClient(Protocol):
     """Calls the API over HTTP semantics: a method, a path with its query."""
 
-    def request(self, method: str, target: str) -> ApiReply:
-        """Send the request and return the reply."""
+    def request(
+        self,
+        method: str,
+        target: str,
+        body: bytes = b"",
+        headers: Mapping[str, str] | None = None,
+    ) -> ApiReply:
+        """Send the request, with a body and extra headers, and return the reply."""
         ...
 
 
