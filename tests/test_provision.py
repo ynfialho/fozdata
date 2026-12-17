@@ -23,7 +23,7 @@ WEB_SECRETS = {
     "FOZ_PORTAL_SESSION_SECRET": SAMPLE_VALUE,
 }
 SECRETS = {"FOZ_CGU_API_KEY": SAMPLE_VALUE, **WEB_SECRETS}
-PROJECT = "lumescope"
+PROJECT = "fozdata"
 MISSING_SECRET = 3
 USAGE = 2
 FAKE_RAILWAY = """#!{python}
@@ -424,7 +424,7 @@ def test_wrong_project_is_refused(tmp_path: Path) -> None:
     fake = Fake(tmp_path, {"environments": {}, "project": "other"})
     result = fake.run("dev")
     assert result.returncode == 1
-    assert "not 'lumescope'" in result.stderr
+    assert "not 'fozdata'" in result.stderr
     assert fake.mutations() == []
 
 
