@@ -17,8 +17,9 @@ the connections close and a failing shutdown raises its own error.
 """
 
 import contextlib
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
 from foz_datasets.registry import DatasetRegistry
@@ -30,6 +31,7 @@ from foz_api.core.query import DatasetAccess
 from foz_api.http.app import MCP_PATH
 from foz_api.http.routes.catalog import routes_of
 from foz_api.mcp.tools import ToolDeps, register_tools
+from foz_api.mcp.tools.describe_dataset import ColumnTypesReader
 from foz_api.mcp.tools.search_catalog import CatalogReader
 
 SERVER_NAME = "foz-data"
@@ -53,6 +55,16 @@ def app_catalog(app: FastAPI, registry: DatasetRegistry) -> CatalogReader:
     return read
 
 
+def app_column_types(app: FastAPI) -> ColumnTypesReader:
+    """Return a reader of the SQL column types of every dataset of ``app``."""
+
+    async def read() -> Mapping[str, Mapping[str, str]]:
+        access: DatasetAccess = app.state.datasets
+        return await access.all_column_types()
+
+    return read
+
+
 def build_server(deps: ToolDeps) -> MCPServer:
     """Return the MCP server with every tool registered."""
     server: MCPServer = MCPServer(
@@ -62,9 +74,19 @@ def build_server(deps: ToolDeps) -> MCPServer:
     return server
 
 
-def install_mcp(app: FastAPI, catalog: CatalogReader) -> MCPServer:
+def install_mcp(
+    app: FastAPI,
+    catalog: CatalogReader,
+    registry: DatasetRegistry,
+    column_types: ColumnTypesReader,
+    zone: ZoneInfo,
+) -> MCPServer:
     """Serve the MCP server at ``/mcp`` on ``app`` and run it in its lifespan."""
-    server = build_server(ToolDeps(catalog=catalog))
+    server = build_server(
+        ToolDeps(
+            catalog=catalog, column_types=column_types, registry=registry, zone=zone
+        )
+    )
     sdk_app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
         stateless_http=True,

@@ -12,6 +12,7 @@ import json
 import sys
 from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
 from foz_common.settings import Settings
@@ -32,7 +33,7 @@ from foz_api.http.routes.catalog import install_catalog_routes
 from foz_api.http.routes.companies import install_company_routes
 from foz_api.http.routes.datasets import install_dataset_routes
 from foz_api.http.routes.exports import install_export_routes
-from foz_api.mcp.server import app_catalog, install_mcp
+from foz_api.mcp.server import app_catalog, app_column_types, install_mcp
 from foz_api.settings import ApiSettings
 
 
@@ -43,7 +44,13 @@ def install_routes(app: FastAPI, registry: DatasetRegistry) -> None:
     install_company_routes(app, registry)
     install_export_routes(app, registry)
     install_openapi(app, registry)
-    install_mcp(app, app_catalog(app, registry))
+    install_mcp(
+        app,
+        app_catalog(app, registry),
+        registry,
+        app_column_types(app),
+        ZoneInfo(Settings.load().timezone),
+    )
 
 
 def create_documented_app(registry: DatasetRegistry | None = None) -> FastAPI:
