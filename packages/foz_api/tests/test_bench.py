@@ -8,13 +8,19 @@ start at a fixed rate (1000 req/s, five times the ``foz bench`` target of 200
 req/s), whether or not earlier ones finished.
 
 Each check is split into rounds. A round measures both sides back to back and
-yields one added p95; the check takes the lower quartile over the rounds.
-Contention from other processes only ever adds delay, and in bursts that spoil
-many rounds, so the quiet rounds tell the truth about the code; a cost the
-limiter really adds shows in every round, quiet ones included. The last check
-compares the limiter call with a bare Redis ``GET`` taken in the same rounds, so it
-measures what the limiter adds to one round trip and not the speed of the
-machine. The first round of each check is dropped as warm-up.
+yields one added p95. Contention from other processes only ever adds delay, and
+it hits some rounds and not others. Rounds are therefore ranked by the p95 of
+their baseline side, the one that does not run the limiter, and the check keeps
+the half with the lowest baseline p95: the rounds in which the machine was
+quiet. Ranking by the baseline does not look at the limiter's numbers, so it
+cannot pick rounds that flatter the limiter; the check asserts the median of
+the added p95 over those rounds. A cost the limiter really adds shows in every
+round, quiet ones included. The last check compares the limiter call with a
+bare Redis ``GET`` taken in the same rounds, so it measures what the limiter
+adds to one round trip and not the speed of the machine; the raw p95 of the
+limiter call over the same quiet rounds is asserted too. The first round of
+each check is dropped as warm-up, and the open loop is one continuous run whose
+samples are split into rounds by arrival order.
 The numbers are written to stdout; see them with ``pytest -s``:
 
     uv run pytest packages/foz_api/tests/test_bench.py -s
@@ -22,6 +28,7 @@ The numbers are written to stdout; see them with ``pytest -s``:
 
 import asyncio
 import math
+import statistics
 import sys
 import time
 from collections.abc import Awaitable, Callable
@@ -39,7 +46,6 @@ BUDGET_MS = 2.0
 WARMUP = 200
 ROUNDS = 13
 ROUND_SAMPLES = 250
-QUIET_ROUND = 4
 LOAD_RATE = 1000
 PERCENTILE = 0.95
 HUGE = 1_000_000
@@ -69,19 +75,27 @@ async def timed(action: Action) -> float:
 Round = tuple[list[float], list[float]]
 
 
-def added_p95(measured: Round) -> float:
-    limited, baseline = measured
-    return p95(limited) - p95(baseline)
+def quiet_rounds(rounds: list[Round]) -> list[Round]:
+    kept = sorted(rounds[1:], key=lambda measured: p95(measured[1]))
+    return kept[: len(kept) // 2]
 
 
-def report(name: str, rounds: list[Round]) -> float:
-    kept = rounds[1:]
-    added = [added_p95(measured) for measured in kept]
-    quiet = sorted(added)[len(added) // QUIET_ROUND]
-    shown = ", ".join(f"{value:.3f}" for value in added)
+def median_added(rounds: list[Round]) -> float:
+    return statistics.median(p95(limited) - p95(base) for limited, base in rounds)
+
+
+def median_limited(rounds: list[Round]) -> float:
+    return statistics.median(p95(limited) for limited, _ in rounds)
+
+
+def report(name: str, rounds: list[Round]) -> list[Round]:
+    quiet = quiet_rounds(rounds)
+    shown = ", ".join(f"{p95(limited) - p95(base):.3f}" for limited, base in rounds[1:])
     sys.stdout.write(
-        f"\n{name}: {len(kept)} rounds of {len(kept[0][0])}, "
-        f"added p95 per round [{shown}] ms, lower quartile {quiet:.3f} ms "
+        f"\n{name}: {len(rounds) - 1} rounds of {len(rounds[0][0])}, "
+        f"added p95 per round [{shown}] ms; {len(quiet)} quietest rounds: "
+        f"median added {median_added(quiet):.3f} ms, "
+        f"median limited p95 {median_limited(quiet):.3f} ms "
         f"(budget {BUDGET_MS} ms)\n"
     )
     return quiet
@@ -100,20 +114,23 @@ async def paired(first: Action, second: Action) -> Round:
     return firsts, seconds
 
 
-async def open_loop(first: Action, second: Action) -> Round:
-    firsts: list[float] = []
-    seconds: list[float] = []
+async def open_loop(first: Action, second: Action) -> list[Round]:
+    per_round = ROUND_SAMPLES * 2
+    latencies = [0.0] * (per_round * ROUNDS)
 
-    async def sample(action: Action, into: list[float]) -> None:
-        into.append(await timed(action))
+    async def sample(index: int, action: Action) -> None:
+        latencies[index] = await timed(action)
 
     tasks: list[asyncio.Task[None]] = []
-    for index in range(ROUND_SAMPLES * 2):
-        action, into = (first, firsts) if index % 2 else (second, seconds)
-        tasks.append(asyncio.create_task(sample(action, into)))
+    for index in range(len(latencies)):
+        tasks.append(asyncio.create_task(sample(index, first if index % 2 else second)))
         await asyncio.sleep(1 / LOAD_RATE)
     await asyncio.gather(*tasks)
-    return firsts, seconds
+    rounds: list[Round] = []
+    for start in range(0, len(latencies), per_round):
+        chunk = latencies[start : start + per_round]
+        rounds.append((chunk[1::2], chunk[0::2]))
+    return rounds
 
 
 async def test_rate_limiter_adds_less_than_2ms_to_p95(stack: Stack) -> None:
@@ -148,16 +165,16 @@ async def test_rate_limiter_adds_less_than_2ms_to_p95(stack: Stack) -> None:
         await acquire()
         await bare()
 
-    added = report("sequential", [await paired(limited, open_) for _ in range(ROUNDS)])
-    added_loaded = report(
-        f"open loop at {LOAD_RATE} req/s",
-        [await open_loop(limited, open_) for _ in range(ROUNDS)],
+    sequential = report(
+        "sequential", [await paired(limited, open_) for _ in range(ROUNDS)]
     )
-    added_call = report(
+    loaded = report(f"open loop at {LOAD_RATE} req/s", await open_loop(limited, open_))
+    call_rounds = report(
         "limiter call over a bare GET",
         [await paired(acquire, bare) for _ in range(ROUNDS)],
     )
 
-    assert added < BUDGET_MS
-    assert added_loaded < BUDGET_MS
-    assert added_call < BUDGET_MS
+    assert median_added(sequential) < BUDGET_MS
+    assert median_added(loaded) < BUDGET_MS
+    assert median_added(call_rounds) < BUDGET_MS
+    assert median_limited(call_rounds) < BUDGET_MS
