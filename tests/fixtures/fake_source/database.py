@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 
 import psycopg
 import pytest
-from lume_common.settings import Settings
+from foz_common.settings import Settings
 from psycopg import Connection, OperationalError, sql
 
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})

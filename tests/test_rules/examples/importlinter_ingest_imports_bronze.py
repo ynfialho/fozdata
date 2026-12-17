@@ -1,5 +1,5 @@
-"""Breaks ingest-boundary: lume_ingest must not import lume_bronze."""
+"""Breaks ingest-boundary: foz_ingest must not import foz_bronze."""
 
-import lume_bronze
+import foz_bronze
 
-__all__ = ["lume_bronze"]
+__all__ = ["foz_bronze"]

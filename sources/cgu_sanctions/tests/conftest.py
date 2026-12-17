@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from lume_http import HttpClient
-from lume_source_cgu_sanctions import source
+from foz_http import HttpClient
+from foz_source_cgu_sanctions import source
 
 vcr: Any = importlib.import_module("vcr")
 

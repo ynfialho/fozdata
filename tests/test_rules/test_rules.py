@@ -31,23 +31,23 @@ PENDING_PREFIX = "pending:contract:"
 
 SEMGREP_CASES: dict[str, tuple[str, str]] = {
     "semgrep_http_client.py": (
-        "packages/lume_ingest/src/lume_ingest/fetch.py",
-        "http-client-outside-lume-http",
+        "packages/foz_ingest/src/foz_ingest/fetch.py",
+        "http-client-outside-foz-http",
     ),
     "semgrep_http_client_stdlib.py": (
-        "packages/lume_bronze/src/lume_bronze/fetch.py",
-        "http-client-outside-lume-http",
+        "packages/foz_bronze/src/foz_bronze/fetch.py",
+        "http-client-outside-foz-http",
     ),
     "semgrep_lake_delete.py": (
-        "packages/lume_lake/src/lume_lake/client.py",
-        "delete-in-lume-lake",
+        "packages/foz_lake/src/foz_lake/client.py",
+        "delete-in-foz-lake",
     ),
     "semgrep_cpf_identifier.py": (
-        "packages/lume_datasets/src/lume_datasets/fields.py",
+        "packages/foz_datasets/src/foz_datasets/fields.py",
         "cpf-identifier",
     ),
     "semgrep_cpf_camel_case.py": (
-        "sources/pncp/src/lume_source_pncp/procurements.py",
+        "sources/pncp/src/foz_source_pncp/procurements.py",
         "cpf-identifier",
     ),
     "semgrep_cpf_column.sql": (
@@ -55,90 +55,90 @@ SEMGREP_CASES: dict[str, tuple[str, str]] = {
         "cpf-column",
     ),
     "semgrep_print.py": (
-        "packages/lume_bronze/src/lume_bronze/load.py",
-        "print-outside-lume-cli",
+        "packages/foz_bronze/src/foz_bronze/load.py",
+        "print-outside-foz-cli",
     ),
     "semgrep_api_offset.py": (
-        "packages/lume_api/src/lume_api/core/query.py",
-        "offset-in-lume-api-sql",
+        "packages/foz_api/src/foz_api/core/query.py",
+        "offset-in-foz-api-sql",
     ),
     "semgrep_api_offset.sql": (
-        "packages/lume_api/src/lume_api/core/sql/page.sql",
-        "offset-in-lume-api-sql-file",
+        "packages/foz_api/src/foz_api/core/sql/page.sql",
+        "offset-in-foz-api-sql-file",
     ),
 }
 
 IMPORTLINTER_CASES: dict[str, tuple[str, str]] = {
     "importlinter_common_imports_lake.py": (
-        "lume_common/__init__.py",
+        "foz_common/__init__.py",
         "common-is-leaf",
     ),
-    "importlinter_lake_imports_http.py": ("lume_lake/__init__.py", "lake-boundary"),
-    "importlinter_http_imports_ingest.py": ("lume_http/__init__.py", "http-boundary"),
+    "importlinter_lake_imports_http.py": ("foz_lake/__init__.py", "lake-boundary"),
+    "importlinter_http_imports_ingest.py": ("foz_http/__init__.py", "http-boundary"),
     "importlinter_ingest_imports_bronze.py": (
-        "lume_ingest/runner.py",
+        "foz_ingest/runner.py",
         "ingest-boundary",
     ),
     "importlinter_source_imports_runner.py": (
-        "lume_source_pncp/__init__.py",
+        "foz_source_pncp/__init__.py",
         "sources-boundary",
     ),
     "importlinter_source_imports_other_source.py": (
-        "lume_source_pncp/__init__.py",
+        "foz_source_pncp/__init__.py",
         "sources-independent",
     ),
     "importlinter_source_imports_ingest_root.py": (
-        "lume_source_pncp/__init__.py",
+        "foz_source_pncp/__init__.py",
         "sources-boundary",
     ),
     "importlinter_bronze_imports_ingest_root.py": (
-        "lume_bronze/__init__.py",
+        "foz_bronze/__init__.py",
         "bronze-boundary",
     ),
     "importlinter_bronze_imports_runner.py": (
-        "lume_bronze/__init__.py",
+        "foz_bronze/__init__.py",
         "bronze-boundary",
     ),
     "importlinter_datasets_imports_lake.py": (
-        "lume_datasets/__init__.py",
+        "foz_datasets/__init__.py",
         "datasets-boundary",
     ),
-    "importlinter_api_imports_http.py": ("lume_api/__init__.py", "api-boundary"),
+    "importlinter_api_imports_http.py": ("foz_api/__init__.py", "api-boundary"),
     "importlinter_api_core_imports_fastapi.py": (
-        "lume_api/core/__init__.py",
+        "foz_api/core/__init__.py",
         "api-core-framework-free",
     ),
 }
 
 COMMENT_CASES: dict[str, str] = {
-    "comments_hash_comment.py": "packages/lume_common/src/lume_common/answer.py",
-    "comments_fake_pragma.py": "packages/lume_common/src/lume_common/pragma.py",
+    "comments_hash_comment.py": "packages/foz_common/src/foz_common/answer.py",
+    "comments_fake_pragma.py": "packages/foz_common/src/foz_common/pragma.py",
 }
 
 EXPECT_MARKER = re.compile(r"(#|--) expect$")
-SOURCE_PREFIX = "lume_source_"
+SOURCE_PREFIX = "foz_source_"
 SOURCE_LIST_OPTIONS = ("source_modules", "forbidden_modules", "modules")
 
 IMPORTLINTER_STUB_SUBMODULES = (
-    "lume_api/core/__init__.py",
-    "lume_ingest/contract.py",
-    "lume_ingest/manifest.py",
-    "lume_ingest/registry.py",
-    "lume_ingest/runner.py",
+    "foz_api/core/__init__.py",
+    "foz_ingest/contract.py",
+    "foz_ingest/manifest.py",
+    "foz_ingest/registry.py",
+    "foz_ingest/runner.py",
 )
 
 ALLOWED_IMPORTS: dict[str, tuple[str, ...]] = {
-    "lume_lake/allowed.py": ("lume_common",),
-    "lume_http/allowed.py": ("lume_common",),
-    "lume_ingest/allowed.py": ("lume_common", "lume_http", "lume_lake"),
-    "lume_source_pncp/__init__.py": ("lume_ingest.contract",),
-    "lume_source_pncp/allowed.py": ("lume_common", "lume_http", "lume_ingest.contract"),
-    "lume_bronze/__init__.py": ("lume_ingest.manifest",),
-    "lume_bronze/allowed.py": ("lume_common", "lume_lake"),
-    "lume_datasets/allowed.py": ("lume_common",),
-    "lume_api/allowed.py": ("lume_common", "lume_datasets", "lume_lake"),
-    "lume_api/http.py": ("fastapi", "starlette"),
-    "lume_cli/allowed.py": ("lume_api", "lume_bronze", "lume_ingest"),
+    "foz_lake/allowed.py": ("foz_common",),
+    "foz_http/allowed.py": ("foz_common",),
+    "foz_ingest/allowed.py": ("foz_common", "foz_http", "foz_lake"),
+    "foz_source_pncp/__init__.py": ("foz_ingest.contract",),
+    "foz_source_pncp/allowed.py": ("foz_common", "foz_http", "foz_ingest.contract"),
+    "foz_bronze/__init__.py": ("foz_ingest.manifest",),
+    "foz_bronze/allowed.py": ("foz_common", "foz_lake"),
+    "foz_datasets/allowed.py": ("foz_common",),
+    "foz_api/allowed.py": ("foz_common", "foz_datasets", "foz_lake"),
+    "foz_api/http.py": ("fastapi", "starlette"),
+    "foz_cli/allowed.py": ("foz_api", "foz_bronze", "foz_ingest"),
 }
 
 
@@ -273,11 +273,11 @@ def test_every_source_package_is_listed_wherever_sources_are() -> None:
 
 def test_source_ratchet_catches_a_new_source() -> None:
     _, contracts = read_importlinter()
-    problems = unlisted_sources(contracts, {"lume_common", "lume_source_new"})
-    assert "sources-boundary source_modules: lume_source_new" in problems
-    assert "sources-boundary ignore_imports: lume_source_new" in problems
-    assert "sources-independent modules: lume_source_new" in problems
-    assert "common-is-leaf forbidden_modules: lume_source_new" in problems
+    problems = unlisted_sources(contracts, {"foz_common", "foz_source_new"})
+    assert "sources-boundary source_modules: foz_source_new" in problems
+    assert "sources-boundary ignore_imports: foz_source_new" in problems
+    assert "sources-independent modules: foz_source_new" in problems
+    assert "common-is-leaf forbidden_modules: foz_source_new" in problems
 
 
 def test_pending_contracts_are_activated_once_their_package_exists() -> None:
@@ -350,7 +350,7 @@ def importlinter_tree(root: Path) -> Path:
     for contract in contracts:
         for option in ("source_modules", "forbidden_modules", "modules"):
             packages.update(m.split(".")[0] for m in contract.modules(option))
-    packages = {package for package in packages if package.startswith("lume_")}
+    packages = {package for package in packages if package.startswith("foz_")}
     for package in packages:
         (root / package).mkdir()
         (root / package / "__init__.py").touch()
@@ -417,7 +417,7 @@ def test_comment_check_fails_on_example(example: str, tmp_path: Path) -> None:
 
 
 def test_comment_check_reports_undecodable_files(tmp_path: Path) -> None:
-    broken = tmp_path / "packages" / "lume_common" / "broken.py"
+    broken = tmp_path / "packages" / "foz_common" / "broken.py"
     broken.parent.mkdir(parents=True)
     broken.write_bytes(b'x = 1\ny = "\xff"\n')
     result = subprocess.run(
@@ -447,7 +447,7 @@ def test_comment_check_rejects_text_after_pragmas(comment: str, tmp_path: Path) 
 
 
 def test_comment_check_allows_pragmas_shebang_and_tests(tmp_path: Path) -> None:
-    allowed = tmp_path / "packages" / "lume_common" / "allowed.py"
+    allowed = tmp_path / "packages" / "foz_common" / "allowed.py"
     allowed.parent.mkdir(parents=True)
     allowed.write_text(
         "#!/usr/bin/env python3\n"
@@ -459,7 +459,7 @@ def test_comment_check_allows_pragmas_shebang_and_tests(tmp_path: Path) -> None:
         "both = 3  # type: ignore[misc]  # noqa: E501\n"
         'text = "# not a comment"\n'
     )
-    in_tests = tmp_path / "packages" / "lume_common" / "tests" / "test_x.py"
+    in_tests = tmp_path / "packages" / "foz_common" / "tests" / "test_x.py"
     in_tests.parent.mkdir()
     in_tests.write_text("x = 1  # comments are fine in tests\n")
     result = subprocess.run(

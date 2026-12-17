@@ -8,12 +8,12 @@ from typing import Any
 
 import pytest
 import respx
-from lume_common.types import Partition
-from lume_http import HttpClient, HttpError, HttpStatusError
-from lume_source_pncp.api import BASE_URL, UnexpectedPayloadError
-from lume_source_pncp.awards import Awards
-from lume_source_pncp.procurement_items import PROCUREMENT_KEY, ProcurementItems
-from lume_source_pncp.procurements import Procurements
+from foz_common.types import Partition
+from foz_http import HttpClient, HttpError, HttpStatusError
+from foz_source_pncp.api import BASE_URL, UnexpectedPayloadError
+from foz_source_pncp.awards import Awards
+from foz_source_pncp.procurement_items import PROCUREMENT_KEY, ProcurementItems
+from foz_source_pncp.procurements import Procurements
 
 DAY = "2026-12-06"
 FORBIDDEN = 403

@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 import respx
-from lume_http import HttpClient, HttpStatusError
-from lume_source_cgu_sanctions.api import (
+from foz_http import HttpClient, HttpStatusError
+from foz_source_cgu_sanctions.api import (
     KEY_HEADER,
     CguConfigError,
     CguFormatError,
@@ -18,7 +18,7 @@ from lume_source_cgu_sanctions.api import (
     scrub,
     walk,
 )
-from lume_source_cgu_sanctions.settings import CguSettings
+from foz_source_cgu_sanctions.settings import CguSettings
 
 COMPANY_CODE = "11.222.333/0001-81"
 PERSON_CODE = "***.456.789-**"
@@ -167,7 +167,7 @@ def test_walk_stops_at_the_page_limit(
     make_record: Maker,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr("lume_source_cgu_sanctions.api.MAX_PAGES", 3)
+    monkeypatch.setattr("foz_source_cgu_sanctions.api.MAX_PAGES", 3)
     counter = iter(range(1, 10))
 
     def reply(_: Any) -> Any:

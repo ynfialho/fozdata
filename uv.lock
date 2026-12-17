@@ -16,17 +16,17 @@ resolution-markers = [
 
 [manifest]
 members = [
-    "lume-api",
-    "lume-bronze",
-    "lume-cli",
-    "lume-common",
-    "lume-datasets",
-    "lume-http",
-    "lume-ingest",
-    "lume-lake",
-    "lume-source-cgu-sanctions",
-    "lume-source-pncp",
-    "lume-source-receita-cnpj",
+    "foz-api",
+    "foz-bronze",
+    "foz-cli",
+    "foz-common",
+    "foz-datasets",
+    "foz-http",
+    "foz-ingest",
+    "foz-lake",
+    "foz-source-cgu-sanctions",
+    "foz-source-pncp",
+    "foz-source-receita-cnpj",
     "lumescope",
 ]
 
@@ -810,6 +810,223 @@ wheels = [
 ]
 
 [[package]]
+name = "foz-api"
+version = "0.0.0"
+source = { editable = "packages/foz_api" }
+dependencies = [
+    { name = "asyncpg" },
+    { name = "fastapi" },
+    { name = "foz-common" },
+    { name = "foz-datasets" },
+    { name = "foz-lake" },
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "redis" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "asyncpg", specifier = ">=0.30" },
+    { name = "fastapi", specifier = ">=0.115" },
+    { name = "foz-common", editable = "packages/foz_common" },
+    { name = "foz-datasets", editable = "packages/foz_datasets" },
+    { name = "foz-lake", editable = "packages/foz_lake" },
+    { name = "pydantic", specifier = ">=2.9" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
+    { name = "redis", specifier = ">=5.2" },
+    { name = "uvicorn", specifier = ">=0.32" },
+]
+
+[[package]]
+name = "foz-bronze"
+version = "0.0.0"
+source = { editable = "packages/foz_bronze" }
+dependencies = [
+    { name = "foz-common" },
+    { name = "foz-ingest" },
+    { name = "foz-lake" },
+    { name = "psycopg", extra = ["binary"] },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "foz-common", editable = "packages/foz_common" },
+    { name = "foz-ingest", editable = "packages/foz_ingest" },
+    { name = "foz-lake", editable = "packages/foz_lake" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
+]
+
+[[package]]
+name = "foz-cli"
+version = "0.0.0"
+source = { editable = "packages/foz_cli" }
+dependencies = [
+    { name = "click" },
+    { name = "foz-api" },
+    { name = "foz-bronze" },
+    { name = "foz-common" },
+    { name = "foz-datasets" },
+    { name = "foz-ingest" },
+    { name = "foz-lake" },
+    { name = "playwright" },
+    { name = "pyarrow" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "vcrpy" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "click", specifier = ">=8.1" },
+    { name = "foz-api", editable = "packages/foz_api" },
+    { name = "foz-bronze", editable = "packages/foz_bronze" },
+    { name = "foz-common", editable = "packages/foz_common" },
+    { name = "foz-datasets", editable = "packages/foz_datasets" },
+    { name = "foz-ingest", editable = "packages/foz_ingest" },
+    { name = "foz-lake", editable = "packages/foz_lake" },
+    { name = "playwright", specifier = ">=1.50" },
+    { name = "pyarrow", specifier = ">=18" },
+    { name = "pydantic", specifier = ">=2.9" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "vcrpy", specifier = ">=7.0" },
+]
+
+[[package]]
+name = "foz-common"
+version = "0.0.0"
+source = { editable = "packages/foz_common" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.9" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
+]
+
+[[package]]
+name = "foz-datasets"
+version = "0.0.0"
+source = { editable = "packages/foz_datasets" }
+dependencies = [
+    { name = "foz-common" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "foz-common", editable = "packages/foz_common" },
+    { name = "pydantic", specifier = ">=2.9" },
+    { name = "pyyaml", specifier = ">=6.0" },
+]
+
+[[package]]
+name = "foz-http"
+version = "0.0.0"
+source = { editable = "packages/foz_http" }
+dependencies = [
+    { name = "foz-common" },
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "foz-common", editable = "packages/foz_common" },
+    { name = "httpx", specifier = ">=0.27" },
+]
+
+[[package]]
+name = "foz-ingest"
+version = "0.0.0"
+source = { editable = "packages/foz_ingest" }
+dependencies = [
+    { name = "foz-common" },
+    { name = "foz-http" },
+    { name = "foz-lake" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "foz-common", editable = "packages/foz_common" },
+    { name = "foz-http", editable = "packages/foz_http" },
+    { name = "foz-lake", editable = "packages/foz_lake" },
+    { name = "pydantic", specifier = ">=2.9" },
+]
+
+[[package]]
+name = "foz-lake"
+version = "0.0.0"
+source = { editable = "packages/foz_lake" }
+dependencies = [
+    { name = "boto3" },
+    { name = "foz-common" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "boto3", specifier = ">=1.35" },
+    { name = "foz-common", editable = "packages/foz_common" },
+]
+
+[[package]]
+name = "foz-source-cgu-sanctions"
+version = "0.0.0"
+source = { editable = "sources/cgu_sanctions" }
+dependencies = [
+    { name = "foz-common" },
+    { name = "foz-http" },
+    { name = "foz-ingest" },
+    { name = "pydantic-settings" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "foz-common", editable = "packages/foz_common" },
+    { name = "foz-http", editable = "packages/foz_http" },
+    { name = "foz-ingest", editable = "packages/foz_ingest" },
+    { name = "pydantic-settings", specifier = ">=2.6" },
+]
+
+[[package]]
+name = "foz-source-pncp"
+version = "0.0.0"
+source = { editable = "sources/pncp" }
+dependencies = [
+    { name = "foz-common" },
+    { name = "foz-http" },
+    { name = "foz-ingest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "foz-common", editable = "packages/foz_common" },
+    { name = "foz-http", editable = "packages/foz_http" },
+    { name = "foz-ingest", editable = "packages/foz_ingest" },
+]
+
+[[package]]
+name = "foz-source-receita-cnpj"
+version = "0.0.0"
+source = { editable = "sources/receita_cnpj" }
+dependencies = [
+    { name = "foz-common" },
+    { name = "foz-http" },
+    { name = "foz-ingest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "foz-common", editable = "packages/foz_common" },
+    { name = "foz-http", editable = "packages/foz_http" },
+    { name = "foz-ingest", editable = "packages/foz_ingest" },
+]
+
+[[package]]
 name = "greenlet"
 version = "3.5.6"
 source = { registry = "https://pypi.org/simple" }
@@ -1202,240 +1419,23 @@ wheels = [
 ]
 
 [[package]]
-name = "lume-api"
-version = "0.0.0"
-source = { editable = "packages/lume_api" }
-dependencies = [
-    { name = "asyncpg" },
-    { name = "fastapi" },
-    { name = "lume-common" },
-    { name = "lume-datasets" },
-    { name = "lume-lake" },
-    { name = "pydantic" },
-    { name = "pydantic-settings" },
-    { name = "redis" },
-    { name = "uvicorn" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "asyncpg", specifier = ">=0.30" },
-    { name = "fastapi", specifier = ">=0.115" },
-    { name = "lume-common", editable = "packages/lume_common" },
-    { name = "lume-datasets", editable = "packages/lume_datasets" },
-    { name = "lume-lake", editable = "packages/lume_lake" },
-    { name = "pydantic", specifier = ">=2.9" },
-    { name = "pydantic-settings", specifier = ">=2.6" },
-    { name = "redis", specifier = ">=5.2" },
-    { name = "uvicorn", specifier = ">=0.32" },
-]
-
-[[package]]
-name = "lume-bronze"
-version = "0.0.0"
-source = { editable = "packages/lume_bronze" }
-dependencies = [
-    { name = "lume-common" },
-    { name = "lume-ingest" },
-    { name = "lume-lake" },
-    { name = "psycopg", extra = ["binary"] },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "lume-common", editable = "packages/lume_common" },
-    { name = "lume-ingest", editable = "packages/lume_ingest" },
-    { name = "lume-lake", editable = "packages/lume_lake" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
-]
-
-[[package]]
-name = "lume-cli"
-version = "0.0.0"
-source = { editable = "packages/lume_cli" }
-dependencies = [
-    { name = "click" },
-    { name = "lume-api" },
-    { name = "lume-bronze" },
-    { name = "lume-common" },
-    { name = "lume-datasets" },
-    { name = "lume-ingest" },
-    { name = "lume-lake" },
-    { name = "playwright" },
-    { name = "pyarrow" },
-    { name = "pydantic" },
-    { name = "pyyaml" },
-    { name = "vcrpy" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "click", specifier = ">=8.1" },
-    { name = "lume-api", editable = "packages/lume_api" },
-    { name = "lume-bronze", editable = "packages/lume_bronze" },
-    { name = "lume-common", editable = "packages/lume_common" },
-    { name = "lume-datasets", editable = "packages/lume_datasets" },
-    { name = "lume-ingest", editable = "packages/lume_ingest" },
-    { name = "lume-lake", editable = "packages/lume_lake" },
-    { name = "playwright", specifier = ">=1.50" },
-    { name = "pyarrow", specifier = ">=18" },
-    { name = "pydantic", specifier = ">=2.9" },
-    { name = "pyyaml", specifier = ">=6.0" },
-    { name = "vcrpy", specifier = ">=7.0" },
-]
-
-[[package]]
-name = "lume-common"
-version = "0.0.0"
-source = { editable = "packages/lume_common" }
-dependencies = [
-    { name = "pydantic" },
-    { name = "pydantic-settings" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "pydantic", specifier = ">=2.9" },
-    { name = "pydantic-settings", specifier = ">=2.6" },
-]
-
-[[package]]
-name = "lume-datasets"
-version = "0.0.0"
-source = { editable = "packages/lume_datasets" }
-dependencies = [
-    { name = "lume-common" },
-    { name = "pydantic" },
-    { name = "pyyaml" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "lume-common", editable = "packages/lume_common" },
-    { name = "pydantic", specifier = ">=2.9" },
-    { name = "pyyaml", specifier = ">=6.0" },
-]
-
-[[package]]
-name = "lume-http"
-version = "0.0.0"
-source = { editable = "packages/lume_http" }
-dependencies = [
-    { name = "httpx" },
-    { name = "lume-common" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "httpx", specifier = ">=0.27" },
-    { name = "lume-common", editable = "packages/lume_common" },
-]
-
-[[package]]
-name = "lume-ingest"
-version = "0.0.0"
-source = { editable = "packages/lume_ingest" }
-dependencies = [
-    { name = "lume-common" },
-    { name = "lume-http" },
-    { name = "lume-lake" },
-    { name = "pydantic" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "lume-common", editable = "packages/lume_common" },
-    { name = "lume-http", editable = "packages/lume_http" },
-    { name = "lume-lake", editable = "packages/lume_lake" },
-    { name = "pydantic", specifier = ">=2.9" },
-]
-
-[[package]]
-name = "lume-lake"
-version = "0.0.0"
-source = { editable = "packages/lume_lake" }
-dependencies = [
-    { name = "boto3" },
-    { name = "lume-common" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "boto3", specifier = ">=1.35" },
-    { name = "lume-common", editable = "packages/lume_common" },
-]
-
-[[package]]
-name = "lume-source-cgu-sanctions"
-version = "0.0.0"
-source = { editable = "sources/cgu_sanctions" }
-dependencies = [
-    { name = "lume-common" },
-    { name = "lume-http" },
-    { name = "lume-ingest" },
-    { name = "pydantic-settings" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "lume-common", editable = "packages/lume_common" },
-    { name = "lume-http", editable = "packages/lume_http" },
-    { name = "lume-ingest", editable = "packages/lume_ingest" },
-    { name = "pydantic-settings", specifier = ">=2.6" },
-]
-
-[[package]]
-name = "lume-source-pncp"
-version = "0.0.0"
-source = { editable = "sources/pncp" }
-dependencies = [
-    { name = "lume-common" },
-    { name = "lume-http" },
-    { name = "lume-ingest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "lume-common", editable = "packages/lume_common" },
-    { name = "lume-http", editable = "packages/lume_http" },
-    { name = "lume-ingest", editable = "packages/lume_ingest" },
-]
-
-[[package]]
-name = "lume-source-receita-cnpj"
-version = "0.0.0"
-source = { editable = "sources/receita_cnpj" }
-dependencies = [
-    { name = "lume-common" },
-    { name = "lume-http" },
-    { name = "lume-ingest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "lume-common", editable = "packages/lume_common" },
-    { name = "lume-http", editable = "packages/lume_http" },
-    { name = "lume-ingest", editable = "packages/lume_ingest" },
-]
-
-[[package]]
 name = "lumescope"
 version = "0.0.0"
 source = { virtual = "." }
 dependencies = [
     { name = "dbt-core" },
     { name = "dbt-postgres" },
-    { name = "lume-api" },
-    { name = "lume-bronze" },
-    { name = "lume-cli" },
-    { name = "lume-common" },
-    { name = "lume-datasets" },
-    { name = "lume-http" },
-    { name = "lume-ingest" },
-    { name = "lume-lake" },
-    { name = "lume-source-cgu-sanctions" },
-    { name = "lume-source-pncp" },
-    { name = "lume-source-receita-cnpj" },
+    { name = "foz-api" },
+    { name = "foz-bronze" },
+    { name = "foz-cli" },
+    { name = "foz-common" },
+    { name = "foz-datasets" },
+    { name = "foz-http" },
+    { name = "foz-ingest" },
+    { name = "foz-lake" },
+    { name = "foz-source-cgu-sanctions" },
+    { name = "foz-source-pncp" },
+    { name = "foz-source-receita-cnpj" },
 ]
 
 [package.dev-dependencies]
@@ -1462,17 +1462,17 @@ dev = [
 requires-dist = [
     { name = "dbt-core", specifier = ">=1.10" },
     { name = "dbt-postgres", specifier = ">=1.9" },
-    { name = "lume-api", editable = "packages/lume_api" },
-    { name = "lume-bronze", editable = "packages/lume_bronze" },
-    { name = "lume-cli", editable = "packages/lume_cli" },
-    { name = "lume-common", editable = "packages/lume_common" },
-    { name = "lume-datasets", editable = "packages/lume_datasets" },
-    { name = "lume-http", editable = "packages/lume_http" },
-    { name = "lume-ingest", editable = "packages/lume_ingest" },
-    { name = "lume-lake", editable = "packages/lume_lake" },
-    { name = "lume-source-cgu-sanctions", editable = "sources/cgu_sanctions" },
-    { name = "lume-source-pncp", editable = "sources/pncp" },
-    { name = "lume-source-receita-cnpj", editable = "sources/receita_cnpj" },
+    { name = "foz-api", editable = "packages/foz_api" },
+    { name = "foz-bronze", editable = "packages/foz_bronze" },
+    { name = "foz-cli", editable = "packages/foz_cli" },
+    { name = "foz-common", editable = "packages/foz_common" },
+    { name = "foz-datasets", editable = "packages/foz_datasets" },
+    { name = "foz-http", editable = "packages/foz_http" },
+    { name = "foz-ingest", editable = "packages/foz_ingest" },
+    { name = "foz-lake", editable = "packages/foz_lake" },
+    { name = "foz-source-cgu-sanctions", editable = "sources/cgu_sanctions" },
+    { name = "foz-source-pncp", editable = "sources/pncp" },
+    { name = "foz-source-receita-cnpj", editable = "sources/receita_cnpj" },
 ]
 
 [package.metadata.requires-dev]

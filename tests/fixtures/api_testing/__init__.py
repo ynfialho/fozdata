@@ -1,7 +1,7 @@
-"""Test helpers for lume_api: a scratch billing database, Redis, an ASGI caller.
+"""Test helpers for foz_api: a scratch billing database, Redis, an ASGI caller.
 
 Postgres and Valkey are the docker compose services. Each test session gets
-its own database (``lume_api_<hex>``) and each test its own Redis key prefix,
+its own database (``foz_api_<hex>``) and each test its own Redis key prefix,
 so parallel worktrees and test runs never share state. Like the bronze tests,
 these skip locally when a service is down and fail in CI.
 """
@@ -20,8 +20,8 @@ import asyncpg
 import pytest
 import redis
 from fake_source.database import LOCAL_HOSTS, connect_postgres, database_url
-from lume_api.migrations import migrate
-from lume_common.settings import Settings
+from foz_api.migrations import migrate
+from foz_common.settings import Settings
 from psycopg import sql
 from redis.asyncio import Redis
 
@@ -44,7 +44,7 @@ def fail_or_skip(message: str) -> None:
 def scratch_database() -> Generator[str]:
     """Create a migrated billing database; yield its URL; drop it after."""
     admin = connect_postgres()
-    name = f"lume_api_{uuid.uuid4().hex[:12]}"
+    name = f"foz_api_{uuid.uuid4().hex[:12]}"
     with admin:
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
         url = urlunsplit(urlsplit(database_url())._replace(path=f"/{name}"))

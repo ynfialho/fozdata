@@ -10,10 +10,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import asyncpg
-from lume_api.core.query import DatasetAccess
-from lume_api.http.routes.companies import install_company_routes
-from lume_api.http.routes.datasets import install_dataset_routes
-from lume_datasets.registry import DatasetRegistry, DatasetSpec, load_registry
+from foz_api.core.query import DatasetAccess
+from foz_api.http.routes.companies import install_company_routes
+from foz_api.http.routes.datasets import install_dataset_routes
+from foz_datasets.registry import DatasetRegistry, DatasetSpec, load_registry
 
 from api_testing.stack import Stack
 

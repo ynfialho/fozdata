@@ -1,4 +1,4 @@
-"""Violates offset-in-lume-api-sql: the API paginates by cursor, never OFFSET."""
+"""Violates offset-in-foz-api-sql: the API paginates by cursor, never OFFSET."""
 
 from typing import Any
 

@@ -11,10 +11,10 @@ from dataclasses import dataclass
 
 import pytest
 from fake_source.lake import connect_minio, minio_settings
-from lume_api.core.exports import ExportQueue, Exports, SnapshotStore
-from lume_api.http.routes.exports import install_export_routes
-from lume_datasets.registry import DatasetRegistry, load_registry
-from lume_lake import LakeClient
+from foz_api.core.exports import ExportQueue, Exports, SnapshotStore
+from foz_api.http.routes.exports import install_export_routes
+from foz_datasets.registry import DatasetRegistry, load_registry
+from foz_lake import LakeClient
 
 from api_testing.gold import Gold, make_gold
 from api_testing.stack import TIMEZONE, UPGRADE_URL, Stack
