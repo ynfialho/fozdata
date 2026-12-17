@@ -24,10 +24,13 @@ class Settings(BaseSettings):
     lake_secret_key: SecretStr | None = None
     lake_duckdb_memory_limit: str = Field(default="256MB", min_length=1)
     lake_duckdb_threads: int = Field(default=2, ge=1)
+    lake_duckdb_extension_directory: str | None = None
 
-    @field_validator("lake_endpoint_url", mode="after")
+    @field_validator(
+        "lake_endpoint_url", "lake_duckdb_extension_directory", mode="after"
+    )
     @classmethod
-    def _blank_endpoint_is_none(cls, value: str | None) -> str | None:
+    def _blank_is_none(cls, value: str | None) -> str | None:
         return value or None
 
     @field_validator("timezone", mode="after")

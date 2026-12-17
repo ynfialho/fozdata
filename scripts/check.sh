@@ -63,6 +63,9 @@ if [[ "$fast" -eq 0 ]]; then
     pnpm --dir web test
   fi
 
+  echo "==> duckdb extensions (setup; tests stay offline)"
+  uv run python -m foz_lake.duckdb_extensions
+
   echo "==> pytest (coverage >= 80%)"
   uv run pytest --cov --cov-fail-under=80
 

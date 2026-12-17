@@ -1,9 +1,24 @@
-"""DuckDB on the lake: unit tests plus a round trip through the local MinIO."""
+"""DuckDB on the lake: unit tests plus a round trip through the local MinIO.
+
+Tests that open a connection need httpfs installed beforehand with
+``python -m foz_lake.duckdb_extensions`` (scripts/check.sh does it); they never
+download it themselves.
+"""
+
+from collections.abc import Callable
+from pathlib import Path
+from typing import cast
 
 import pytest
 from foz_common.settings import Settings
 from foz_lake import LakeClient
-from foz_lake.duckdb import LakeConnectionError, connect, lake_url
+from foz_lake.duckdb import (
+    INSTALL_COMMAND,
+    LakeConnectionError,
+    connect,
+    extension_config,
+    lake_url,
+)
 
 HIDDEN_VALUE = "not-a-real-credential-value"
 DEFAULT_THREADS = 2
@@ -18,7 +33,20 @@ def _settings(**overrides: object) -> Settings:
         "lake_secret_key": HIDDEN_VALUE,
     }
     values.update(overrides)
-    return Settings.model_validate(values)
+    factory = cast("Callable[..., Settings]", Settings)
+    return factory(_env_file=None, **values)
+
+
+def _secret_string(settings: Settings) -> str:
+    con = connect(settings)
+    try:
+        row = con.execute(
+            "SELECT secret_string FROM duckdb_secrets() WHERE name = 'lake'"
+        ).fetchone()
+    finally:
+        con.close()
+    assert row is not None
+    return str(row[0])
 
 
 def test_lake_url_joins_bucket_and_path() -> None:
@@ -31,14 +59,24 @@ def test_settings_defaults_for_duckdb() -> None:
     settings = Settings.model_validate({})
     assert settings.lake_duckdb_memory_limit == "256MB"
     assert settings.lake_duckdb_threads == DEFAULT_THREADS
+    assert settings.lake_duckdb_extension_directory is None
 
 
 def test_settings_read_duckdb_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FOZ_LAKE_DUCKDB_MEMORY_LIMIT", "512MB")
     monkeypatch.setenv("FOZ_LAKE_DUCKDB_THREADS", "4")
+    monkeypatch.setenv("FOZ_LAKE_DUCKDB_EXTENSION_DIRECTORY", "/opt/ext")
     settings = Settings.load(env_file=None)
     assert settings.lake_duckdb_memory_limit == "512MB"
     assert settings.lake_duckdb_threads == CUSTOM_THREADS
+    assert settings.lake_duckdb_extension_directory == "/opt/ext"
+
+
+def test_blank_extension_directory_is_none() -> None:
+    assert (
+        _settings(lake_duckdb_extension_directory="").lake_duckdb_extension_directory
+        is None
+    )
 
 
 def test_threads_must_be_positive() -> None:
@@ -46,9 +84,41 @@ def test_threads_must_be_positive() -> None:
         _settings(lake_duckdb_threads=0)
 
 
+def test_extension_config_never_downloads() -> None:
+    config = extension_config(_settings(lake_duckdb_extension_directory="/opt/ext"))
+    assert config == {
+        "autoinstall_known_extensions": False,
+        "autoload_known_extensions": False,
+        "extension_directory": "/opt/ext",
+    }
+    unset = extension_config(_settings(lake_duckdb_extension_directory=None))
+    assert "extension_directory" not in unset
+
+
 def test_connect_needs_credentials() -> None:
     with pytest.raises(LakeConnectionError, match="FOZ_LAKE_ACCESS_KEY"):
         connect(_settings(lake_access_key=None))
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "localhost:9000",
+        "ftp://localhost:9000",
+        "http://",
+        "http://localhost:9000/bucket",
+        "http://localhost:9000?x=1",
+        "http://user:pw@localhost:9000",
+    ],
+)
+def test_connect_rejects_bad_endpoints(endpoint: str) -> None:
+    with pytest.raises(LakeConnectionError, match="FOZ_LAKE_ENDPOINT_URL"):
+        connect(_settings(lake_endpoint_url=endpoint))
+
+
+def test_missing_httpfs_names_the_install_command(tmp_path: Path) -> None:
+    with pytest.raises(LakeConnectionError, match=INSTALL_COMMAND):
+        connect(_settings(lake_duckdb_extension_directory=str(tmp_path)))
 
 
 def test_connect_applies_limits_and_secret() -> None:
@@ -58,7 +128,7 @@ def test_connect_applies_limits_and_secret() -> None:
             con.execute(
                 "SELECT name, value FROM duckdb_settings() WHERE name IN "
                 "('threads', 'enable_progress_bar', 'parquet_metadata_cache', "
-                "'enable_external_file_cache')"
+                "'enable_external_file_cache', 'autoinstall_known_extensions')"
             ).fetchall()
         )
         assert values == {
@@ -66,6 +136,7 @@ def test_connect_applies_limits_and_secret() -> None:
             "enable_progress_bar": "false",
             "parquet_metadata_cache": "true",
             "enable_external_file_cache": "true",
+            "autoinstall_known_extensions": "false",
         }
         limit = con.execute("SELECT current_setting('memory_limit')").fetchone()
         assert limit is not None
@@ -78,9 +149,9 @@ def test_connect_applies_limits_and_secret() -> None:
         con.close()
 
 
-def test_failed_setup_hides_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_failed_secret_hides_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     def broken(*_args: object, **_kwargs: object) -> str:
-        return f"CREATE HIDDEN_VALUE broken ({HIDDEN_VALUE}"
+        return f"CREATE SECRET broken ({HIDDEN_VALUE}"
 
     monkeypatch.setattr("foz_lake.duckdb._secret_sql", broken)
     with pytest.raises(LakeConnectionError) as caught:
@@ -88,6 +159,30 @@ def test_failed_setup_hides_credentials(monkeypatch: pytest.MonkeyPatch) -> None
     assert HIDDEN_VALUE not in str(caught.value)
     assert caught.value.__cause__ is None
     assert caught.value.__suppress_context__
+
+
+def test_failed_setting_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "foz_lake.duckdb.SETUP_STATEMENTS", ("SET no_such_setting = 1",)
+    )
+    with pytest.raises(Exception, match="no_such_setting"):
+        connect(_settings())
+
+
+def test_https_endpoint_uses_ssl() -> None:
+    secret = _secret_string(_settings(lake_endpoint_url="https://storage.example"))
+    assert "use_ssl=true" in secret
+    assert "endpoint=storage.example" in secret
+    assert "url_style=path" in secret
+    assert HIDDEN_VALUE not in secret
+
+
+def test_no_endpoint_uses_regional_aws() -> None:
+    secret = _secret_string(_settings(lake_endpoint_url=None, lake_region="sa-east-1"))
+    assert "endpoint=" not in secret
+    assert "use_ssl=false" not in secret
+    assert "url_style=" not in secret
+    assert "region=sa-east-1" in secret
 
 
 def test_parquet_round_trip_on_minio(
@@ -104,17 +199,3 @@ def test_parquet_round_trip_on_minio(
         con.close()
     assert rows == [(i, f"row-{i}") for i in range(5)]
     assert lake.exists(f"{prefix}rows.parquet")
-
-
-def test_https_endpoint_uses_ssl() -> None:
-    con = connect(_settings(lake_endpoint_url="https://storage.example"))
-    try:
-        row = con.execute(
-            "SELECT secret_string FROM duckdb_secrets() WHERE name = 'lake'"
-        ).fetchone()
-    finally:
-        con.close()
-    assert row is not None
-    assert "use_ssl=true" in row[0]
-    assert "endpoint=storage.example" in row[0]
-    assert HIDDEN_VALUE not in row[0]
