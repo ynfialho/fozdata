@@ -2,8 +2,10 @@
 
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import date
 from http import HTTPStatus
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httpx2
 import pytest
@@ -12,20 +14,29 @@ from api_testing.gold import Gold, make_gold
 from api_testing.stack import RECORDS_ROUTE, Stack
 from fastapi import FastAPI
 from foz_api.core.catalog import Catalog, CatalogDataset
+from foz_api.core.query import DEFAULT_LIMIT, coerce
 from foz_api.http.app import MCP_PATH
 from foz_api.http.routes.catalog import install_catalog_routes
 from foz_api.http.routes.exports import install_export_routes
-from foz_api.mcp.server import app_catalog, install_mcp
-from foz_api.mcp.tools import TOOLS
+from foz_api.mcp.server import app_catalog, app_column_types, install_mcp
+from foz_api.mcp.tools import TOOLS, describe_dataset
+from foz_api.mcp.tools.describe_dataset import (
+    example_path,
+    sample_value,
+)
 from foz_api.mcp.tools.search_catalog import NAME, search
+from foz_datasets.registry import load_registry
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.types import TextContent
 
 pytestmark = pytest.mark.anyio
 
 BASE = "http://testserver"
 LIST_TOOLS = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 BAD_KEY = "lume_test_" + "x" * 40
+ZONE = "America/Sao_Paulo"
+TODAY = date(2026, 12, 17)
 
 
 @pytest.fixture
@@ -33,7 +44,13 @@ async def gold(stack: Stack) -> AsyncGenerator[Gold]:
     made = await make_gold(stack)
     install_catalog_routes(stack.app, made.registry)
     install_export_routes(stack.app, made.registry)
-    install_mcp(stack.app, app_catalog(stack.app, made.registry))
+    install_mcp(
+        stack.app,
+        app_catalog(stack.app, made.registry),
+        made.registry,
+        app_column_types(stack.app),
+        ZoneInfo(ZONE),
+    )
     async with stack.app.router.lifespan_context(stack.app):
         yield made
 
@@ -185,3 +202,103 @@ def test_search_with_an_empty_query_keeps_every_dataset() -> None:
     )
     assert search(catalog, "  ") == catalog
     assert [item.name for item in search(catalog, "TWO cc-by").data] == ["two"]
+
+
+async def test_describe_dataset_returns_the_registry_structure(gold: Gold) -> None:
+    issued = await gold.stack.key()
+    spec = gold.registry.get("awards")
+    async with connect(gold.stack.app, issued.key) as client:
+        reply = await client.call_tool(describe_dataset.NAME, {"name": "awards"})
+    assert reply.is_error is False
+    found = reply.structured_content
+    assert found is not None
+    assert [field["name"] for field in found["fields"]] == list(spec.fields)
+    assert found["license"] == spec.license
+    assert found["attribution"] == spec.attribution
+    assert found["sources"] == list(spec.sources)
+    assert found["hot_window"] == {
+        "column": "awarded_at",
+        "months": 12,
+        "null_is_hot": False,
+    }
+    assert found["example_path"].startswith("/v1/datasets/awards?")
+    assert found["example_path"].endswith(f"&limit={DEFAULT_LIMIT}")
+
+
+async def test_describe_dataset_without_a_hot_window_is_null(gold: Gold) -> None:
+    issued = await gold.stack.key()
+    async with connect(gold.stack.app, issued.key) as client:
+        reply = await client.call_tool(describe_dataset.NAME, {"name": "company"})
+    assert reply.is_error is False
+    found = reply.structured_content
+    assert found is not None
+    assert found["hot_window"] is None
+
+
+async def test_every_example_path_returns_200(gold: Gold) -> None:
+    roomy = await gold.stack.plan(requests_per_second=100, burst=100)
+    issued = await gold.stack.key(roomy)
+    async with connect(gold.stack.app, issued.key) as client:
+        for name in gold.registry.names():
+            reply = await client.call_tool(describe_dataset.NAME, {"name": name})
+            found = reply.structured_content
+            assert found is not None
+            assert found["available"] is True
+            rest = await call(gold.stack.app, found["example_path"], key=issued.key)
+            assert rest.status == HTTPStatus.OK, (name, found["example_path"])
+
+
+async def test_describe_dataset_unknown_name_lists_the_valid_names(gold: Gold) -> None:
+    issued = await gold.stack.key()
+    async with connect(gold.stack.app, issued.key) as client:
+        reply = await client.call_tool(describe_dataset.NAME, {"name": "no_such"})
+    assert reply.is_error is True
+    block = reply.content[0]
+    assert isinstance(block, TextContent)
+    assert "no_such" in block.text
+    for name in gold.registry.names():
+        assert name in block.text
+
+
+def test_a_temporal_filter_starts_at_the_hot_window() -> None:
+    spec = load_registry().get("procurements")
+    path = example_path(spec, {"buyer_cnpj": "timestamp with time zone"}, TODAY)
+    assert (
+        path
+        == f"/v1/datasets/procurements?buyer_cnpj__gte=2025-12-01&limit={DEFAULT_LIMIT}"
+    )
+
+
+def test_a_temporal_filter_without_a_window_starts_30_days_back() -> None:
+    spec = load_registry().get("company")
+    path = example_path(spec, {"uf": "date"}, TODAY)
+    assert path == f"/v1/datasets/company?uf__gte=2026-11-17&limit={DEFAULT_LIMIT}"
+
+
+def test_an_unknown_or_missing_type_gives_no_filter() -> None:
+    spec = load_registry().get("procurements")
+    base = f"/v1/datasets/procurements?limit={DEFAULT_LIMIT}"
+    assert example_path(spec, {}, TODAY) == base
+    assert example_path(spec, {"buyer_cnpj": "jsonb"}, TODAY) == base
+
+
+@pytest.mark.parametrize(
+    "sql_type",
+    [
+        "smallint",
+        "bigint",
+        "numeric",
+        "double precision",
+        "boolean",
+        "text",
+        "character varying",
+    ],
+)
+def test_sample_values_are_accepted_by_the_query_coercion(sql_type: str) -> None:
+    sample = sample_value(sql_type)
+    assert sample is not None
+    coerce(sample, sql_type, "example")
+
+
+def test_sample_value_is_none_for_an_unknown_type() -> None:
+    assert sample_value("jsonb") is None
