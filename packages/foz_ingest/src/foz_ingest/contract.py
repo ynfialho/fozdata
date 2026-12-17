@@ -122,7 +122,7 @@ class Source(Protocol):
 
     @property
     def timezone(self) -> str | None:
-        """IANA zone the upstream's dates are in; None uses LUME_TIMEZONE.
+        """IANA zone the upstream's dates are in; None uses FOZ_TIMEZONE.
 
         The core's clock reads "today" in this zone before handing it to
         ``Dataset.partitions``.

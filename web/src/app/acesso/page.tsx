@@ -56,7 +56,7 @@ const ERRORS = [
 
 export default function AccessPage() {
   const { publicApiUrl, apiDocsUrl } = loadConfig();
-  const auth = 'Authorization: Bearer $LUME_API_KEY';
+  const auth = 'Authorization: Bearer $FOZ_API_KEY';
   return (
     <main>
       <h1>Acesso à API</h1>
@@ -97,7 +97,7 @@ export default function AccessPage() {
         <h2 id="autenticacao">Autenticação</h2>
         <p>
           Envie a chave no cabeçalho <code>Authorization</code> de toda chamada, com o esquema <code>Bearer</code>. Os
-          exemplos usam a variável de ambiente <code>LUME_API_KEY</code>.
+          exemplos usam a variável de ambiente <code>FOZ_API_KEY</code>.
         </p>
         <CodeBlock
           label="Seu plano, limites e consumo do mês"

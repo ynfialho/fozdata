@@ -15,7 +15,7 @@ DsnFactory = Callable[[], str]
 
 
 def dsn_from_settings() -> str:
-    """Return the database configured by LUME_DATABASE_URL."""
+    """Return the database configured by FOZ_DATABASE_URL."""
     return Settings.load().database_url
 
 

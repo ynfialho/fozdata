@@ -11,7 +11,7 @@ the `lumescope` project.
 `dev` exists to prove the structure, not to hold real volume. Its manifest
 override (`[environments.dev.services.pipeline.variables]` in
 `deploy/railway/environment.toml`) sets a 2-day lookback, starts the queue on a
-recent day and sets `LUME_JOBS_MAX_RECORDS=500`. With that cap every
+recent day and sets `FOZ_JOBS_MAX_RECORDS=500`. With that cap every
 `lume ingest` passes `--max-records 500`, so each partition is completed with at
 most 500 records. Every component still runs end to end: ingest, load,
 transform and snapshot. A sampled partition stays sampled; its data lives only
@@ -46,7 +46,7 @@ checks, rollback and cost.
 | -------------- | --------- | ----------------- | ---------------- | ------------ |
 | `api`          | web       | `Dockerfile.api`  | always on        | `uvicorn foz_api.http.health:create_served_app`; health check `GET /healthz` |
 | `web`          | web       | `Dockerfile.web`  | always on        | the portal (`next build` with `output: "standalone"`, run by `node server.js`); health check `GET /robots.txt` |
-| `pipeline`     | cron      | `Dockerfile.jobs` | `0 * * * *`      | `deploy/railway/pipeline/pipeline.py`: the daily part at `LUME_JOBS_DAILY_HOUR`, then the queue, every hour |
+| `pipeline`     | cron      | `Dockerfile.jobs` | `0 * * * *`      | `deploy/railway/pipeline/pipeline.py`: the daily part at `FOZ_JOBS_DAILY_HOUR`, then the queue, every hour |
 | `Postgres`     | database  | Railway template  |                  | bronze, silver, gold and `billing` |
 | `Redis`        | database  | Railway template  |                  | rate limits, metering counters and the export queue (Valkey-compatible) |
 | `lake`         | bucket    | Railway bucket    |                  | the lake, snapshots and exports |
@@ -59,19 +59,19 @@ workflow applies them with `railway environment edit` before every deploy.
 ### The pipeline
 
 `pipeline` runs every hour (`deploy/railway/pipeline/pipeline.py`). Days are
-São Paulo dates; the window runs from `LUME_JOBS_LOOKBACK_DAYS` days ago to
+São Paulo dates; the window runs from `FOZ_JOBS_LOOKBACK_DAYS` days ago to
 yesterday.
 
-**Daily part:** only in the run that starts at `LUME_JOBS_DAILY_HOUR` (UTC, 9 by
+**Daily part:** only in the run that starts at `FOZ_JOBS_DAILY_HOUR` (UTC, 9 by
 default). It runs these steps in order:
 
-1. For each `source:dataset` in `LUME_JOBS_DAILY`, `lume ingest`, then
+1. For each `source:dataset` in `FOZ_JOBS_DAILY`, `lume ingest`, then
    `lume load` of the window. The load runs even when the ingest reported a
    failed partition, because it only loads complete partitions.
-2. The same for each `source:dataset` in `LUME_JOBS_TODAY`, for today only.
+2. The same for each `source:dataset` in `FOZ_JOBS_TODAY`, for today only.
    These are sources that publish a snapshot of the current day, so a window
    ending yesterday holds no partition they can fetch.
-3. `lume load` of each `source:dataset` in `LUME_JOBS_QUEUE` over the window.
+3. `lume load` of each `source:dataset` in `FOZ_JOBS_QUEUE` over the window.
    This recovers a day whose queue load failed.
 4. `lume transform`, once, even if a source failed. A late source should not
    hold back the others.
@@ -82,8 +82,8 @@ default). It runs these steps in order:
 **Queue:** in every run. It is for datasets that cannot keep up with one day per
 day.
 
-- It goes day by day from `LUME_JOBS_QUEUE_SINCE` to yesterday. For each
-  `source:dataset` in `LUME_JOBS_QUEUE` without a marker for that day, it runs
+- It goes day by day from `FOZ_JOBS_QUEUE_SINCE` to yesterday. For each
+  `source:dataset` in `FOZ_JOBS_QUEUE` without a marker for that day, it runs
   `lume ingest` and then `lume load`. The load runs whether the ingest fetched
   the day or skipped it as already complete, so a day whose load failed, or
   whose run was killed between the two steps, is loaded on the next run.
@@ -93,7 +93,7 @@ day.
   resumes where the last one stopped. A load replaces the partition's rows, so
   reloading earlier days would churn rows for sync clients.
 - It stops at the first failed or blocked day. The next run retries that day.
-- It never starts a new day once `LUME_JOBS_TIME_BUDGET_SECONDS` (3000 by
+- It never starts a new day once `FOZ_JOBS_TIME_BUDGET_SECONDS` (3000 by
   default) have passed since the run began. A day already started is finished.
 
 A failed step is recorded and the run moves on. The run exits 1 if any daily
@@ -115,7 +115,7 @@ It is one service for two reasons:
 **Recovery:** a queue day with a failed load has no marker, so the next run
 loads it again. Within the lookback window the daily part also reloads it.
 
-**One writer per partition:** `pncp:procurements` belongs to `LUME_JOBS_DAILY`
+**One writer per partition:** `pncp:procurements` belongs to `FOZ_JOBS_DAILY`
 only. If a procurements day fails and falls out of the lookback window, the
 queue reports items for that day as `blocked` and stops there. Re-run that day
 by hand:
@@ -126,7 +126,7 @@ lume load pncp procurements --since <day>
 ```
 
 **Receita CNPJ** (`receita_cnpj:companies receita_cnpj:establishments`) is in
-the prod `LUME_JOBS_DAILY`. Its partitions are monthly, so the daily part skips
+the prod `FOZ_JOBS_DAILY`. Its partitions are monthly, so the daily part skips
 them once they are complete. It is kept out of dev: its bronze and gold tables
 take tens of GB.
 
@@ -138,7 +138,7 @@ take tens of GB.
 - every app service's variables, as literal values or Railway references
   (`${{Postgres.DATABASE_URL}}`, `${{lake.BUCKET}}`);
 - the secrets, by name only;
-- per-environment overrides. Prod adds Receita CNPJ to `LUME_JOBS_DAILY`; dev
+- per-environment overrides. Prod adds Receita CNPJ to `FOZ_JOBS_DAILY`; dev
   does not.
 
 `deploy/railway/provision.sh [--dry-run] [--secrets-stdin] <environment>` makes Railway match the
@@ -160,43 +160,43 @@ names for local runs.
 
 `web` does not take the shared variables (database, Redis and lake
 credentials): its manifest entry sets `shared_variables = false`. It holds only
-the `LUME_PORTAL_*` variables below.
+the `FOZ_PORTAL_*` variables below.
 
 ## The portal
 
 `web` reads the API of its own environment over the private network
-(`LUME_PORTAL_API_URL=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:${{api.PORT}}`) and
+(`FOZ_PORTAL_API_URL=http://${{api.RAILWAY_PRIVATE_DOMAIN}}:${{api.PORT}}`) and
 links to the public API URL for the documentation
-(`LUME_PORTAL_API_DOCS_URL`). The manifest sets `PORT=8080` on `api` so that
+(`FOZ_PORTAL_API_DOCS_URL`). The manifest sets `PORT=8080` on `api` so that
 reference resolves.
 
 | Variable | Value | Notes |
 | --- | --- | --- |
-| `LUME_PORTAL_API_KEY` | secret, a `pro` key of the account `lume-portal` | set once by `provision.sh`; read only by the server, never part of the build or the browser bundle |
-| `LUME_PORTAL_SITE_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` | the service's own domain, which `provision.sh` creates (`public_domain = true`) |
-| `LUME_PORTAL_SHOW_SANCTIONS` | `false` in `dev` and `prod` | turning it on is a variable change, not a code change |
-| `LUME_PORTAL_INDEXING` | `false` in `dev`, `true` in `prod` | `/robots.txt` answers `Disallow: /` unless this is true |
-| `LUME_PORTAL_AUTH_USER` | secret, the one user name | see [Portal login](#portal-login) |
-| `LUME_PORTAL_AUTH_PASSWORD_HASH` | secret, the PBKDF2-SHA256 hash of the password | never the password itself |
-| `LUME_PORTAL_SESSION_SECRET` | secret, at least 32 random characters | signs the session cookie (HMAC-SHA256) |
+| `FOZ_PORTAL_API_KEY` | secret, a `pro` key of the account `lume-portal` | set once by `provision.sh`; read only by the server, never part of the build or the browser bundle |
+| `FOZ_PORTAL_SITE_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` | the service's own domain, which `provision.sh` creates (`public_domain = true`) |
+| `FOZ_PORTAL_SHOW_SANCTIONS` | `false` in `dev` and `prod` | turning it on is a variable change, not a code change |
+| `FOZ_PORTAL_INDEXING` | `false` in `dev`, `true` in `prod` | `/robots.txt` answers `Disallow: /` unless this is true |
+| `FOZ_PORTAL_AUTH_USER` | secret, the one user name | see [Portal login](#portal-login) |
+| `FOZ_PORTAL_AUTH_PASSWORD_HASH` | secret, the PBKDF2-SHA256 hash of the password | never the password itself |
+| `FOZ_PORTAL_SESSION_SECRET` | secret, at least 32 random characters | signs the session cookie (HMAC-SHA256) |
 
 The key is issued inside the API container, like the key in the next section,
 with the account `lume-portal`, the plan `pro` and the environment `live`. Pass
 it to `provision.sh` on stdin without printing it:
 
 ```sh
-deploy/railway/provision.sh dev --secrets-stdin <<<"LUME_PORTAL_API_KEY=<key>"
+deploy/railway/provision.sh dev --secrets-stdin <<<"FOZ_PORTAL_API_KEY=<key>"
 ```
 
 To rotate it, revoke the old one (`UPDATE billing.api_keys SET revoked_at = now()
 WHERE id = <key_id>`), issue a new one, overwrite the variable with
-`railway variable set LUME_PORTAL_API_KEY --stdin --service web --environment dev`
+`railway variable set FOZ_PORTAL_API_KEY --stdin --service web --environment dev`
 and redeploy `web`.
 
 ### Portal login
 
 Every page of the portal needs a session. Without one, any route answers a 307
-to `<LUME_PORTAL_SITE_URL>/entrar?next=<route>` (built from the site URL, never
+to `<FOZ_PORTAL_SITE_URL>/entrar?next=<route>` (built from the site URL, never
 from the host the container saw); only `/entrar`, `/sair`, `/robots.txt` (the
 health check) and Next's static assets are open. Protected responses and the
 redirect carry `Cache-Control: private, no-store`. There is one user, set by
@@ -232,20 +232,20 @@ sets a secret only when Railway lacks it):
 
 ```sh
 deploy/railway/provision.sh dev --secrets-stdin <<EOF
-LUME_PORTAL_AUTH_USER=<user>
-LUME_PORTAL_AUTH_PASSWORD_HASH=<hash>
-LUME_PORTAL_SESSION_SECRET=$(openssl rand -base64 48)
+FOZ_PORTAL_AUTH_USER=<user>
+FOZ_PORTAL_AUTH_PASSWORD_HASH=<hash>
+FOZ_PORTAL_SESSION_SECRET=$(openssl rand -base64 48)
 EOF
 ```
 
 To change the password, generate a new hash, overwrite it with
-`railway variable set LUME_PORTAL_AUTH_PASSWORD_HASH --stdin --service web
+`railway variable set FOZ_PORTAL_AUTH_PASSWORD_HASH --stdin --service web
 --environment dev` and redeploy `web`. Open sessions stay valid until they
-expire; to end them at once, overwrite `LUME_PORTAL_SESSION_SECRET` the same
-way. Changing `LUME_PORTAL_AUTH_USER` also ends every session.
+expire; to end them at once, overwrite `FOZ_PORTAL_SESSION_SECRET` the same
+way. Changing `FOZ_PORTAL_AUTH_USER` also ends every session.
 
-`lume verify --kind page` signs in as `LUME_VERIFY_PORTAL_USER` with
-`LUME_VERIFY_PORTAL_PASSWORD`. When either is unset it makes one up for the
+`lume verify --kind page` signs in as `FOZ_VERIFY_PORTAL_USER` with
+`FOZ_VERIFY_PORTAL_PASSWORD`. When either is unset it makes one up for the
 run; the local portal receives only the hash and a fresh session secret.
 
 Pages are rendered on first request and cached for 24 hours. A page for a CNPJ
@@ -291,7 +291,7 @@ from foz_api.core.auth import create_key
 from foz_api.migrations import migrate
 
 async def main():
-    connection = await asyncpg.connect(os.environ["LUME_DATABASE_URL"])
+    connection = await asyncpg.connect(os.environ["FOZ_DATABASE_URL"])
     await migrate(connection)
     issued = await create_key(connection, "smoke", "free", "test")
     await connection.close()
@@ -302,7 +302,7 @@ PY
 ```
 
 To run `lume keys create` from a laptop instead, Postgres needs a public TCP
-proxy. Then point `LUME_DATABASE_URL` at its public URL.
+proxy. Then point `FOZ_DATABASE_URL` at its public URL.
 
 ## Checking a deploy
 

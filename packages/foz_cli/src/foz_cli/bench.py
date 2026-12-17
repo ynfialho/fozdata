@@ -6,7 +6,7 @@ under two minutes. The bench:
 
 1. seeds ``gold.awards`` with synthetic rows up to ``--rows`` (only in a
    database whose ``gold.awards`` holds nothing but bench rows, so point
-   LUME_DATABASE_URL at a bench database);
+   FOZ_DATABASE_URL at a bench database);
 2. issues a key on a ``bench`` plan whose limits are far above the target;
 3. starts the API with uvicorn (``--workers``) and runs the k6 scenario
    ``bench/sync.js`` against it, with a local k6 or the grafana/k6 image;
@@ -168,7 +168,7 @@ async def seed(connection: asyncpg.Connection, spec: DatasetSpec, rows: int) -> 
     if await connection.fetchval(_FOREIGN_ROWS):
         msg = (
             "gold.awards holds rows that are not bench rows; point "
-            "LUME_DATABASE_URL at a database for the bench"
+            "FOZ_DATABASE_URL at a database for the bench"
         )
         raise BenchError(msg)
     present = int(await connection.fetchval("SELECT count(*) FROM gold.awards"))
@@ -468,7 +468,7 @@ def run_bench(bench: Bench) -> dict[str, Any]:
     summary_path.unlink(missing_ok=True)
     try:
         with bench.runners.server(
-            options.workers, {"LUME_API_REDIS_PREFIX": prefix}
+            options.workers, {"FOZ_API_REDIS_PREFIX": prefix}
         ) as url:
             code = bench.runners.k6(
                 K6Run(

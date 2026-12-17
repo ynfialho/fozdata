@@ -1,23 +1,23 @@
 """The hourly ``pipeline`` cron: the daily pipeline once a day, then the queue.
 
-At ``LUME_JOBS_DAILY_HOUR`` (UTC) the run first does the daily part over the
-window from ``LUME_JOBS_LOOKBACK_DAYS`` days ago to yesterday: ``lume ingest``
-and ``lume load`` for each ``LUME_JOBS_DAILY`` item, the same for today only for
-each ``LUME_JOBS_TODAY`` item (sources that publish a snapshot of the current
+At ``FOZ_JOBS_DAILY_HOUR`` (UTC) the run first does the daily part over the
+window from ``FOZ_JOBS_LOOKBACK_DAYS`` days ago to yesterday: ``lume ingest``
+and ``lume load`` for each ``FOZ_JOBS_DAILY`` item, the same for today only for
+each ``FOZ_JOBS_TODAY`` item (sources that publish a snapshot of the current
 day), ``lume load`` for each
-``LUME_JOBS_QUEUE`` item, ``lume transform`` once and ``lume snapshot --delta``
+``FOZ_JOBS_QUEUE`` item, ``lume transform`` once and ``lume snapshot --delta``
 for each redistributable dataset. A failed step is recorded and the run goes on.
 
-Every run then advances the queue: day by day from ``LUME_JOBS_QUEUE_SINCE`` to
+Every run then advances the queue: day by day from ``FOZ_JOBS_QUEUE_SINCE`` to
 yesterday, ``lume ingest`` and then ``lume load`` of each queue item that has no
 marker for that day yet, whether the ingest fetched the day or skipped it as
 already complete. A load that succeeds writes the marker
 ``state/pipeline/queue/<source>/<dataset>/<day>`` to the lake, so the next run
 resumes at the first day and item without one. The queue stops at the first
 failed or blocked day, and never starts a day once
-``LUME_JOBS_TIME_BUDGET_SECONDS`` have passed since the run began.
+``FOZ_JOBS_TIME_BUDGET_SECONDS`` have passed since the run began.
 
-When ``LUME_JOBS_MAX_RECORDS`` is set, every ingest passes ``--max-records``,
+When ``FOZ_JOBS_MAX_RECORDS`` is set, every ingest passes ``--max-records``,
 so each partition is a sample of at most that many records (for dev).
 
 The exit status is 1 if any step failed. Every command writes to the logs.
@@ -74,27 +74,27 @@ class Config:
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str]) -> "Config":
-        """Read the ``LUME_JOBS_*`` variables and ``LUME_TIMEZONE``."""
-        since = environ.get("LUME_JOBS_QUEUE_SINCE", "").strip()
-        lookback = int(environ.get("LUME_JOBS_LOOKBACK_DAYS", DEFAULT_LOOKBACK_DAYS))
+        """Read the ``FOZ_JOBS_*`` variables and ``FOZ_TIMEZONE``."""
+        since = environ.get("FOZ_JOBS_QUEUE_SINCE", "").strip()
+        lookback = int(environ.get("FOZ_JOBS_LOOKBACK_DAYS", DEFAULT_LOOKBACK_DAYS))
         if lookback < 1:
-            msg = f"LUME_JOBS_LOOKBACK_DAYS must be at least 1, not {lookback}"
+            msg = f"FOZ_JOBS_LOOKBACK_DAYS must be at least 1, not {lookback}"
             raise ValueError(msg)
-        hour = int(environ.get("LUME_JOBS_DAILY_HOUR", DEFAULT_DAILY_HOUR))
+        hour = int(environ.get("FOZ_JOBS_DAILY_HOUR", DEFAULT_DAILY_HOUR))
         if not 0 <= hour < HOURS_IN_DAY:
-            msg = f"LUME_JOBS_DAILY_HOUR must be between 0 and 23, not {hour}"
+            msg = f"FOZ_JOBS_DAILY_HOUR must be between 0 and 23, not {hour}"
             raise ValueError(msg)
         return cls(
-            daily=parse_items(environ.get("LUME_JOBS_DAILY", "")),
-            today=parse_items(environ.get("LUME_JOBS_TODAY", "")),
-            queue=parse_items(environ.get("LUME_JOBS_QUEUE", "")),
+            daily=parse_items(environ.get("FOZ_JOBS_DAILY", "")),
+            today=parse_items(environ.get("FOZ_JOBS_TODAY", "")),
+            queue=parse_items(environ.get("FOZ_JOBS_QUEUE", "")),
             lookback_days=lookback,
             queue_since=date.fromisoformat(since) if since else None,
             daily_hour=hour,
             budget_seconds=float(
-                environ.get("LUME_JOBS_TIME_BUDGET_SECONDS", DEFAULT_BUDGET_SECONDS)
+                environ.get("FOZ_JOBS_TIME_BUDGET_SECONDS", DEFAULT_BUDGET_SECONDS)
             ),
-            timezone=ZoneInfo(environ.get("LUME_TIMEZONE", DEFAULT_TIMEZONE)),
+            timezone=ZoneInfo(environ.get("FOZ_TIMEZONE", DEFAULT_TIMEZONE)),
             max_records=max_records(environ),
         )
 
@@ -105,13 +105,13 @@ def _say(line: str) -> None:
 
 
 def max_records(environ: Mapping[str, str]) -> int | None:
-    """Read ``LUME_JOBS_MAX_RECORDS``: a per-partition sample cap, unset by default."""
-    raw = environ.get("LUME_JOBS_MAX_RECORDS", "").strip()
+    """Read ``FOZ_JOBS_MAX_RECORDS``: a per-partition sample cap, unset by default."""
+    raw = environ.get("FOZ_JOBS_MAX_RECORDS", "").strip()
     if not raw:
         return None
     cap = int(raw)
     if cap < 1:
-        msg = f"LUME_JOBS_MAX_RECORDS must be at least 1, not {cap}"
+        msg = f"FOZ_JOBS_MAX_RECORDS must be at least 1, not {cap}"
         raise ValueError(msg)
     return cap
 
@@ -244,7 +244,7 @@ class Pipeline:
         if not self._config.queue:
             return
         if since is None:
-            _say("LUME_JOBS_QUEUE_SINCE is not set; queue skipped")
+            _say("FOZ_JOBS_QUEUE_SINCE is not set; queue skipped")
             self.failed = True
             return
         loaded: dict[Item, set[str]] | None = None

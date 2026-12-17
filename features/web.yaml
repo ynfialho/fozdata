@@ -53,7 +53,7 @@
   url: /datasets/awards
   expect:
     status: 200
-    contains: ["Chave primária", "supplier_cnpj", "CNPJ do fornecedor vencedor.", "Campos de sincronização", "next_cursor", "$LUME_API_KEY", "import requests", "Licença e atribuição"]
+    contains: ["Chave primária", "supplier_cnpj", "CNPJ do fornecedor vencedor.", "Campos de sincronização", "next_cursor", "$FOZ_API_KEY", "import requests", "Licença e atribuição"]
     title_contains: ["Resultados"]
     screenshot: true
 - id: web.dataset_unknown

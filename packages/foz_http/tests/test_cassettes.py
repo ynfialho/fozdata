@@ -90,7 +90,7 @@ def test_secret_scan_ignores_clean_cassettes(tmp_path: Path) -> None:
 
 
 def test_secret_scan_reads_secret_like_names_from_env_files(tmp_path: Path) -> None:
-    (tmp_path / ".env").write_text("LUME_SOME_TOKEN='abcdef123'\nLUME_LEVEL=INFO\n")
+    (tmp_path / ".env").write_text("FOZ_SOME_TOKEN='abcdef123'\nFOZ_LEVEL=INFO\n")
     (tmp_path / ".env.example").write_text("export PASSWORD=hunter2hunter2\n")
     found = secret_values(tmp_path)
     assert {"abcdef123", "hunter2hunter2"} <= found
@@ -98,15 +98,15 @@ def test_secret_scan_reads_secret_like_names_from_env_files(tmp_path: Path) -> N
 
 
 def test_secret_scan_reads_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LUME_UPSTREAM_API_KEY", "env-secret-value")
-    monkeypatch.setenv("LUME_SHORT_KEY", "abc")
+    monkeypatch.setenv("FOZ_UPSTREAM_API_KEY", "env-secret-value")
+    monkeypatch.setenv("FOZ_SHORT_KEY", "abc")
     found = secret_values(REPO)
     assert "env-secret-value" in found
     assert "abc" not in found
 
 
 def test_secret_scan_reads_settings_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LUME_LAKE_SECRET_KEY", "lake-secret-value")
+    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "lake-secret-value")
     assert "lake-secret-value" in secret_values(REPO)
 
 

@@ -9,10 +9,10 @@ const { proxy } = await import("./proxy");
 
 const ORIGIN = "http://localhost:3000";
 const ENV = {
-  LUME_PORTAL_AUTH_USER: "reader",
-  LUME_PORTAL_AUTH_PASSWORD_HASH: "not-a-real-hash",
-  LUME_PORTAL_SESSION_SECRET: "k".repeat(32),
-  LUME_PORTAL_SITE_URL: ORIGIN,
+  FOZ_PORTAL_AUTH_USER: "reader",
+  FOZ_PORTAL_AUTH_PASSWORD_HASH: "not-a-real-hash",
+  FOZ_PORTAL_SESSION_SECRET: "k".repeat(32),
+  FOZ_PORTAL_SITE_URL: ORIGIN,
 };
 
 const PUBLIC = [

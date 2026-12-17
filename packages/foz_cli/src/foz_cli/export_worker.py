@@ -251,7 +251,7 @@ async def run_worker(
 
 
 def redis_from_settings() -> Redis:
-    """Return a client of the Valkey configured by LUME_VALKEY_URL."""
+    """Return a client of the Valkey configured by FOZ_VALKEY_URL."""
     return from_url(Settings.load().valkey_url)
 
 

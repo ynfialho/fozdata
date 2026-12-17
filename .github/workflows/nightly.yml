@@ -48,10 +48,10 @@ jobs:
           FORCE_FAIL_SOURCE: ${{ inputs.force_fail_source }}
           ONLY_SOURCE: ${{ inputs.only_source }}
           SOURCE_TIMEOUT_MINUTES: ${{ inputs.source_timeout_minutes || env.SOURCE_TIMEOUT_MINUTES }}
-          LUME_LAKE_ENDPOINT_URL: http://localhost:9000
-          LUME_LAKE_ACCESS_KEY: lumescope-dev
-          LUME_LAKE_SECRET_KEY: lumescope-dev-secret
-          LUME_CGU_API_KEY: ${{ secrets.LUME_CGU_API_KEY }}
+          FOZ_LAKE_ENDPOINT_URL: http://localhost:9000
+          FOZ_LAKE_ACCESS_KEY: lumescope-dev
+          FOZ_LAKE_SECRET_KEY: lumescope-dev-secret
+          FOZ_CGU_API_KEY: ${{ secrets.FOZ_CGU_API_KEY }}
         run: |
           set -uo pipefail
           source "${GITHUB_WORKSPACE:-$PWD}/scripts/nightly_issues.sh"

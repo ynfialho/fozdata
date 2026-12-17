@@ -115,9 +115,9 @@ class LakeClient:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "LakeClient":
-        """Build a client from LUME_LAKE_* settings, which must carry credentials."""
+        """Build a client from FOZ_LAKE_* settings, which must carry credentials."""
         if settings.lake_access_key is None or settings.lake_secret_key is None:
-            msg = "LUME_LAKE_ACCESS_KEY and LUME_LAKE_SECRET_KEY must be set"
+            msg = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
             raise ValueError(msg)
         s3 = boto3.client(
             "s3",

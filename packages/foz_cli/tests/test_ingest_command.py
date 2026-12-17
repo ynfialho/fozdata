@@ -290,8 +290,8 @@ def test_cassette_without_a_cassettes_folder_asks_for_one(
 def test_lake_from_settings_uses_lake_settings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("LUME_LAKE_ACCESS_KEY", "key")
-    monkeypatch.setenv("LUME_LAKE_SECRET_KEY", "secret")
+    monkeypatch.setenv("FOZ_LAKE_ACCESS_KEY", "key")
+    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "secret")
     assert main.lake_from_settings() is not None
 
 

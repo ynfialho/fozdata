@@ -345,7 +345,7 @@ def test_credentials_come_from_the_environment_or_are_made_up() -> None:
 
 def test_the_portal_gets_a_hash_and_a_secret_never_the_password() -> None:
     env = auth_env(("u", "plain-password"))
-    assert env["LUME_PORTAL_AUTH_USER"] == "u"
-    assert env["LUME_PORTAL_AUTH_PASSWORD_HASH"].startswith("pbkdf2_sha256$210000$")
-    assert len(env["LUME_PORTAL_SESSION_SECRET"]) >= MIN_SECRET_LENGTH
+    assert env["FOZ_PORTAL_AUTH_USER"] == "u"
+    assert env["FOZ_PORTAL_AUTH_PASSWORD_HASH"].startswith("pbkdf2_sha256$210000$")
+    assert len(env["FOZ_PORTAL_SESSION_SECRET"]) >= MIN_SECRET_LENGTH
     assert "plain-password" not in "".join(env.values())
