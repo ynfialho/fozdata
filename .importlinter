@@ -191,3 +191,11 @@ source_modules =
 forbidden_modules =
     fastapi
     starlette
+
+[importlinter:contract:api-mcp-tools-boundary]
+name = foz_api.mcp.tools use core and datasets, not the HTTP routes
+type = forbidden
+source_modules =
+    foz_api.mcp.tools
+forbidden_modules =
+    foz_api.http

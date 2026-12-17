@@ -1,0 +1,58 @@
+"""The MCP tools: one module per tool, registered here.
+
+Tools read data through ``foz_api.core`` and ``foz_datasets``; they never
+import the HTTP routes (``.importlinter`` contract ``api-mcp-tools-boundary``).
+What a tool needs from the running API arrives in :class:`ToolDeps`.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+from mcp.types import ToolAnnotations
+
+from foz_api.mcp.tools import search_catalog
+from foz_api.mcp.tools.search_catalog import CatalogReader
+
+
+@dataclass(frozen=True)
+class ToolDeps:
+    """What tools read from the running API."""
+
+    catalog: CatalogReader
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """A tool: its name, title, description and how to build it."""
+
+    name: str
+    title: str
+    description: str
+    build: Callable[[ToolDeps], Callable[..., Any]]
+    read_only: bool = True
+
+
+TOOLS: tuple[ToolSpec, ...] = (
+    ToolSpec(
+        search_catalog.NAME,
+        search_catalog.TITLE,
+        search_catalog.DESCRIPTION,
+        lambda deps: search_catalog.search_catalog_tool(deps.catalog),
+    ),
+)
+
+
+def register_tools(server: MCPServer, deps: ToolDeps) -> None:
+    """Add every tool of :data:`TOOLS` to ``server``."""
+    for spec in TOOLS:
+        server.add_tool(
+            spec.build(deps),
+            name=spec.name,
+            title=spec.title,
+            description=spec.description,
+            annotations=ToolAnnotations(
+                read_only_hint=spec.read_only, open_world_hint=False
+            ),
+        )

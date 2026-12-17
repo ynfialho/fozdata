@@ -108,6 +108,10 @@ IMPORTLINTER_CASES: dict[str, tuple[str, str]] = {
         "foz_api/core/__init__.py",
         "api-core-framework-free",
     ),
+    "importlinter_api_mcp_tools_import_routes.py": (
+        "foz_api/mcp/tools/__init__.py",
+        "api-mcp-tools-boundary",
+    ),
 }
 
 COMMENT_CASES: dict[str, str] = {
@@ -121,6 +125,9 @@ SOURCE_LIST_OPTIONS = ("source_modules", "forbidden_modules", "modules")
 
 IMPORTLINTER_STUB_SUBMODULES = (
     "foz_api/core/__init__.py",
+    "foz_api/http/__init__.py",
+    "foz_api/mcp/__init__.py",
+    "foz_api/mcp/tools/__init__.py",
     "foz_ingest/contract.py",
     "foz_ingest/manifest.py",
     "foz_ingest/registry.py",
