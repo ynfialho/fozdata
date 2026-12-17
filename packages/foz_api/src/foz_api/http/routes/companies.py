@@ -22,6 +22,7 @@ from foz_api.core.query import (
     DEFAULT_LIMIT,
     MAX_JSON_LIMIT,
     DatasetAccess,
+    Match,
     encode_json,
     invalid,
     lookup_query,
@@ -76,13 +77,8 @@ async def _rows(
         await access.column_types(spec),
         LOOKUP_RESERVED,
     )
-    query = lookup_query(
-        spec,
-        columns=company_columns(spec),
-        value=parse_cnpj(cnpj),
-        limit=limit,
-        conditions=conditions,
-    )
+    match = Match(company_columns(spec), parse_cnpj(cnpj))
+    query = lookup_query(spec, match, limit=limit, conditions=conditions)
     found = await access.pool.fetch(query.sql, *query.args)
     rows = [record_dict(spec, row, sync=False) for row in found[:limit]]
     return rows, len(found) > limit

@@ -60,6 +60,10 @@ _SYNC = Template(
 _LOOKUP = Template(
     "SELECT ${columns} FROM ${table} WHERE ${where} ORDER BY ${order} LIMIT ${size}"
 )
+_AGGREGATE = Template(
+    "SELECT coalesce(sum(${total}), 0) AS total, "
+    "count(DISTINCT ${distinct}) AS distinct_count FROM ${table} WHERE ${where}"
+)
 _COLUMN_TYPES = """
 SELECT column_name, data_type FROM information_schema.columns
 WHERE table_schema = $1 AND table_name = $2
@@ -294,31 +298,98 @@ def sync_query(
     return Query(sql, tuple(build.args))
 
 
+@dataclass(frozen=True)
+class Ordering:
+    """One ``ORDER BY`` term of a lookup: a dataset field and its direction."""
+
+    column: str
+    descending: bool = False
+    nulls_last: bool = False
+
+    def sql(self) -> str:
+        """Return the term as SQL."""
+        direction = " DESC" if self.descending else ""
+        nulls = " NULLS LAST" if self.nulls_last else ""
+        return f"{quote(self.column)}{direction}{nulls}"
+
+
+def check_fields(spec: DatasetSpec, names: Sequence[str]) -> None:
+    """Raise a ValueError if a name is not one of the dataset's fields."""
+    unknown = [name for name in names if name not in spec.fields]
+    if unknown:
+        msg = f"{spec.name} has no field {unknown[0]!r}."
+        raise ValueError(msg)
+
+
+@dataclass(frozen=True)
+class Match:
+    """Which live rows a lookup reads.
+
+    Rows where any of ``columns`` equals ``value``, not soft-deleted, and with
+    every column of ``null_columns`` null.
+    """
+
+    columns: Sequence[str]
+    value: str
+    null_columns: Sequence[str] = ()
+
+
+def _live_where(build: _Builder, spec: DatasetSpec, match: Match) -> list[str]:
+    check_fields(spec, match.null_columns)
+    key = build.add(match.value)
+    any_column = " OR ".join(f"{quote(column)} = {key}" for column in match.columns)
+    where = [f"({any_column})", f"{quote(TOMBSTONE_COLUMN)} IS NULL"]
+    where += [f"{quote(column)} IS NULL" for column in match.null_columns]
+    return where
+
+
 def lookup_query(
     spec: DatasetSpec,
+    match: Match,
     *,
-    columns: Sequence[str],
-    value: str,
     limit: int,
     conditions: Sequence[Condition] = (),
+    ordering: Sequence[Ordering] = (),
 ) -> Query:
-    """Return the live rows of a dataset where any of ``columns`` equals ``value``.
+    """Return the live rows of a dataset that ``match`` selects.
 
     Asks for ``limit + 1`` rows, so the caller can tell whether more exist.
+    Rows come in ``ordering`` first and in primary key order after it.
     """
+    check_fields(spec, [term.column for term in ordering])
     build = _Builder()
-    key = build.add(value)
-    match = " OR ".join(f"{quote(column)} = {key}" for column in columns)
-    where = [f"({match})", f"{quote(TOMBSTONE_COLUMN)} IS NULL"]
+    where = _live_where(build, spec, match)
     where += build.conditions(conditions)
     size = build.add(limit + 1)
-    order = ", ".join(quote(column) for column in spec.primary_key)
+    order = ", ".join(
+        [*(term.sql() for term in ordering), *(quote(c) for c in spec.primary_key)]
+    )
     sql = _LOOKUP.substitute(
         columns=select_columns(spec, sync=False),
         table=spec.table,
         where=" AND ".join(where),
         order=order,
         size=size,
+    )
+    return Query(sql, tuple(build.args))
+
+
+def aggregate_query(
+    spec: DatasetSpec, match: Match, *, total: str, distinct: str
+) -> Query:
+    """Return one row: the sum of ``total`` and the distinct count of ``distinct``.
+
+    Over the live rows ``match`` selects; the sum is 0 when no row matches. The
+    result columns are ``total`` and ``distinct_count``.
+    """
+    check_fields(spec, [total, distinct])
+    build = _Builder()
+    where = _live_where(build, spec, match)
+    sql = _AGGREGATE.substitute(
+        total=quote(total),
+        distinct=quote(distinct),
+        table=spec.table,
+        where=" AND ".join(where),
     )
     return Query(sql, tuple(build.args))
 
