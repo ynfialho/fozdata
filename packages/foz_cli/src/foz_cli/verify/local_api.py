@@ -14,7 +14,7 @@ import asyncio
 import time
 import uuid
 from collections.abc import Generator, Mapping, MutableMapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from typing import Any
 
@@ -118,10 +118,20 @@ class LocalApi:
         return ApiReply(status, b"".join(chunks), time.perf_counter() - started)
 
     async def close(self) -> None:
-        """End the lifespan, revoke the key, clear counters, close connections."""
-        services = self.app.state.services
+        """End the lifespan, then always revoke, clear and close."""
         try:
             await self._stop_lifespan()
+        finally:
+            await self._release()
+
+    async def _stop_lifespan(self) -> None:
+        if self.lifespan is not None and self.stop is not None:
+            self.stop.set()
+            await self.lifespan
+
+    async def _release(self) -> None:
+        services = self.app.state.services
+        try:
             await self.connections.pool.execute(
                 "UPDATE billing.api_keys SET revoked_at = now() WHERE id = $1",
                 self.key_id,
@@ -132,47 +142,59 @@ class LocalApi:
         finally:
             await close_connections(self.connections, services.meter)
 
-    async def _stop_lifespan(self) -> None:
-        if self.lifespan is not None and self.stop is not None:
-            self.stop.set()
-            await self.lifespan
-
 
 async def hold_lifespan(
     app: FastAPI, ready: asyncio.Future[None], stop: asyncio.Event
 ) -> None:
-    """Run the app's lifespan in this task until ``stop``; ``ready`` marks start."""
+    """Run the app's lifespan in this task until ``stop``; ``ready`` marks start.
+
+    A failure before ``ready`` is set on it. Cancellation and other
+    non-``Exception`` errors are raised again as well.
+    """
     try:
         async with app.router.lifespan_context(app):
-            ready.set_result(None)
+            if not ready.done():
+                ready.set_result(None)
             await stop.wait()
     except BaseException as error:
-        if not ready.done():
+        started = ready.done()
+        if not started:
             ready.set_exception(error)
-            return
-        raise
+        if started or not isinstance(error, Exception):
+            raise
 
 
-async def _open(loop: asyncio.AbstractEventLoop) -> LocalApi:
+async def _end_lifespan(lifespan: asyncio.Task[None]) -> None:
+    lifespan.cancel()
+    with suppress(asyncio.CancelledError, Exception):
+        await lifespan
+
+
+async def open_local_api(loop: asyncio.AbstractEventLoop) -> LocalApi:
     settings = Settings.load()
     base = ApiSettings.load()
     prefix = f"{base.redis_prefix}verify:{uuid.uuid4().hex[:12]}:"
     api = base.model_copy(update={"redis_prefix": prefix, "sync_lag_seconds": 0})
     connections = await open_connections(settings, api)
     services = build_services(connections, settings, api)
+    lifespan: asyncio.Task[None] | None = None
     try:
         app = create_app(services, problem_base=api.problem_base)
         registry = load_registry()
         install_routes(app, registry)
         app.state.datasets = DatasetAccess(connections.pool, registry, 0)
-        async with connections.pool.acquire() as connection:
-            issued = await create_key(connection, ACCOUNT, PLAN, "test")
         ready: asyncio.Future[None] = loop.create_future()
         stop = asyncio.Event()
         lifespan = asyncio.create_task(hold_lifespan(app, ready, stop))
         await ready
+        async with connections.pool.acquire() as connection:
+            issued = await create_key(connection, ACCOUNT, PLAN, "test")
     except BaseException:
-        await close_connections(connections, services.meter)
+        try:
+            if lifespan is not None:
+                await _end_lifespan(lifespan)
+        finally:
+            await close_connections(connections, services.meter)
         raise
     return LocalApi(
         app, connections, issued.key, issued.key_id, prefix, loop, lifespan, stop
@@ -184,7 +206,7 @@ def local_api() -> Generator[ApiClient]:
     """Yield a client over this repository's API; close everything after."""
     loop = asyncio.new_event_loop()
     try:
-        client = loop.run_until_complete(_open(loop))
+        client = loop.run_until_complete(open_local_api(loop))
         try:
             yield client
         finally:

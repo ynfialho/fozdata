@@ -19,6 +19,7 @@ import pytest
 from fastapi import FastAPI
 from foz_api.http.app import Connections
 from foz_cli.main import build_cli
+from foz_cli.verify import local_api as local_api_module
 from foz_cli.verify.api_route import check
 from foz_cli.verify.context import (
     FAILED,
@@ -307,7 +308,7 @@ async def test_the_lifespan_runs_in_one_task_until_the_api_closes() -> None:
 
 
 @pytest.mark.anyio
-async def test_a_lifespan_that_fails_to_start_fails_the_open() -> None:
+async def test_a_lifespan_that_fails_to_start_fails_theopen_local_api() -> None:
     @asynccontextmanager
     async def broken(app: FastAPI) -> AsyncGenerator[None]:
         raise OSError
@@ -320,3 +321,164 @@ async def test_a_lifespan_that_fails_to_start_fails_the_open() -> None:
     with pytest.raises(OSError):
         await ready
     await task
+
+
+class Pool:
+    def __init__(self) -> None:
+        self.revoked: list[object] = []
+        self.issued: list[int] = []
+
+    async def execute(self, query: str, *args: object) -> None:
+        self.revoked.append(args[0])
+
+    @asynccontextmanager
+    async def acquire(self) -> AsyncGenerator[None]:
+        yield None
+
+
+class Script:
+    def __init__(self) -> None:
+        self.cleared = False
+
+    async def __call__(self, args: list[str]) -> None:
+        self.cleared = True
+
+
+class FakeRedis:
+    def __init__(self) -> None:
+        self.script = Script()
+
+    def register_script(self, source: str) -> Script:
+        return self.script
+
+
+class Meter:
+    async def flush(self) -> None:
+        return None
+
+
+class OpenWorld:
+    def __init__(self, lifespan: Any) -> None:
+        self.pool = Pool()
+        self.redis = FakeRedis()
+        self.lifespan = lifespan
+        self.closed = 0
+        self.key_issued = False
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        world = self
+        services = SimpleNamespace(meter=Meter())
+
+        async def open_connections(*args: object) -> Connections:
+            return Connections(
+                cast("asyncpg.Pool", world.pool), cast("Redis", world.redis)
+            )
+
+        async def close_connections(*args: object) -> None:
+            world.closed += 1
+
+        async def create_key(*args: object) -> SimpleNamespace:
+            world.key_issued = True
+            return SimpleNamespace(key="k", key_id=7)
+
+        def create_app(*args: object, **kwargs: object) -> FastAPI:
+            app = FastAPI(lifespan=world.lifespan)
+            app.state.services = services
+            return app
+
+        def build_services(*args: object) -> SimpleNamespace:
+            return services
+
+        def nothing(*args: object) -> None:
+            return None
+
+        def model_copy(update: object) -> SimpleNamespace:
+            return SimpleNamespace(problem_base="x")
+
+        target = "foz_cli.verify.local_api."
+        monkeypatch.setattr(target + "open_connections", open_connections)
+        monkeypatch.setattr(target + "close_connections", close_connections)
+        monkeypatch.setattr(target + "create_key", create_key)
+        monkeypatch.setattr(target + "create_app", create_app)
+        monkeypatch.setattr(target + "build_services", build_services)
+        monkeypatch.setattr(target + "install_routes", nothing)
+        monkeypatch.setattr(target + "DatasetAccess", nothing)
+        monkeypatch.setattr(target + "Settings", SimpleNamespace(load=SimpleNamespace))
+        monkeypatch.setattr(
+            target + "ApiSettings",
+            SimpleNamespace(
+                load=lambda: SimpleNamespace(
+                    redis_prefix="p:",
+                    problem_base="x",
+                    model_copy=model_copy,
+                )
+            ),
+        )
+
+
+@pytest.mark.anyio
+async def test_a_lifespan_that_fails_on_shutdown_still_revokes_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @asynccontextmanager
+    async def failing_shutdown(app: FastAPI) -> AsyncGenerator[None]:
+        yield
+        raise OSError
+
+    world = OpenWorld(failing_shutdown)
+    world.install(monkeypatch)
+    api = await local_api_module.open_local_api(asyncio.get_running_loop())
+    with pytest.raises(OSError):
+        await api.close()
+    assert world.pool.revoked == [7]
+    assert world.redis.script.cleared
+    assert world.closed == 1
+
+
+@pytest.mark.anyio
+async def test_a_lifespan_that_fails_on_startup_leaves_no_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @asynccontextmanager
+    async def broken(app: FastAPI) -> AsyncGenerator[None]:
+        raise OSError
+        yield
+
+    world = OpenWorld(broken)
+    world.install(monkeypatch)
+    with pytest.raises(OSError):
+        await local_api_module.open_local_api(asyncio.get_running_loop())
+    assert not world.key_issued
+    assert world.closed == 1
+
+
+@pytest.mark.anyio
+async def test_a_cancelled_open_leaves_no_task_behind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    before = asyncio.all_tasks()
+    started = asyncio.Event()
+    left = asyncio.Event()
+
+    @asynccontextmanager
+    async def slow(app: FastAPI) -> AsyncGenerator[None]:
+        started.set()
+        try:
+            await asyncio.sleep(60)
+            yield
+        finally:
+            left.set()
+
+    world = OpenWorld(slow)
+    world.install(monkeypatch)
+    opening = asyncio.create_task(
+        local_api_module.open_local_api(asyncio.get_running_loop())
+    )
+    await started.wait()
+    opening.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await opening
+    assert left.is_set()
+    assert not world.key_issued
+    assert world.closed == 1
+    assert not [t for t in asyncio.all_tasks() - before if not t.done()]
