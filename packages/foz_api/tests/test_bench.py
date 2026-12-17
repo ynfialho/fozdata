@@ -4,7 +4,7 @@ Two apps share the same Postgres pool, Redis and key: one with the Redis
 token bucket, one with a limiter that always allows. Requests alternate
 between them, so drift in the machine affects both alike; the added latency
 is the difference of their p95. The run is repeated as a load test: requests
-start at a fixed rate (1000 req/s, five times the ``lume bench`` target of 200
+start at a fixed rate (1000 req/s, five times the ``foz bench`` target of 200
 req/s), whether or not earlier ones finished.
 The numbers are written to stdout; see them with ``pytest -s``:
 

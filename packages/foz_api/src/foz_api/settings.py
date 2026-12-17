@@ -23,7 +23,7 @@ class ApiSettings(BaseSettings):
         env_prefix="LUME_API_", extra="ignore", frozen=True
     )
 
-    redis_prefix: str = "lume:"
+    redis_prefix: str = "foz:"
     plan_cache_seconds: float = Field(default=MAX_CACHE_SECONDS, ge=0, le=60)
     flush_interval_seconds: float = Field(default=60, gt=0)
     upgrade_url: str = "/pricing"

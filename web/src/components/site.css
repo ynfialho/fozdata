@@ -40,9 +40,9 @@
   --md-sys-state-focus-opacity: 10%;
   --md-sys-state-pressed-opacity: 10%;
 
-  --lume-rail-width: 5.5rem;
-  --lume-bar-height: 5rem;
-  --lume-measure: 72rem;
+  --foz-rail-width: 5.5rem;
+  --foz-bar-height: 5rem;
+  --foz-measure: 72rem;
   color-scheme: light;
 }
 
@@ -232,7 +232,7 @@ button:active::after,
 }
 
 .app:has(.navigation) {
-  grid-template-columns: var(--lume-rail-width) minmax(0, 1fr);
+  grid-template-columns: var(--foz-rail-width) minmax(0, 1fr);
   grid-template-areas: "bar bar" "rail page" "rail foot";
 }
 
@@ -249,7 +249,7 @@ button:active::after,
   content: "";
   display: block;
   height: 4px;
-  background: var(--lume-gradient);
+  background: var(--foz-gradient);
 }
 
 .top-app-bar__row {
@@ -404,13 +404,13 @@ button:active::after,
   grid-area: page;
   min-width: 0;
   width: 100%;
-  max-width: var(--lume-measure);
+  max-width: var(--foz-measure);
   padding: 1.5rem 1.5rem 3rem;
 }
 
 .site-footer {
   grid-area: foot;
-  max-width: var(--lume-measure);
+  max-width: var(--foz-measure);
   padding: 1rem 1.5rem 2rem;
   color: var(--md-sys-color-on-surface-variant);
   font: var(--md-sys-typescale-body-small);
@@ -441,7 +441,7 @@ button:active::after,
   position: absolute;
   inset: 0 0 auto;
   height: 10px;
-  background: var(--lume-gradient);
+  background: var(--foz-gradient);
 }
 
 .hero h1 {
@@ -650,7 +650,7 @@ tbody tr:hover {
   .app:has(.navigation) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "bar" "page" "foot";
-    padding-bottom: var(--lume-bar-height);
+    padding-bottom: var(--foz-bar-height);
   }
 
   .logo {
@@ -675,7 +675,7 @@ tbody tr:hover {
     flex-direction: row;
     justify-content: space-around;
     gap: 0;
-    height: var(--lume-bar-height);
+    height: var(--foz-bar-height);
     padding: 0.75rem 0 1rem;
     background: var(--md-sys-color-surface-container);
     box-shadow: var(--md-sys-elevation-level2);

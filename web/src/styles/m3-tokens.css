@@ -33,5 +33,5 @@
   --md-sys-color-outline-variant: #c6c6c6;
   --md-sys-color-shadow: #000000;
   --md-sys-color-scrim: #000000;
-  --lume-gradient: linear-gradient(90deg, #c592a8 0%, #f4cc9c 33%, #3ebcb3 67%, #dbdbdb 100%);
+  --foz-gradient: linear-gradient(90deg, #c592a8 0%, #f4cc9c 33%, #3ebcb3 67%, #dbdbdb 100%);
 }

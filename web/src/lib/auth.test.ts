@@ -41,7 +41,7 @@ describe("password hash", () => {
     await expect(verifyPassword("", stored)).resolves.toBe(false);
   });
 
-  it("verifies a hash made by lume verify in Python", async () => {
+  it("verifies a hash made by foz verify in Python", async () => {
     const stored = "pbkdf2_sha256$210000$AAECAwQFBgcICQoLDA0ODw$wkhdQ1kgUE2p9E8L3tPiNpxXEnMmAwHaXfLeo-0YT4c";
     await expect(verifyPassword("pw", stored)).resolves.toBe(true);
   });

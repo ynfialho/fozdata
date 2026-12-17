@@ -57,7 +57,7 @@ def test_configure_logging_sets_level() -> None:
         configure_logging("debug")
         assert root.level == logging.DEBUG
         assert len(root.handlers) == 1
-        assert get_logger("lume.test").name == "lume.test"
+        assert get_logger("foz.test").name == "foz.test"
     finally:
         root.handlers = saved_handlers
         root.setLevel(saved_level)

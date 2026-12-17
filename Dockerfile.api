@@ -9,10 +9,10 @@ COPY sources sources
 RUN uv sync --locked --no-dev --no-editable --package foz-api
 
 FROM python:3.12-slim-bookworm
-RUN useradd --create-home --uid 10001 lume
+RUN useradd --create-home --uid 10001 foz
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
 WORKDIR /app
-USER lume
+USER foz
 EXPOSE 8000
 CMD ["sh", "-c", "exec uvicorn foz_api.http.health:create_served_app --factory --host :: --port ${PORT:-8000} --workers ${LUME_API_WORKERS:-2} --proxy-headers --forwarded-allow-ips '*' --no-server-header"]
