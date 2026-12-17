@@ -1,0 +1,83 @@
+---
+name: deliver
+description: Act as manager for Foz Data work. Turn an approved plan into Plane issues, run one developer subagent per task in its own worktree, review, merge and close. Use when the user approves a plan, asks to run the plan, or asks to deliver or continue the next tasks.
+---
+
+# Deliver
+
+The main session is the manager. It plans, files issues, spawns developers,
+routes review findings and merges. It never writes task code itself.
+
+## Plane
+
+- Workspace `fozdata`, project Foz, id `5c7de9eb-6efc-42aa-a75c-0490332cc557`,
+  identifier `FOZ`.
+- State ids: Todo `5e07cdb5-7eb3-478d-bbbc-76d45f4e0190`, In Progress
+  `ce739d94-3ac2-415a-9945-59b62b2623a1`, Done
+  `177d24f9-e33d-4905-9637-75ecdc2c7e40`, Cancelled
+  `ded36a9c-d685-495f-a14d-ae6a8e794959`.
+- The Plane MCP `workitem update` does not accept `fields`. Pass state,
+  assignee and the other attributes as top-level arguments.
+
+## 1. Plan
+
+- Scope and definitions go to the implementation plan (the Claude Doc linked in
+  `.claude/CLAUDE.md`) as suggestions, not decisions.
+- Add a tasks table: ID, task, depends on, model (`haiku`, `sonnet`, `opus`).
+  Group tasks into waves of work that can run in parallel.
+- Make tasks as small as possible. Several small PRs review better than one big one.
+
+## 2. Issues
+
+Only after the user approves the plan:
+
+- Create one Plane issue per task, body in the `.claude/templates/task-card.md`
+  format.
+- Record dependencies as `blocked_by` relations (`workitem_relation`).
+- Write each `FOZ-<n>` back to the plan table.
+
+## 3. Execute
+
+- Pick tasks whose blockers are all Done and whose `Files` do not overlap any
+  running task.
+- Assign the issue to the user and move it to In Progress.
+- Spawn one Agent per task with `isolation: worktree` and the card's `Model`.
+  Brief = the card, the plan sections it cites, the known flaky tests, and
+  "commit on branch `FOZ-<n>/<slug>`, do not push".
+- Run independent tasks of a wave in parallel.
+
+## 4. Review
+
+- Run `/code-review` at medium level on the branch. At most 2 rounds; a 3rd only
+  when round 2 finds something important.
+- Each round also asks whether a new or stricter lint applies (lint ratchet in
+  `.claude/CLAUDE.md`). If so, the fix and the rule land in the same PR.
+- Send findings and CI failures to the SAME developer subagent with
+  `SendMessage`. It has the context. The manager does not fix them itself.
+- If that subagent cannot be resumed, spawn a new one in the same worktree.
+
+## 5. Merge
+
+- Push the branch and open the PR with `.claude/templates/pr-body.md`. The title
+  starts with `FOZ-<n>:`.
+- Start a background watcher: a haiku Agent, or a background
+  `gh pr checks --watch`. When every check is green it runs
+  `gh pr merge --squash --delete-branch`. When a check is red it reports to the
+  manager, who routes the failure back to the developer.
+- A branch behind main is updated with `git merge origin/main` and a normal
+  push. Never rebase and force push.
+- Never run `/ship` or `/steward`.
+
+## 6. Close
+
+- Move the issue to Done and comment minimal evidence: PR link, `scripts/check.sh`
+  result, decisions taken.
+- Remove the worktree.
+- Pull the next unblocked task and repeat from step 3.
+- After two failures with the same cause, stop and report the cause.
+
+## 7. External actions
+
+Railway, GitHub settings or secrets, renames outside the repo, deletes and
+anything that spends money: prepare the change, ask the user first, and run it
+only after approval. Never print secret values.
