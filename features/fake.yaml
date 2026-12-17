@@ -33,4 +33,4 @@
 - id: web.fake.home
   kind: page
   url: /
-  expect: {status: 200, contains: ["Lumescope"], screenshot: true}
+  expect: {status: 200, contains: ["Foz Data"], screenshot: true}

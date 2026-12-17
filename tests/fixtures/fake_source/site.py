@@ -8,9 +8,9 @@ from urllib.parse import parse_qs, quote, urlsplit
 from foz_cli.verify.context import WebSite
 
 HTML = (
-    "<!doctype html><html lang='pt-BR'><head><title>Lumescope vendeu R$ 1,00</title>"
+    "<!doctype html><html lang='pt-BR'><head><title>Foz Data vendeu R$ 1,00</title>"
     "<meta name='description' content='vendeu R$ 1,00'></head>"
-    "<body><h1>Lumescope vendeu R$ 1,00</h1></body></html>"
+    "<body><h1>Foz Data vendeu R$ 1,00</h1></body></html>"
 )
 BARE = "<!doctype html><html><head></head><body>bare</body></html>"
 PRIVATE = "<!doctype html><html><head></head><body>private</body></html>"

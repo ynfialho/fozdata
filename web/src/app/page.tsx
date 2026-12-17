@@ -8,7 +8,7 @@ import { isCnpj } from "@/lib/format";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Início | Lumescope",
+  title: "Início | Foz Data",
 };
 
 const PATHS = new Map([
@@ -39,7 +39,7 @@ export default async function Home({
       <header className="hero">
         <h1>Dados públicos de compras governamentais</h1>
         <p className="lead">
-          O Lumescope reúne {covered} em datasets com o mesmo formato, prontos para sincronizar pela API.
+          O Foz Data reúne {covered} em datasets com o mesmo formato, prontos para sincronizar pela API.
         </p>
       </header>
       {typed !== undefined && (

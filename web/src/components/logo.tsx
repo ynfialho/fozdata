@@ -6,7 +6,7 @@ export function Logo({ size = 32, linked = true }: { size?: 32 | 56; linked?: bo
     <>
       <Image className="logo__mark" src="/brand/lumescope-mark.svg" alt="" width={size} height={size} unoptimized />
       <span className="logo__word" aria-hidden={linked ? true : undefined}>
-        lumescope
+        foz data
       </span>
     </>
   );
@@ -18,7 +18,7 @@ export function Logo({ size = 32, linked = true }: { size?: 32 | 56; linked?: bo
     );
   }
   return (
-    <Link className="logo" href="/" aria-label="Lumescope, início" data-size={size}>
+    <Link className="logo" href="/" aria-label="Foz Data, início" data-size={size}>
       {content}
     </Link>
   );
