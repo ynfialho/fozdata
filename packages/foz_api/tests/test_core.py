@@ -32,7 +32,7 @@ from foz_api.http.app import problem_for, route_path
 
 pytestmark = pytest.mark.anyio
 
-FREE = PlanLimits("free", "Free", 2.0, 10, 10_000, 0, snapshots=False)
+FREE = PlanLimits("free", "Free", 2.0, 10, 10_000, 0, snapshots=False, history=False)
 SHA256_HEX = 64
 TTL = 30.0
 RETRY = 3
