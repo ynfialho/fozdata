@@ -21,17 +21,19 @@ from collections.abc import AsyncGenerator, Mapping
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from foz_datasets.registry import DatasetRegistry
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from foz_api.core.catalog import Catalog, build_catalog
 from foz_api.core.query import DatasetAccess
-from foz_api.http.app import MCP_PATH
+from foz_api.http.app import MCP_PATH, principal_of, services_of
 from foz_api.http.routes.catalog import routes_of
 from foz_api.mcp.tools import ToolDeps, register_tools
 from foz_api.mcp.tools.describe_dataset import ColumnTypesReader
+from foz_api.mcp.tools.get_company import Caller, CallerReader
 from foz_api.mcp.tools.search_catalog import CatalogReader
 
 SERVER_NAME = "foz-data"
@@ -65,6 +67,20 @@ def app_column_types(app: FastAPI) -> ColumnTypesReader:
     return read
 
 
+def app_caller(app: FastAPI) -> CallerReader:
+    """Return a reader of the account, meter and datasets behind a tool call."""
+
+    def read(ctx: Context[Any, Request]) -> Caller:
+        request = ctx.request_context.request
+        if request is None:
+            msg = "This tool needs an HTTP request."
+            raise ToolError(msg)
+        access: DatasetAccess = app.state.datasets
+        return Caller(principal_of(request), services_of(request).meter, access)
+
+    return read
+
+
 def build_server(deps: ToolDeps) -> MCPServer:
     """Return the MCP server with every tool registered."""
     server: MCPServer = MCPServer(
@@ -84,7 +100,11 @@ def install_mcp(
     """Serve the MCP server at ``/mcp`` on ``app`` and run it in its lifespan."""
     server = build_server(
         ToolDeps(
-            catalog=catalog, column_types=column_types, registry=registry, zone=zone
+            catalog=catalog,
+            column_types=column_types,
+            registry=registry,
+            zone=zone,
+            caller=app_caller(app),
         )
     )
     sdk_app = server.streamable_http_app(

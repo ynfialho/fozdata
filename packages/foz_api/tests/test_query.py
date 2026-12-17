@@ -8,7 +8,10 @@ import pytest
 from foz_api.core.errors import ApiError
 from foz_api.core.query import (
     Cursor,
+    Match,
+    Ordering,
     SyncWindow,
+    aggregate_query,
     coerce,
     decode_cursor,
     encode_cursor,
@@ -64,9 +67,7 @@ def test_sync_sql_pages_by_cursor_and_never_by_offset() -> None:
 
 
 def test_lookup_sql_hides_tombstones_and_asks_one_extra_row() -> None:
-    query = lookup_query(
-        AWARDS, columns=["supplier_cnpj", "buyer_cnpj"], value="x", limit=5
-    )
+    query = lookup_query(AWARDS, Match(["supplier_cnpj", "buyer_cnpj"], "x"), limit=5)
     assert "deleted_at" in query.sql
     assert '"supplier_cnpj" = $1 OR "buyer_cnpj" = $1' in query.sql
     assert query.args == ("x", 6)
@@ -122,3 +123,43 @@ def test_timestamps_follow_the_column_type() -> None:
     offset = "2026-01-01T09:00:00-03:00"
     assert coerce(offset, "timestamp without time zone", "f") == naive
     assert coerce(offset, "timestamp with time zone", "f") == aware
+
+
+def test_lookup_sql_orders_then_breaks_ties_by_primary_key() -> None:
+    query = lookup_query(
+        AWARDS,
+        Match(["supplier_cnpj"], "x", null_columns=["cancelled_at"]),
+        limit=PAGE,
+        ordering=[Ordering("awarded_at", descending=True, nulls_last=True)],
+    )
+    assert '"cancelled_at" IS NULL' in query.sql
+    assert (
+        'ORDER BY "awarded_at" DESC NULLS LAST, "procurement_id", "item_no", '
+        '"supplier_cnpj" LIMIT $2'
+    ) in query.sql
+    assert query.args == ("x", PAGE + 1)
+
+
+def test_aggregate_sql_sums_and_counts_live_rows_with_bound_values() -> None:
+    query = aggregate_query(
+        AWARDS,
+        Match(["supplier_cnpj"], "x'; DROP TABLE y; --", ["cancelled_at"]),
+        total="total_value",
+        distinct="buyer_cnpj",
+    )
+    assert query.sql == (
+        'SELECT coalesce(sum("total_value"), 0) AS total, '
+        'count(DISTINCT "buyer_cnpj") AS distinct_count FROM gold.awards WHERE '
+        '("supplier_cnpj" = $1) AND "deleted_at" IS NULL AND "cancelled_at" IS NULL'
+    )
+    assert query.args == ("x'; DROP TABLE y; --",)
+
+
+def test_queries_reject_columns_outside_the_dataset_fields() -> None:
+    match = Match(["supplier_cnpj"], "x")
+    with pytest.raises(ValueError, match="internal_note"):
+        aggregate_query(AWARDS, match, total="internal_note", distinct="buyer_cnpj")
+    with pytest.raises(ValueError, match="row_id"):
+        lookup_query(AWARDS, match, limit=1, ordering=[Ordering("row_id")])
+    with pytest.raises(ValueError, match="deleted_at"):
+        lookup_query(AWARDS, Match(["supplier_cnpj"], "x", ["deleted_at"]), limit=1)
