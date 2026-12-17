@@ -1,4 +1,4 @@
-# Lumescope: rules for agents
+# Foz Data: rules for agents
 
 Public-data platform (Brazilian public procurement first). Python 3.12 `uv`
 workspace. `AGENTS.md` at the repo root is a symlink to this file.
@@ -6,15 +6,19 @@ workspace. `AGENTS.md` at the repo root is a symlink to this file.
 Implementation plan (architecture, contracts):
 https://claude.ai/artifact/Ez53VeKVefPj6LwH7DVS8T
 
-Task board: Plane, project `lumescope`, identifier `LUMES`. One issue per task.
+Task board: Plane workspace `fozdata`, project `Foz`, identifier `FOZ`. One issue
+per task.
 
 ## Before you start
 
 1. Read your task card in the Plane issue. Implement that task and only that task.
 2. Create or change only the files the card lists. Need another file? Stop and report.
-3. Work on a branch `LUMES-<n>/<slug>` (`LUMES-5/pncp-procurements`). One PR per
-   issue; the PR title starts with `LUMES-<n>:`. T1-T30 kept the old `T<n>-<slug>`
-   names.
+3. Work on a branch `FOZ-<n>/<slug>` (`FOZ-5/pncp-procurements`). One PR per
+   issue; the PR title starts with `FOZ-<n>:`.
+
+History: earlier work used the Plane project `lumescope`, identifier `LUMES`
+(`LUMES-<n>`), and T1-T30 used `T<n>-<slug>` branch names. Those names stay in
+old branches, commits and PRs; new work uses `FOZ-<n>`.
 4. Read the plan sections on architecture, repo boundaries and the source contract
    before writing code. Cards do not repeat them.
 
@@ -28,7 +32,7 @@ packages/foz_*/        lake, http, ingest, bronze, datasets, api, cli (planned)
 sources/<name>/         one package per data source (planned)
 transform/              dbt project: silver per source, gold canonical (planned)
 web/                    Next.js SEO pages, Portuguese (planned)
-features/               feature maps read by `lume verify`
+features/               feature maps read by `foz verify`
 tests/cassettes/        recorded HTTP responses (planned)
 scripts/check.sh        every verification gate in one command
 .claude/skills/         verify, run-playbook, write-playbook
@@ -43,7 +47,7 @@ uv sync                      # install the workspace
 scripts/check.sh             # full gate, same as CI: ruff, pyright, pytest
                              # (coverage >= 80%), pip-audit, gitleaks
 scripts/check.sh --fast      # no pytest/pip-audit; what pre-commit runs
-lume verify [--kind] [--id]  # behavior proof from features/*.yaml
+foz verify [--kind] [--id]  # behavior proof from features/*.yaml
 ```
 
 A task is done when every acceptance command in its card passes locally and in

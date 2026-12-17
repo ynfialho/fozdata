@@ -1,6 +1,6 @@
 ---
 name: run-playbook
-description: Pick and execute a parameterized playbook from .claude/playbooks/ (for example add-source) for repeatable Lumescope work such as adding a source or dataset. Use when a task card names a playbook, or when asked to add a source, dataset, gold dataset, SEO page or backfill.
+description: Pick and execute a parameterized playbook from .claude/playbooks/ (for example add-source) for repeatable Foz Data work such as adding a source or dataset. Use when a task card names a playbook, or when asked to add a source, dataset, gold dataset, SEO page or backfill.
 ---
 
 # Run a playbook

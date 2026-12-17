@@ -24,7 +24,7 @@ scripts/check.sh --fast                                  # exit 0
 pnpm --dir web install --frozen-lockfile                 # exit 0
 pnpm --dir web build                                     # exit 0
 grep -q "name: <dataset>$" packages/foz_datasets/src/foz_datasets/registry.yaml   # the dataset is registered
-docker compose up -d --wait postgres valkey minio        # for `lume verify`
+docker compose up -d --wait postgres valkey minio        # for `foz verify`
 ```
 
 The gold tables must hold the sample CNPJs: build them from the cassettes as
@@ -52,14 +52,14 @@ add an API route in this task.
    number. A CNPJ the API does not know must call `notFound()`.
    Confirm: `pnpm --dir web build` exits 0.
 4. Gate server-only or unconfirmed-licence data behind a flag read in
-   `web/src/lib/config.ts`, off by default; `lume verify` turns it on in
+   `web/src/lib/config.ts`, off by default; `foz verify` turns it on in
    `packages/foz_cli/src/foz_cli/verify/web_site.py`.
    Confirm: `pnpm --dir web lint` exits 0.
 5. Add the sample CNPJs to `features/samples.yaml` and the items to
    `features/web.yaml`: status 200, `contains`, `title_contains`,
    `description_contains` and `screenshot: true`, plus one unknown CNPJ with
    status 404.
-   Confirm: `uv run lume verify --kind page` exits 0.
+   Confirm: `uv run foz verify --kind page` exits 0.
 6. Run Lighthouse on the page (portal started as `web_site.py` does) and keep
    the SEO score at 90 or above.
    Confirm: `npx lighthouse <url> --only-categories=seo --chrome-flags="--headless=new" --output=json --output-path=lh.json`
@@ -81,7 +81,7 @@ Example of step 5 with the fictitious params:
 
 ## Proof
 
-What `lume verify` must show, pasted into the PR body, with the screenshot
+What `foz verify` must show, pasted into the PR body, with the screenshot
 paths under `.verify/screens/` and the Lighthouse SEO score.
 
 ```text
@@ -92,6 +92,6 @@ web.<page>   PASS   page
 
 - [ ] `scripts/check.sh` exits 0.
 - [ ] `pnpm --dir web build` and `pnpm --dir web lint` exit 0.
-- [ ] `lume verify --kind page` exits 0 and its summary is in the PR.
+- [ ] `foz verify --kind page` exits 0 and its summary is in the PR.
 - [ ] Lighthouse SEO is at least 90 for the page.
 - [ ] Only files named in the steps changed (`git diff --stat main...HEAD`).

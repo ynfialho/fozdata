@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Prove a Lumescope change works before opening or updating a PR. Runs scripts/check.sh and `lume verify` against the feature maps in features/*.yaml, then pastes the summary into the PR body. Use when finishing a task, when asked to verify, or before /code-review.
+description: Prove a Foz Data change works before opening or updating a PR. Runs scripts/check.sh and `foz verify` against the feature maps in features/*.yaml, then pastes the summary into the PR body. Use when finishing a task, when asked to verify, or before /code-review.
 ---
 
 # Verify
@@ -19,15 +19,15 @@ for the same reason, stop and report the reason.
 
 ## 2. Behavior proof
 
-`lume verify` reads `features/*.yaml`, runs each item, writes a report under
+`foz verify` reads `features/*.yaml`, runs each item, writes a report under
 `.verify/` (git-ignored: `report.md`, `report.json`, `screens/`) and prints a
 PASS/FAIL/SKIP table.
 
 ```sh
-lume verify --id <feature id>        # the items your task added or touched
-lume verify --kind <kind>            # source_dataset | bronze_table | api_route | page
-lume verify                          # everything, before a strong-task PR
-lume verify --features <file|dir>    # other maps; repeatable
+foz verify --id <feature id>        # the items your task added or touched
+foz verify --kind <kind>            # source_dataset | bronze_table | api_route | page
+foz verify                          # everything, before a strong-task PR
+foz verify --features <file|dir>    # other maps; repeatable
 ```
 
 Exit codes: 0 when every item passed or was skipped; 1 when an item failed or
@@ -45,22 +45,22 @@ Each file is a YAML list. Unknown keys are errors, including inside `expect`.
 ```yaml
 - id: source.<source>.<dataset>
   kind: source_dataset
-  run: lume ingest <source> <dataset> --since 2026-11-03 --cassette
+  run: foz ingest <source> <dataset> --since 2026-11-03 --cassette
   expect: {min_records: 1, unique: [<key>], not_null: [<key>, <field>]}
 - id: bronze.<source>.<dataset>
   kind: bronze_table
   source: <source>
   dataset: <dataset>
   run:                                # optional: one command or a list
-    - lume ingest <source> <dataset> --since 2026-11-03 --cassette
-    - lume load <source> <dataset> --since 2026-11-03
+    - foz ingest <source> <dataset> --since 2026-11-03 --cassette
+    - foz load <source> <dataset> --since 2026-11-03
   expect: {min_records: 1, unique: [[<key>, <part>]], not_null: [<key>]}
 ```
 
 - `source_dataset` runs `run` in-process (it must be
-  `lume ingest SOURCE DATASET ...`), then audits the records of the last
+  `foz ingest SOURCE DATASET ...`), then audits the records of the last
   complete run of every partition between `--since` and `--until` in the lake.
-- `bronze_table` runs its `lume ingest`/`lume load` commands, then audits the
+- `bronze_table` runs its `foz ingest`/`foz load` commands, then audits the
   whole table `bronze.<source>__<dataset>`, reading fields from `payload`.
 - `expect` (both kinds): `min_records` (default 1) is the least number of
   records or rows; each `unique` entry is a field, unique on its own, or a list
@@ -77,6 +77,6 @@ Each file is a YAML list. Unknown keys are errors, including inside `expect`.
 Fill `.claude/templates/pr-body.md`:
 
 - "Acceptance commands": each command from the task card with output and exit code.
-- "`lume verify` summary": the PASS/FAIL table from the run, not the full log.
+- "`foz verify` summary": the PASS/FAIL table from the run, not the full log.
 
 Do not claim success without the pasted output.

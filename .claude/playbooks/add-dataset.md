@@ -119,13 +119,13 @@ Each step names the file it creates or changes and the command that confirms it.
 
 7. Add the items to `features/<source>.yaml`: a `source_dataset` item
    `source.<source>.<dataset>` running
-   `lume ingest <source> <dataset> --since <sample_partition> --until <sample_partition> --cassette`
+   `foz ingest <source> <dataset> --since <sample_partition> --until <sample_partition> --cassette`
    and, when the source's other datasets have one, a `bronze_table` item
    `bronze.<source>.<dataset>`. `expect` uses top-level keys of the raw
    records: `min_records` = the recorded count, `unique` = the natural key
    (a list of fields when it is composite), `not_null` = the keys silver
    relies on, never a field step 3 can null. Place a `per_parent` item after
-   the parent's item: `lume verify` runs items in file order, and the ingest
+   the parent's item: `foz verify` runs items in file order, and the ingest
    is blocked until the parent partition is complete in the lake.
    Confirm: `uv run python -c "from pathlib import Path; from foz_cli.verify.loader import load_maps; load_maps([Path('features/<source>.yaml')])"`
    exits 0.
@@ -134,7 +134,7 @@ Each step names the file it creates or changes and the command that confirms it.
 
    ```sh
    set -a; . ./.env.example; set +a
-   uv run lume verify --kind source_dataset
+   uv run foz verify --kind source_dataset
    ```
 
    Replay obeys the source's request rate, so a cassette of N requests takes
@@ -149,7 +149,7 @@ Each step names the file it creates or changes and the command that confirms it.
 
 ## Proof
 
-The `lume verify` summary, one PASS line per item, pasted into the PR body:
+The `foz verify` summary, one PASS line per item, pasted into the PR body:
 
 ```text
 PASS   source.<source>.<dataset>  source_dataset
@@ -161,7 +161,7 @@ Add the step 1 findings and, for each cassette, its request count and size.
 
 - [ ] `scripts/check.sh` exits 0.
 - [ ] `uv run lint-imports` exits 0: the source imports only common, http and the ingest contract.
-- [ ] `lume verify --kind source_dataset` exits 0 and its summary is in the PR body.
+- [ ] `foz verify --kind source_dataset` exits 0 and its summary is in the PR body.
 - [ ] Only these paths changed (`git diff --stat main...HEAD`):
       `sources/<source>/`, `tests/cassettes/<source>/`, `features/<source>.yaml`,
       and this playbook when the task also writes it. Nothing under `packages/`.

@@ -1,6 +1,6 @@
 # Playbook: provision-railway-environment
 
-Stands up one Lumescope environment on Railway from the versioned manifest
+Stands up one Foz Data environment on Railway from the versioned manifest
 (`deploy/railway/environment.toml`), deploys it, proves it works and records its
 cost. Use it for a new environment or to bring an existing one back in line with
 the manifest. The examples use the environment `staging` and the daily item
@@ -92,7 +92,7 @@ password need a human decision. This playbook never takes them.
    shows the queue's first day: a result line for each queue item. The lake
    bucket then holds a marker `state/pipeline/queue/<source>/<dataset>/<day>`
    for each item loaded. In the daily
-   run it shows one result line per daily item, then `lume transform`. The run
+   run it shows one result line per daily item, then `foz transform`. The run
    exits 0, or exits 1 with the failing step named in the log.
 9. **Rollback drill.** Write down the last green commit of the environment. That
    is what you redeploy to roll back (see `deploy/README.md`, Rollback).

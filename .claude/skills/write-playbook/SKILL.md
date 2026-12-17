@@ -1,6 +1,6 @@
 ---
 name: write-playbook
-description: Create a new playbook in .claude/playbooks/ from _template.md, turning a repeatable Lumescope task into parameterized steps any agent can follow. Use when a task card says a playbook is born in that task, or when the same multi-step change has been done by hand twice.
+description: Create a new playbook in .claude/playbooks/ from _template.md, turning a repeatable Foz Data task into parameterized steps any agent can follow. Use when a task card says a playbook is born in that task, or when the same multi-step change has been done by hand twice.
 ---
 
 # Write a playbook
@@ -24,7 +24,7 @@ Keep exactly these sections, in this order:
    (clean tree, `scripts/check.sh --fast`, required files exist).
 3. **Steps**: numbered; each names the file it creates or changes and a
    `Confirm:` command with its expected result.
-4. **Proof**: what `lume verify` (or the acceptance command) must show.
+4. **Proof**: what `foz verify` (or the acceptance command) must show.
 5. **Done when**: checklist, always including `scripts/check.sh` exit 0 and the
    list of paths allowed to change.
 
