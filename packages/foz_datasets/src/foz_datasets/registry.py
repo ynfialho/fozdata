@@ -8,6 +8,7 @@ fails at startup instead of serving a wrong table.
 
 import re
 from collections.abc import Iterator, Sequence
+from datetime import date
 from importlib import resources
 from pathlib import Path
 from typing import Any, Literal, Self, cast
@@ -22,6 +23,8 @@ SYNC_COLUMNS = (*CURSOR_COLUMNS, TOMBSTONE_COLUMN)
 ORIGIN_COLUMNS = ("source_name", "source_record_id", "run_id")
 REGISTRY_FILE = "registry.yaml"
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
+_TEMPORAL_COLUMN = re.compile(r"[a-z][a-z0-9_]*_(at|date)")
+DEFAULT_HOT_WINDOW_MONTHS = 12
 
 Plan = Literal["free", "essential", "pro", "scale"]
 EntityType = Literal["cnpj"]
@@ -41,6 +44,28 @@ class EntityKey(BaseModel):
     column: str = Name
 
 
+class HotWindow(BaseModel):
+    """The recent slice of a time-based dataset that stays served and hot."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    column: str = Name
+    months: int = Field(default=DEFAULT_HOT_WINDOW_MONTHS, gt=0)
+    null_is_hot: bool = False
+
+    @model_validator(mode="after")
+    def _temporal(self) -> Self:
+        if not _TEMPORAL_COLUMN.fullmatch(self.column):
+            msg = f"hot_window column {self.column!r} is not a date or timestamp"
+            raise ValueError(msg)
+        return self
+
+    def window_start(self, on: date) -> date:
+        """Return day 1 of the month ``months`` back from the date ``on``, inclusive."""
+        year, month_index = divmod(on.year * 12 + on.month - 1 - self.months, 12)
+        return date(year, month_index + 1, 1)
+
+
 class DatasetSpec(BaseModel):
     """One gold dataset as the registry declares it."""
 
@@ -57,6 +82,7 @@ class DatasetSpec(BaseModel):
     license: str = Field(min_length=1)
     attribution: str = Field(min_length=1)
     redistributable: bool
+    hot_window: HotWindow | None = None
 
     @property
     def schema_name(self) -> str:
@@ -97,6 +123,9 @@ class DatasetSpec(BaseModel):
                 msg = f"{label} names columns that are not fields: {unknown}"
                 raise ValueError(msg)
         _check_unique("sources", self.sources)
+        if self.hot_window is not None and self.hot_window.column not in self.fields:
+            msg = f"hot_window column {self.hot_window.column!r} is not a field"
+            raise ValueError(msg)
         return self
 
 
