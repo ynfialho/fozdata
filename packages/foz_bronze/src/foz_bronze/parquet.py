@@ -15,8 +15,11 @@ The lake never deletes. Each run gets its own file and superseded runs stay
 in the bucket: readers take the latest run_id of a partition (run_ids are
 ULIDs, which sort by time). ``count`` gives the rows the file will hold, so
 the caller can compare them with Postgres before anything is uploaded; a
-failed upload leaves no object. Source, dataset, partition key and run_id are
-checked to be plain path segments before any lake call.
+failed upload leaves no object. An object is never overwritten: when the
+run's file already exists (checked on the bucket, not through DuckDB's cache)
+the upload is skipped, since one run always holds the same raw data. Source,
+dataset, partition key and run_id are checked to be plain path segments
+before any lake call.
 """
 
 from collections.abc import Callable
@@ -24,12 +27,13 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from types import TracebackType
-from typing import Self
+from typing import Protocol, Self
 
 import duckdb
 import pyarrow as pa
 from foz_common.settings import Settings
 from foz_common.types import Partition
+from foz_lake import LakeClient
 from foz_lake.duckdb import connect, lake_url
 
 BRONZE_PREFIX = "bronze"
@@ -42,6 +46,14 @@ STAGE_SCHEMA = pa.schema(
         ("payload_hash", pa.string()),
     ]
 )
+
+
+class Keys(Protocol):
+    """Answers whether a bucket key exists, as ``foz_lake.LakeClient`` does."""
+
+    def exists(self, key: str) -> bool:
+        """Return whether ``key`` exists."""
+        ...
 
 
 def check_segment(label: str, value: str) -> str:
@@ -101,7 +113,9 @@ class PartitionWriter:
         self._connection = store.connection
         self._url = store.url(file_path(partition, run_id))
         self._values = (partition.key, run_id, loaded_at)
+        self._key = store.key(file_path(partition, run_id))
         self.uploaded = False
+        self.skipped = False
         self._numbers: list[int] = []
         self._payloads: list[str] = []
         self._hashes: list[str] = []
@@ -149,7 +163,14 @@ class PartitionWriter:
         return 0 if row is None else int(row[0])
 
     def write(self) -> int:
-        """Upload the staged rows as this run's file and return its row count."""
+        """Upload the staged rows as this run's file and return its row count.
+
+        When the file already exists it is left as it is and the staged row
+        count is returned.
+        """
+        if self._store.keys.exists(self._key):
+            self.skipped = True
+            return self.count()
         self._flush()
         row = self._connection.execute(
             "COPY (SELECT $1::VARCHAR AS partition_key, $2::VARCHAR AS run_id, "
@@ -188,20 +209,27 @@ class BronzeParquet:
     """Writes and reads bronze Parquet files through one DuckDB connection."""
 
     def __init__(
-        self, connection: duckdb.DuckDBPyConnection, bucket_url: str, prefix: str = ""
+        self,
+        connection: duckdb.DuckDBPyConnection,
+        keys: Keys,
+        bucket_url: str,
+        prefix: str = "",
     ) -> None:
-        """Use ``connection``; keys go under ``prefix`` in the bucket.
+        """Use ``connection`` and ``keys``; keys go under ``prefix`` in the bucket.
 
         ``bucket_url`` is the URL of the bucket root, such as ``s3://lake/``.
         """
         self.connection = connection
+        self.keys = keys
         self._bucket_url = bucket_url if bucket_url.endswith("/") else f"{bucket_url}/"
         self._prefix = prefix
 
     @classmethod
     def from_settings(cls, settings: Settings, prefix: str = "") -> "BronzeParquet":
-        """Open DuckDB on the configured bucket."""
-        return cls(connect(settings), lake_url(settings, ""), prefix)
+        """Open DuckDB and a lake client on the configured bucket."""
+        connection = connect(settings)
+        keys = LakeClient.from_settings(settings)
+        return cls(connection, keys, lake_url(settings, ""), prefix)
 
     def key(self, path: str) -> str:
         """Return the bucket key of ``path``."""

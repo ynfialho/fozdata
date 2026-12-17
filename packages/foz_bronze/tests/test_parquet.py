@@ -57,8 +57,10 @@ class Harness:
         )
         assert all(result.status == "complete" for result in results)
 
-    def load(self, dataset: Dataset, key: str = DAY) -> LoadResult:
-        loader = BronzeLoader(self.lake, self.db, self.parquet, now=lambda: LOADED_AT)
+    def load(
+        self, dataset: Dataset, key: str = DAY, loaded_at: datetime = LOADED_AT
+    ) -> LoadResult:
+        loader = BronzeLoader(self.lake, self.db, self.parquet, now=lambda: loaded_at)
         return loader.load_partition(
             self.partition(dataset.name, key), dataset.schema_version, dataset.parse
         )
@@ -136,6 +138,11 @@ def test_load_writes_the_partition_file_with_the_documented_columns(
     assert meta == [("ZSTD",)]
 
 
+class NoKeys:
+    def exists(self, key: str) -> bool:
+        return False
+
+
 def test_row_groups_hold_122880_rows() -> None:
     seen: list[str] = []
 
@@ -148,7 +155,7 @@ def test_row_groups_hold_122880_rows() -> None:
             return (0,)
 
     con = cast("duckdb.DuckDBPyConnection", Recording())
-    store = BronzeParquet(con, "s3://b/")
+    store = BronzeParquet(con, NoKeys(), "s3://b/")
     store.writer(Partition("fake", "rows", DAY), "R1", LOADED_AT).write()
     assert any(f"ROW_GROUP_SIZE {ROW_GROUP_SIZE}" in query for query in seen)
     assert any("COMPRESSION zstd" in query for query in seen)
@@ -185,6 +192,20 @@ def test_reloading_a_new_run_adds_a_newer_file(h: Harness) -> None:
     stored = h.read(file_path(h.partition("items"), second.run_id))
     assert [row[4] for row in stored] == [canonical_json({"id": 9})]
     assert {row[1] for row in h.postgres("items") if row[0] == DAY} == {second.run_id}
+
+
+def test_reloading_an_unchanged_run_never_rewrites_its_file(h: Harness) -> None:
+    rows = RowsDataset("rows", source=h.source, rows=ROWS)
+    h.ingest(rows)
+    first = h.load(rows)
+    assert first.run_id is not None
+    later = datetime(2026, 11, 6, tzinfo=UTC)
+    second = h.load(rows, loaded_at=later)
+    assert (second.status, second.run_id) == ("loaded", first.run_id)
+    stored = h.read(file_path(h.partition("rows"), first.run_id))
+    assert {row[2] for row in stored} == {LOADED_AT}
+    assert len(stored) == ROWS
+    assert len(h.postgres("rows")) == ROWS
 
 
 def test_loading_twice_keeps_one_file_and_no_duplicate_rows(h: Harness) -> None:
@@ -325,7 +346,9 @@ def test_run_id_must_be_alphanumeric() -> None:
 
 @pytest.mark.parametrize("bad", ["", "a/b", "..", "x..y", ".hidden"])
 def test_path_segments_are_checked_before_any_lake_call(bad: str) -> None:
-    store = BronzeParquet(cast("duckdb.DuckDBPyConnection", object()), "s3://b/")
+    store = BronzeParquet(
+        cast("duckdb.DuckDBPyConnection", object()), NoKeys(), "s3://b/"
+    )
     with pytest.raises(ValueError, match="plain path segment"):
         file_path(Partition("fake", "rows", DAY), bad)
     with pytest.raises(ValueError, match="plain path segment"):
@@ -336,7 +359,7 @@ def test_path_segments_are_checked_before_any_lake_call(bad: str) -> None:
 
 def test_keys_and_urls_go_under_the_prefix() -> None:
     store = BronzeParquet(
-        cast("duckdb.DuckDBPyConnection", object()), "s3://bucket", "t/"
+        cast("duckdb.DuckDBPyConnection", object()), NoKeys(), "s3://bucket", "t/"
     )
     assert store.key("bronze/a") == "t/bronze/a"
     assert store.url("bronze/a") == "s3://bucket/t/bronze/a"

@@ -25,7 +25,7 @@ from fake_source.lake import PrefixedLake, prefixed_parquet
 from fake_source.site import static_site
 from foz_bronze.loader import connect
 from foz_cli.main import Providers, build_cli
-from foz_cli.verify.bronze_table import audit_parquet
+from foz_cli.verify.bronze_table import audit_parquet, loaded_keys
 from foz_cli.verify.context import ApiReply, Context, WebSite
 from foz_cli.verify.schema import BronzeTableItem
 from foz_common.types import Partition
@@ -632,23 +632,41 @@ def bronze_rows_map(folder: Path, source: str, *, parquet: bool = True) -> Path:
     )
 
 
-def test_bronze_item_fails_when_the_parquet_files_are_missing(
-    lake: PrefixedLake, tmp_path: Path, source: str
+def test_bronze_item_audits_only_the_partitions_it_loaded_with_parquet(
+    lake: PrefixedLake, tmp_path: Path, db: Connection[Any], source: str
 ) -> None:
-    path = bronze_rows_map(tmp_path, source, parquet=False)
-    out = tmp_path / "out"
-    result = verify(
-        ["--features", str(path)],
-        out,
-        make_source(source),
-        lambda: lake,
-        connect_postgres,
+    def run(path: Path, out: Path) -> Result:
+        return verify(
+            ["--features", str(path)],
+            out,
+            make_source(source),
+            lambda: lake,
+            connect_postgres,
+        )
+
+    without = bronze_rows_map(tmp_path, source, parquet=False)
+    assert run(without, tmp_path / "a").exit_code == 0
+    one_day = write(
+        tmp_path,
+        "one_day.yaml",
+        f"- id: bronze.{source}.rows\n"
+        "  kind: bronze_table\n"
+        f"  source: {source}\n"
+        "  dataset: rows\n"
+        f"  run: foz load {source} rows --since=2026-11-04\n"
+        "  expect: {min_records: 6}\n",
     )
-    assert result.exit_code == EXIT_FAILED, result.output
-    (item,) = report_of(out)["items"]
-    assert len(item["reasons"]) == len(["2026-11-03", "2026-11-04"])
-    assert all("/ has no file; the table holds run " in r for r in item["reasons"])
-    assert item["reasons"][0].startswith(f"parquet bronze/{source}/rows/2026-11-03/ ")
+    result = run(one_day, tmp_path / "b")
+    assert result.exit_code == 0, result.output
+    item = BronzeTableItem(
+        id=f"bronze.{source}.rows", kind="bronze_table", source=source, dataset="rows"
+    )
+    with prefixed_parquet(lake) as store:
+        reasons = audit_parquet(db, store, item, {"2026-11-03", "2026-11-04"})
+    assert len(reasons) == 1
+    assert reasons[0].startswith(
+        f"parquet bronze/{source}/rows/2026-11-03/ has no file"
+    )
 
 
 def test_bronze_item_reports_a_latest_file_of_another_run_or_content(
@@ -684,7 +702,7 @@ def test_bronze_item_reports_a_latest_file_of_another_run_or_content(
             source=source,
             dataset="rows",
         )
-        reasons = audit_parquet(db, store, item)
+        reasons = audit_parquet(db, store, item, {"2026-11-03", "2026-11-04"})
     assert len(reasons) == len(["2026-11-03", "2026-11-04"])
     assert reasons[0].startswith(f"latest parquet bronze/{source}/rows/2026-11-03/")
     assert reasons[0].endswith(", the table holds run OTHER")
@@ -702,3 +720,24 @@ def test_bronze_item_without_a_parquet_store_fails(tmp_path: Path) -> None:
     )
     with pytest.raises(click.UsageError, match="no bronze Parquet store"):
         context.parquet()
+
+
+def test_loaded_keys_come_from_the_items_own_parquet_loads() -> None:
+    fake = make_source("fake")
+    registry = Registry(sources={fake.name: fake})
+    item = BronzeTableItem(
+        id="bronze.fake.rows",
+        kind="bronze_table",
+        source="fake",
+        dataset="rows",
+        run=(
+            "foz ingest fake rows --since 2026-11-01",
+            "foz load fake rows --since 2026-11-03 --until 2026-11-04",
+            "foz load fake rows --since=2026-11-06",
+            "foz load fake rows --since 2026-11-08 --no-parquet",
+            "foz load fake files --since 2026-11-09",
+        ),
+    )
+    assert loaded_keys(item, registry) == {"2026-11-03", "2026-11-04", "2026-11-06"}
+    missing = item.model_copy(update={"source": "nope"})
+    assert loaded_keys(missing, registry) == set()
