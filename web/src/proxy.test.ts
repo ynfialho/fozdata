@@ -21,8 +21,8 @@ const PUBLIC = [
   "/robots.txt",
   "/icon.svg",
   "/apple-icon.png",
-  "/brand/lumescope-mark.svg",
-  "/brand/lumescope-mark-on-dark.svg",
+  "/brand/fozdata-mark.svg",
+  "/brand/fozdata-mark-on-dark.svg",
 ];
 
 const LOCKED = [
@@ -31,7 +31,7 @@ const LOCKED = [
   "/acesso",
   "/brand/",
   "/brand/other.svg",
-  "/brand/lumescope-mark.svg/extra",
+  "/brand/fozdata-mark.svg/extra",
   "/brand/../datasets",
   "/icon.svg/extra",
 ];

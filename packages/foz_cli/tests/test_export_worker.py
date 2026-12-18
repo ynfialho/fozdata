@@ -231,7 +231,7 @@ def test_the_command_runs_queued_exports_once(
     billing_db: str, redis_url: str, exports_lake: LakeClient
 ) -> None:
     root = lake_root()
-    prefix = f"lume_test_worker_{root.split('/')[-2][:8]}:"
+    prefix = f"foz_test_worker_{root.split('/')[-2][:8]}:"
     export_id = asyncio.run(_queued(billing_db, redis_url, prefix, exports_lake))
     api = ApiSettings.load(env_file=None).model_copy(
         update={"exports_root": root, "sync_lag_seconds": 0, "redis_prefix": prefix}

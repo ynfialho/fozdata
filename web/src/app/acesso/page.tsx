@@ -83,7 +83,7 @@ export default function AccessPage() {
         </p>
         <ul>
           <li>
-            A chave tem o formato <code>lume_live_…</code> (produção) ou <code>lume_test_…</code> (testes) e é mostrada
+            A chave tem o formato <code>foz_live_…</code> (produção) ou <code>foz_test_…</code> (testes) e é mostrada
             uma única vez, na criação; o Foz Data guarda só um resumo criptográfico dela.
           </li>
           <li>Guarde a chave num cofre de segredos ou numa variável de ambiente, nunca no código.</li>

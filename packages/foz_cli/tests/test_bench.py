@@ -51,7 +51,7 @@ def bench_db() -> Iterator[str]:
 
 def run_of(tmp_path: Path) -> K6Run:
     summary = tmp_path / "out" / "bench-k6.json"
-    return K6Run("http://127.0.0.1:8123", "lume_test_x", 200, 10, 5, summary)
+    return K6Run("http://127.0.0.1:8123", "foz_test_x", 200, 10, 5, summary)
 
 
 def test_verdict_checks_every_target() -> None:
@@ -102,7 +102,7 @@ def fake_server(workers: int, environment: Mapping[str, str]) -> Generator[str]:
 
 def fake_k6(sync: dict[str, Any], code: int = 0) -> Any:
     def run(k6: K6Run) -> int:
-        assert k6.key.startswith("lume_test_")
+        assert k6.key.startswith("foz_test_")
         assert k6.span_seconds == 1
         k6.summary.write_text(json.dumps(sync), "utf-8")
         return code

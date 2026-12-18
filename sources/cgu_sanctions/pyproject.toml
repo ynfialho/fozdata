@@ -1,11 +1,11 @@
 [project]
 name = "foz-source-cgu-sanctions"
 version = "0.0.0"
-description = "CGU sanctions (CEIS and CNEP, Portal da Transparencia) source for Lumescope"
+description = "CGU sanctions (CEIS and CNEP, Portal da Transparencia) source for Foz Data"
 requires-python = ">=3.12"
 dependencies = ["foz-common", "foz-http", "foz-ingest", "pydantic-settings>=2.6"]
 
-[project.entry-points."lumescope.sources"]
+[project.entry-points."fozdata.sources"]
 cgu_sanctions = "foz_source_cgu_sanctions:source"
 
 [build-system]

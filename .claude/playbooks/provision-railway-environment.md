@@ -21,7 +21,7 @@ Commands that must pass before step 1. Stop if any fails.
 git status --porcelain                                     # empty
 scripts/check.sh --fast                                    # exit 0
 railway whoami --json                                      # signed in
-railway status --json | jq -r .name                        # lumescope (the linked project)
+railway status --json | jq -r .name                        # the linked project name
 uv run python -c "import tomllib; tomllib.load(open('deploy/railway/environment.toml','rb'))"   # the manifest parses
 ```
 
@@ -99,7 +99,7 @@ password need a human decision. This playbook never takes them.
    Confirm: `railway deployment list --service api --environment <environment> --json`
    shows the deployment of that commit with status `SUCCESS`.
 10. **Cost.** After a few hours of runtime, read
-    `railway usage projects --workspace <workspace> --project lumescope --json`.
+    `railway usage projects --workspace <workspace> --project <project> --json`.
     Extrapolate the per-service dollars to a month and add the plan fee. State
     the exchange rate you used.
     Confirm: the PR body has the measured figure and the monthly estimate.

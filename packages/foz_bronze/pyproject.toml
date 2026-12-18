@@ -1,7 +1,7 @@
 [project]
 name = "foz-bronze"
 version = "0.0.0"
-description = "Generic lake to Postgres bronze loader for Lumescope"
+description = "Generic lake to Postgres bronze loader for Foz Data"
 requires-python = ">=3.12"
 dependencies = [
     "foz-common",

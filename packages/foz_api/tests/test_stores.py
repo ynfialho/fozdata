@@ -187,7 +187,7 @@ async def test_create_key_refuses_unknown_plans_and_plan_mismatches(
             await create_key(connection, issued.account_name, "pro")
         second = await create_key(connection, issued.account_name, "free", "test")
     assert second.account_id == issued.account_id
-    assert second.key.startswith("lume_test_")
+    assert second.key.startswith("foz_test_")
     stored = await stack.pool.fetchval(
         "SELECT key_hash FROM billing.api_keys WHERE id = $1", second.key_id
     )

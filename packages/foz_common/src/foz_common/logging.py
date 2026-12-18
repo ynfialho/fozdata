@@ -1,4 +1,4 @@
-"""Logging setup shared by every Lumescope process."""
+"""Logging setup shared by every Foz Data process."""
 
 import logging
 import sys

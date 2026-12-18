@@ -48,7 +48,7 @@ def test_create_prints_the_key_once_and_stores_its_hash(billing_db: str) -> None
     result = foz(billing_db, "--account", account, "--plan", "free")
     assert result.exit_code == 0, result.output
     issued = json.loads(result.stdout.strip().splitlines()[0])
-    assert issued["key"].startswith("lume_live_")
+    assert issued["key"].startswith("foz_live_")
     assert is_well_formed(issued["key"])
     assert (issued["account_name"], issued["plan_id"]) == (account, "free")
     assert "shown only once" in result.stderr
@@ -65,7 +65,7 @@ def test_create_issues_test_keys_and_reuses_the_account(billing_db: str) -> None
     second = json.loads(
         foz(billing_db, "--account", account, "--plan", "pro", "--test").stdout
     )
-    assert second["key"].startswith("lume_test_")
+    assert second["key"].startswith("foz_test_")
     assert second["account_id"] == first["account_id"]
     assert second["key"] != first["key"]
 

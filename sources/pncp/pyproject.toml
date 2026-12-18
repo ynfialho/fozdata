@@ -1,11 +1,11 @@
 [project]
 name = "foz-source-pncp"
 version = "0.0.0"
-description = "PNCP (Portal Nacional de Contratacoes Publicas) source for Lumescope"
+description = "PNCP (Portal Nacional de Contratacoes Publicas) source for Foz Data"
 requires-python = ">=3.12"
 dependencies = ["foz-common", "foz-http", "foz-ingest"]
 
-[project.entry-points."lumescope.sources"]
+[project.entry-points."fozdata.sources"]
 pncp = "foz_source_pncp:source"
 
 [build-system]

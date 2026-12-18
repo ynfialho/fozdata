@@ -14,7 +14,7 @@ def test_defaults() -> None:
     assert config.timeout_s == pytest.approx(30.0)
     assert config.headers == {}
     assert config.query_params == {}
-    assert config.user_agent == f"Lumescope-ingest/{__version__}"
+    assert config.user_agent == f"FozData-ingest/{__version__}"
 
 
 def test_config_is_frozen() -> None:

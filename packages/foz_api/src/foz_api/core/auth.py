@@ -1,6 +1,6 @@
 """API keys: issuing, hashing and resolving a key to its account and plan.
 
-A key is ``lume_live_<secret>`` or ``lume_test_<secret>``. Only its SHA-256
+A key is ``foz_live_<secret>`` or ``foz_test_<secret>``. Only its SHA-256
 hash is stored; the key itself is shown once, when it is created. Resolving a
 key reads the account and plan limits from ``billing``, cached for at most
 ``cache_seconds`` (60 s by default), so changing a plan or revoking a key in
@@ -29,7 +29,7 @@ from foz_api.core.errors import (
 
 Environment = Literal["live", "test"]
 DbConnection = asyncpg.Connection | PoolConnectionProxy
-KEY_PREFIXES: dict[Environment, str] = {"live": "lume_live_", "test": "lume_test_"}
+KEY_PREFIXES: dict[Environment, str] = {"live": "foz_live_", "test": "foz_test_"}
 SECRET_BYTES = 30
 DISPLAY_SECRET_CHARS = 6
 MAX_CACHE_SECONDS = 60.0
@@ -37,7 +37,7 @@ MISS_SECONDS = 5.0
 MAX_MISSES = 10_000
 MAX_LOOKUPS = 4
 BEARER = "bearer"
-_KEY = re.compile(r"^lume_(live|test)_[A-Za-z0-9_-]{32,128}$")
+_KEY = re.compile(r"^foz_(live|test)_[A-Za-z0-9_-]{32,128}$")
 
 _RESOLVE = """
 SELECT k.id AS key_id, k.display_prefix, k.revoked_at IS NOT NULL AS revoked,
@@ -123,7 +123,7 @@ def display_prefix(key: str) -> str:
 
 
 def is_well_formed(key: str) -> bool:
-    """Return whether a string looks like a Lumescope key."""
+    """Return whether a string looks like a Foz Data key."""
     return _KEY.fullmatch(key) is not None
 
 

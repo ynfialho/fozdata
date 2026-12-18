@@ -1,4 +1,4 @@
-"""The only HTTP client Lumescope code may use."""
+"""The only HTTP client Foz Data code may use."""
 
 from foz_http.client import HttpClient
 from foz_http.config import HttpConfig

@@ -1,1 +1,1 @@
-"""Lumescope HTTP API."""
+"""Foz Data HTTP API."""

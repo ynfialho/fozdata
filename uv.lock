@@ -27,7 +27,7 @@ members = [
     "foz-source-cgu-sanctions",
     "foz-source-pncp",
     "foz-source-receita-cnpj",
-    "lumescope",
+    "fozdata",
 ]
 
 [[package]]
@@ -1220,6 +1220,87 @@ requires-dist = [
 ]
 
 [[package]]
+name = "fozdata"
+version = "0.0.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "dbt-core" },
+    { name = "dbt-duckdb" },
+    { name = "dbt-postgres" },
+    { name = "foz-api" },
+    { name = "foz-bronze" },
+    { name = "foz-cli" },
+    { name = "foz-common" },
+    { name = "foz-datasets" },
+    { name = "foz-http" },
+    { name = "foz-ingest" },
+    { name = "foz-lake" },
+    { name = "foz-source-cgu-sanctions" },
+    { name = "foz-source-pncp" },
+    { name = "foz-source-receita-cnpj" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "asyncpg-stubs" },
+    { name = "boto3-stubs-lite", extra = ["s3"] },
+    { name = "duckdb" },
+    { name = "import-linter" },
+    { name = "mutmut" },
+    { name = "numpy" },
+    { name = "pip-audit" },
+    { name = "pre-commit" },
+    { name = "pyarrow-stubs" },
+    { name = "pyright" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "pytest-recording" },
+    { name = "respx" },
+    { name = "ruff" },
+    { name = "sqlfluff" },
+    { name = "types-pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "dbt-core", specifier = ">=1.10" },
+    { name = "dbt-duckdb", specifier = ">=1.12.0" },
+    { name = "dbt-postgres", specifier = ">=1.9" },
+    { name = "foz-api", editable = "packages/foz_api" },
+    { name = "foz-bronze", editable = "packages/foz_bronze" },
+    { name = "foz-cli", editable = "packages/foz_cli" },
+    { name = "foz-common", editable = "packages/foz_common" },
+    { name = "foz-datasets", editable = "packages/foz_datasets" },
+    { name = "foz-http", editable = "packages/foz_http" },
+    { name = "foz-ingest", editable = "packages/foz_ingest" },
+    { name = "foz-lake", editable = "packages/foz_lake" },
+    { name = "foz-source-cgu-sanctions", editable = "sources/cgu_sanctions" },
+    { name = "foz-source-pncp", editable = "sources/pncp" },
+    { name = "foz-source-receita-cnpj", editable = "sources/receita_cnpj" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "asyncpg-stubs", specifier = ">=0.30" },
+    { name = "boto3-stubs-lite", extras = ["s3"], specifier = ">=1.35" },
+    { name = "duckdb", specifier = ">=2.0.1" },
+    { name = "import-linter", specifier = ">=2.17" },
+    { name = "mutmut", specifier = ">=3.2" },
+    { name = "numpy", specifier = ">=2.5.5" },
+    { name = "pip-audit", specifier = ">=2.7" },
+    { name = "pre-commit", specifier = ">=4.0" },
+    { name = "pyarrow-stubs", specifier = ">=20.0.0.20260819" },
+    { name = "pyright", specifier = ">=1.1.390" },
+    { name = "pytest", specifier = ">=8.3" },
+    { name = "pytest-cov", specifier = ">=6.0" },
+    { name = "pytest-recording", specifier = ">=0.13" },
+    { name = "respx", specifier = ">=0.21" },
+    { name = "ruff", specifier = ">=0.8" },
+    { name = "sqlfluff", specifier = ">=3.4" },
+    { name = "types-pyyaml", specifier = ">=6.0" },
+]
+
+[[package]]
 name = "greenlet"
 version = "3.5.6"
 source = { registry = "https://pypi.org/simple" }
@@ -1648,87 +1729,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/45/98/7a1a5f31fd5c7ba93e963b168e244b8e3dd705b3d2a718e3c3307583bf57/linkify_it_py-2.2.0.tar.gz", hash = "sha256:907acd2d17ac1fbb9ddb62c8957ccbd6158cac602231a15c3b0cd1e215f03cee", size = 32939, upload-time = "2026-08-29T07:07:08.305Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/13/d4/1152d1c7ab42d8b908be64fd200ddc870dc9d4925e951198702084aa1a7d/linkify_it_py-2.2.0-py3-none-any.whl", hash = "sha256:3adc40eb5af300b2605fcfdb968c24e1d780a90f1f2221af7c15e5111e94d443", size = 21971, upload-time = "2026-08-29T07:07:07.164Z" },
-]
-
-[[package]]
-name = "lumescope"
-version = "0.0.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "dbt-core" },
-    { name = "dbt-duckdb" },
-    { name = "dbt-postgres" },
-    { name = "foz-api" },
-    { name = "foz-bronze" },
-    { name = "foz-cli" },
-    { name = "foz-common" },
-    { name = "foz-datasets" },
-    { name = "foz-http" },
-    { name = "foz-ingest" },
-    { name = "foz-lake" },
-    { name = "foz-source-cgu-sanctions" },
-    { name = "foz-source-pncp" },
-    { name = "foz-source-receita-cnpj" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "asyncpg-stubs" },
-    { name = "boto3-stubs-lite", extra = ["s3"] },
-    { name = "duckdb" },
-    { name = "import-linter" },
-    { name = "mutmut" },
-    { name = "numpy" },
-    { name = "pip-audit" },
-    { name = "pre-commit" },
-    { name = "pyarrow-stubs" },
-    { name = "pyright" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "pytest-recording" },
-    { name = "respx" },
-    { name = "ruff" },
-    { name = "sqlfluff" },
-    { name = "types-pyyaml" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "dbt-core", specifier = ">=1.10" },
-    { name = "dbt-duckdb", specifier = ">=1.12.0" },
-    { name = "dbt-postgres", specifier = ">=1.9" },
-    { name = "foz-api", editable = "packages/foz_api" },
-    { name = "foz-bronze", editable = "packages/foz_bronze" },
-    { name = "foz-cli", editable = "packages/foz_cli" },
-    { name = "foz-common", editable = "packages/foz_common" },
-    { name = "foz-datasets", editable = "packages/foz_datasets" },
-    { name = "foz-http", editable = "packages/foz_http" },
-    { name = "foz-ingest", editable = "packages/foz_ingest" },
-    { name = "foz-lake", editable = "packages/foz_lake" },
-    { name = "foz-source-cgu-sanctions", editable = "sources/cgu_sanctions" },
-    { name = "foz-source-pncp", editable = "sources/pncp" },
-    { name = "foz-source-receita-cnpj", editable = "sources/receita_cnpj" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "asyncpg-stubs", specifier = ">=0.30" },
-    { name = "boto3-stubs-lite", extras = ["s3"], specifier = ">=1.35" },
-    { name = "duckdb", specifier = ">=2.0.1" },
-    { name = "import-linter", specifier = ">=2.17" },
-    { name = "mutmut", specifier = ">=3.2" },
-    { name = "numpy", specifier = ">=2.5.5" },
-    { name = "pip-audit", specifier = ">=2.7" },
-    { name = "pre-commit", specifier = ">=4.0" },
-    { name = "pyarrow-stubs", specifier = ">=20.0.0.20260819" },
-    { name = "pyright", specifier = ">=1.1.390" },
-    { name = "pytest", specifier = ">=8.3" },
-    { name = "pytest-cov", specifier = ">=6.0" },
-    { name = "pytest-recording", specifier = ">=0.13" },
-    { name = "respx", specifier = ">=0.21" },
-    { name = "ruff", specifier = ">=0.8" },
-    { name = "sqlfluff", specifier = ">=3.4" },
-    { name = "types-pyyaml", specifier = ">=6.0" },
 ]
 
 [[package]]

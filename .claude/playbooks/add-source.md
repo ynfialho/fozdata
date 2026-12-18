@@ -67,7 +67,7 @@ Each step names the file it creates or changes and the command that confirms it.
    `packages = ["src/foz_source_<source>"]`, and the entry point:
 
    ```toml
-   [project.entry-points."lumescope.sources"]
+   [project.entry-points."fozdata.sources"]
    <source> = "foz_source_<source>:source"
    ```
 

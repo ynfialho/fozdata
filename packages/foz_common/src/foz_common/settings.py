@@ -1,4 +1,4 @@
-"""Environment-driven settings shared by every Lumescope process."""
+"""Environment-driven settings shared by every Foz Data process."""
 
 import tempfile
 from collections.abc import Callable
@@ -17,10 +17,10 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
     timezone: str = "America/Sao_Paulo"
-    database_url: str = "postgresql://lumescope:lumescope-dev@localhost:5432/lumescope"
+    database_url: str = "postgresql://fozdata:fozdata-dev@localhost:5432/fozdata"
     valkey_url: str = "redis://localhost:6379/0"
     lake_endpoint_url: str | None = None
-    lake_bucket: str = "lumescope-lake"
+    lake_bucket: str = "fozdata-lake"
     lake_region: str = "us-east-1"
     lake_access_key: str | None = None
     lake_secret_key: SecretStr | None = None

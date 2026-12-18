@@ -242,7 +242,7 @@ def create_app(
     ``app.state.services`` before the first request.
     """
     app = FastAPI(
-        title="Lumescope API",
+        title="Foz Data API",
         version="0.0.0",
         docs_url=None,
         redoc_url=None,

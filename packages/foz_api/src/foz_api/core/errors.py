@@ -71,7 +71,7 @@ def unauthorized(detail: str = MISSING_KEY) -> ApiError:
             HTTPStatus.UNAUTHORIZED,
             "unauthorized",
             detail,
-            headers=(("WWW-Authenticate", 'Bearer realm="lumescope"'),),
+            headers=(("WWW-Authenticate", 'Bearer realm="fozdata"'),),
         )
     )
 

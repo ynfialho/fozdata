@@ -12,7 +12,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18177/itens/1/resultados
   response:
@@ -39,7 +39,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18177/itens/2/resultados
   response:
@@ -66,7 +66,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18178/itens/1/resultados
   response:
@@ -93,7 +93,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18179/itens/1/resultados
   response:
@@ -120,7 +120,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18180/itens/1/resultados
   response:
@@ -147,7 +147,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18181/itens/1/resultados
   response:
@@ -174,7 +174,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18182/itens/1/resultados
   response:
@@ -201,7 +201,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18183/itens/1/resultados
   response:
@@ -228,7 +228,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18184/itens/1/resultados
   response:
@@ -255,7 +255,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18184/itens/2/resultados
   response:
@@ -282,7 +282,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18184/itens/3/resultados
   response:
@@ -309,7 +309,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18184/itens/4/resultados
   response:
@@ -336,7 +336,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18184/itens/5/resultados
   response:
@@ -363,7 +363,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18184/itens/6/resultados
   response:
@@ -390,7 +390,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18185/itens/1/resultados
   response:
@@ -417,7 +417,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18185/itens/2/resultados
   response:
@@ -444,7 +444,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18186/itens/1/resultados
   response:
@@ -471,7 +471,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00394502000144/compras/2026/18187/itens/1/resultados
   response:
@@ -498,7 +498,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00530352000159/compras/2026/271/itens/1/resultados
   response:
@@ -525,7 +525,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00530352000159/compras/2026/294/itens/1/resultados
   response:
@@ -552,7 +552,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00530352000159/compras/2026/294/itens/2/resultados
   response:
@@ -579,7 +579,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00530352000159/compras/2026/298/itens/1/resultados
   response:
@@ -606,7 +606,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00530352000159/compras/2026/303/itens/1/resultados
   response:
@@ -633,7 +633,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/00530352000159/compras/2026/317/itens/1/resultados
   response:
@@ -660,7 +660,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/01612776000125/compras/2023/656/itens/1/resultados
   response:
@@ -687,7 +687,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/02546845000102/compras/2026/29/itens/1/resultados
   response:
@@ -714,7 +714,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/02546845000102/compras/2026/29/itens/2/resultados
   response:
@@ -741,7 +741,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/04213529000144/compras/2025/151/itens/1/resultados
   response:
@@ -767,7 +767,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/34/itens/1/resultados
   response:
@@ -793,7 +793,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/34/itens/2/resultados
   response:
@@ -819,7 +819,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/34/itens/3/resultados
   response:
@@ -845,7 +845,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/34/itens/4/resultados
   response:
@@ -871,7 +871,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/34/itens/5/resultados
   response:
@@ -897,7 +897,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/34/itens/6/resultados
   response:
@@ -923,7 +923,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/46/itens/1/resultados
   response:
@@ -949,7 +949,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/46/itens/2/resultados
   response:
@@ -975,7 +975,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/46/itens/3/resultados
   response:
@@ -1001,7 +1001,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/11900561000163/compras/2026/52/itens/1/resultados
   response:
@@ -1027,7 +1027,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/15305546000128/compras/2026/10/itens/1/resultados
   response:
@@ -1053,7 +1053,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/49762792000120/compras/2026/25/itens/1/resultados
   response:
@@ -1080,7 +1080,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/49762792000120/compras/2026/26/itens/1/resultados
   response:
@@ -1107,7 +1107,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/49762792000120/compras/2026/27/itens/1/resultados
   response:
@@ -1134,7 +1134,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/49762792000120/compras/2026/27/itens/2/resultados
   response:
@@ -1161,7 +1161,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/49762792000120/compras/2026/27/itens/3/resultados
   response:
@@ -1188,7 +1188,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/49762792000120/compras/2026/27/itens/4/resultados
   response:
@@ -1215,7 +1215,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/64924798000140/compras/2026/31/itens/1/resultados
   response:
@@ -1242,7 +1242,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/74/itens/1/resultados
   response:
@@ -1270,7 +1270,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/75/itens/1/resultados
   response:
@@ -1296,7 +1296,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/75/itens/2/resultados
   response:
@@ -1322,7 +1322,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/75/itens/3/resultados
   response:
@@ -1348,7 +1348,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/75/itens/4/resultados
   response:
@@ -1374,7 +1374,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/75/itens/5/resultados
   response:
@@ -1400,7 +1400,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/75/itens/6/resultados
   response:
@@ -1426,7 +1426,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/1/resultados
   response:
@@ -1451,7 +1451,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/2/resultados
   response:
@@ -1476,7 +1476,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/3/resultados
   response:
@@ -1501,7 +1501,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/4/resultados
   response:
@@ -1526,7 +1526,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/5/resultados
   response:
@@ -1551,7 +1551,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/6/resultados
   response:
@@ -1576,7 +1576,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/7/resultados
   response:
@@ -1602,7 +1602,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/8/resultados
   response:
@@ -1628,7 +1628,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/95/itens/9/resultados
   response:
@@ -1654,7 +1654,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2026/113/itens/1/resultados
   response:
@@ -1684,7 +1684,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/78509072000156/compras/2025/175/itens/1/resultados
   response:
@@ -1710,7 +1710,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/87612826000190/compras/2026/1170/itens/1/resultados
   response:
@@ -1737,7 +1737,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/87613048000153/compras/2026/218/itens/1/resultados
   response:
@@ -1764,7 +1764,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/91105452000193/compras/2026/423/itens/1/resultados
   response:
@@ -1791,7 +1791,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/94187358000119/compras/2025/139/itens/1/resultados
   response:
@@ -1818,7 +1818,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/96291141000180/compras/2026/847/itens/1/resultados
   response:
@@ -1844,7 +1844,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/pncp/v1/orgaos/96291141000180/compras/2026/847/itens/3/resultados
   response:

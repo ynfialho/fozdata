@@ -83,7 +83,7 @@ def own_bucket() -> Iterator[LakeClient]:
     with pytest.MonkeyPatch.context() as patch:
         settings = minio_settings(patch)
     connect_minio(settings)
-    name = f"lumescope-test-large-{uuid.uuid4().hex[:12]}"
+    name = f"fozdata-test-large-{uuid.uuid4().hex[:12]}"
     s3 = raw_s3(settings)
     s3.create_bucket(Bucket=name)
     try:

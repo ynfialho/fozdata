@@ -17,8 +17,8 @@ const PUBLIC_PATHS = new Set([
   "/robots.txt",
   "/icon.svg",
   "/apple-icon.png",
-  "/brand/lumescope-mark.svg",
-  "/brand/lumescope-mark-on-dark.svg",
+  "/brand/fozdata-mark.svg",
+  "/brand/fozdata-mark-on-dark.svg",
 ]);
 
 function privately(response: NextResponse): NextResponse {

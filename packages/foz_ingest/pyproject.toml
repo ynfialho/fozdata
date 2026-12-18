@@ -1,7 +1,7 @@
 [project]
 name = "foz-ingest"
 version = "0.0.0"
-description = "Source contract, registry, manifest and idempotent runner for Lumescope"
+description = "Source contract, registry, manifest and idempotent runner for Foz Data"
 requires-python = ">=3.12"
 dependencies = ["foz-common", "foz-http", "foz-lake", "pydantic>=2.9"]
 

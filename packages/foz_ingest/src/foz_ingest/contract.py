@@ -103,7 +103,7 @@ class Dataset(Protocol):
 
 
 class Source(Protocol):
-    """A data source, registered through the ``lumescope.sources`` entry point."""
+    """A data source, registered through the ``fozdata.sources`` entry point."""
 
     @property
     def name(self) -> str:

@@ -21,7 +21,7 @@ LOGIN = (
     "<button type='submit'>Entrar</button></form></body></html>"
 )
 CREDENTIALS = ("ana", "senha-de-teste")
-COOKIE = "lume_session=ok"
+COOKIE = "foz_session=ok"
 MISSING = 404
 
 

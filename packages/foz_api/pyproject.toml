@@ -1,7 +1,7 @@
 [project]
 name = "foz-api"
 version = "0.0.0"
-description = "Lumescope HTTP API: keys, plans, rate limits and metering"
+description = "Foz Data HTTP API: keys, plans, rate limits and metering"
 requires-python = ">=3.12"
 dependencies = [
     "asyncpg>=0.30",
