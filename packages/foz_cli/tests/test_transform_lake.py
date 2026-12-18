@@ -41,6 +41,8 @@ REPO = Path(__file__).resolve().parents[3]
 PROJECT = REPO / "transform"
 EXIT_USAGE = 2
 SPILL_DIRECTORY = "/srv/spill/foz"
+ULID_1 = f"{1:026d}"
+ULID_2 = f"{2:026d}"
 LOADED_AT = datetime(2026, 12, 1, 3, 0, tzinfo=UTC)
 SOURCE = "pncp"
 DATASET = "procurements"
@@ -113,7 +115,7 @@ class Ids:
 
     def __call__(self) -> str:
         self.count += 1
-        return f"ID{self.count:04d}"
+        return f"{self.count:026d}"
 
 
 class WritingDbt(FakeDbt):
@@ -392,7 +394,7 @@ def test_lake_build_runs_after_the_views_succeed() -> None:
 def test_every_dbt_call_of_a_lake_run_gets_the_same_run_id() -> None:
     fake = FakeDbt()
     CliRunner().invoke(lake_command(fake), LAKE_ARGUMENTS)
-    assert {call[1]["FOZ_DBT_LAKE_RUN_ID"] for call in fake.calls} == {"ID0001"}
+    assert {call[1]["FOZ_DBT_LAKE_RUN_ID"] for call in fake.calls} == {ULID_1}
 
 
 def test_a_passing_build_publishes_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -402,12 +404,12 @@ def test_a_passing_build_publishes_the_run(monkeypatch: pytest.MonkeyPatch) -> N
         lake_command(WritingDbt(lake), lake=lake), LAKE_ARGUMENTS
     )
     assert result.exit_code == 0, result.output
-    assert "published silver run ID0001 as ID0002" in result.output
+    assert f"published silver run {ULID_1} as {ULID_2}" in result.output
     release = current_silver(lake, "tests/x/")
     assert release is not None
-    assert release.run_id == "ID0001"
+    assert release.run_id == ULID_1
     assert release.files == {
-        "pncp/procurements": "silver/_runs/ID0001/pncp/procurements.parquet"
+        "pncp/procurements": f"silver/_runs/{ULID_1}/pncp/procurements.parquet"
     }
 
 
@@ -431,12 +433,12 @@ def test_a_build_that_writes_nothing_publishes_nothing() -> None:
 
 def test_a_lake_that_refuses_the_record_fails_the_command() -> None:
     lake = MemoryLake()
-    lake.objects["silver/_published/ID0002.json"] = b"other"
+    lake.objects[f"silver/_published/{ULID_2}.json"] = b"other"
     result = CliRunner().invoke(
         lake_command(WritingDbt(lake), lake=lake), LAKE_ARGUMENTS
     )
     assert result.exit_code == 1
-    assert "cannot publish silver run ID0001" in result.output
+    assert f"cannot publish silver run {ULID_1}" in result.output
 
 
 def test_lake_views_arguments_name_the_operation_and_target() -> None:

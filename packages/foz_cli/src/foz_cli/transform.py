@@ -54,7 +54,7 @@ from foz_common.settings import Settings
 from foz_ingest.registry import Registry, load_registry
 from foz_ingest.runner import ULID_RANDOM_BITS, new_run_id, utc_now
 from foz_lake import KeyExistsError, LakeClient, publish_silver
-from foz_lake.silver import SilverStore
+from foz_lake.silver import PublishConflictError, SilverStore
 from psycopg import Connection
 
 DBT_PROJECT = Path("transform")
@@ -430,7 +430,7 @@ def publish_lake_run(
     lake: LakeFactory,
     settings: Settings,
     run_id: str,
-    publish_id: str,
+    new_id: IdFactory,
     root: str,
 ) -> None:
     """Publish the silver files of a lake run that passed every test.
@@ -438,15 +438,22 @@ def publish_lake_run(
     Raises click.ClickException when the lake cannot be read or written.
     """
     try:
-        release = publish_silver(lake(settings), run_id, publish_id, root)
-    except (BotoCoreError, ClientError, KeyExistsError, ValueError) as error:
+        release = publish_silver(lake(settings), run_id, new_id, root)
+    except (
+        BotoCoreError,
+        ClientError,
+        KeyExistsError,
+        PublishConflictError,
+        ValueError,
+    ) as error:
         msg = f"cannot publish silver run {run_id}: {failure_reason(error)}"
         raise click.ClickException(msg) from error
     if release is None:
         click.echo(f"run {run_id} wrote no silver file; nothing to publish")
         return
     click.echo(
-        f"published silver run {run_id} as {publish_id} ({len(release.files)} datasets)"
+        f"published silver run {run_id} as {release.publish_id} "
+        f"({len(release.files)} datasets)"
     )
 
 
@@ -525,7 +532,7 @@ def transform_command(
             raise SystemExit(code)
         if target == LAKE_TARGET:
             publish_lake_run(
-                lake.store, loaded, run_id, lake.new_id(), environment[PREFIX_VARIABLE]
+                lake.store, loaded, run_id, lake.new_id, environment[PREFIX_VARIABLE]
             )
 
     return transform
