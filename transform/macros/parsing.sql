@@ -37,11 +37,11 @@
 {%- endmacro %}
 
 {% macro timestamp_zone_pattern() -%}
-    [zZ]|[uU][tT][cC]|[gG][mM][tT]|[+-][0-9]{2}(:[0-9]{2}(:[0-9]{2})?|[0-9]{2}([0-9]{2})?)?
+    [zZ]|[uU][tT][cC]|[gG][mM][tT]|[+-][0-9]{2}(:[0-9]{2}(:[0-9]{2})?|[0-9]{2})?
 {%- endmacro %}
 
 {% macro timestamp_glued_zone_pattern() -%}
-    [zZ]|[uU][tT][cC]|[gG][mM][tT]|[+][0-9]{2}(:[0-9]{2}(:[0-9]{2})?|[0-9]{2}([0-9]{2})?)?
+    [zZ]|[uU][tT][cC]|[gG][mM][tT]|[+][0-9]{2}(:[0-9]{2}(:[0-9]{2})?|[0-9]{2})?
 {%- endmacro %}
 
 {% macro timestamp_naive_pattern() -%}
@@ -51,7 +51,7 @@
 {% macro timestamp_time_zone_pattern() -%}
     {%- set blank = timestamp_blank_pattern() -%}
     {%- set zone = timestamp_zone_pattern() -%}
-    ^(.*[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?){{ blank }}*({{ zone }})$
+    ^([0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?){{ blank }}*({{ zone }})$
 {%- endmacro %}
 
 {% macro timestamp_date_zone_pattern() -%}
