@@ -64,6 +64,7 @@ class ParityCase:
 CASES = [
     ParityCase(source="pncp", select="silver.pncp"),
     ParityCase(source="receita_cnpj", select="silver.receita_cnpj"),
+    ParityCase(source="cgu_sanctions", select="silver.cgu_sanctions"),
 ]
 Rows = list[tuple[Any, ...]]
 

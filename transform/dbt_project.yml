@@ -26,6 +26,8 @@ models:
         +tags: [lake]
       receita_cnpj:
         +tags: [lake]
+      cgu_sanctions:
+        +tags: [lake]
     gold:
       +schema: gold
       +materialized: incremental
