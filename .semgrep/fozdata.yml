@@ -56,7 +56,7 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      LGPD: no identifier, column or key may be named cpf. Lumescope stores
+      LGPD: no identifier, column or key may be named cpf. Foz Data stores
       company data (CNPJ) only.
     patterns:
       - pattern-either:
@@ -86,7 +86,7 @@ rules:
     languages: [generic]
     severity: ERROR
     message: >-
-      LGPD: no column or key may be named cpf. Lumescope stores company data
+      LGPD: no column or key may be named cpf. Foz Data stores company data
       (CNPJ) only.
     paths:
       include:

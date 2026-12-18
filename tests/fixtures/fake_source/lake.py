@@ -20,9 +20,9 @@ def minio_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
     if urlparse(endpoint).hostname not in LOCAL_HOSTS:
         pytest.fail(f"lake tests only run against a local MinIO, not {endpoint}")
     monkeypatch.setenv("FOZ_LAKE_ENDPOINT_URL", endpoint)
-    monkeypatch.setenv("FOZ_LAKE_BUCKET", "lumescope-lake")
-    monkeypatch.setenv("FOZ_LAKE_ACCESS_KEY", "lumescope-dev")
-    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "lumescope-dev-secret")
+    monkeypatch.setenv("FOZ_LAKE_BUCKET", "fozdata-lake")
+    monkeypatch.setenv("FOZ_LAKE_ACCESS_KEY", "fozdata-dev")
+    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "fozdata-dev-secret")
     return Settings.load(env_file=None)
 
 

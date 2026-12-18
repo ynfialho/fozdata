@@ -1,13 +1,13 @@
-lumescope:
+fozdata:
   target: default
   outputs:
     default:
       type: postgres
       host: "{{ env_var('FOZ_DBT_HOST', 'localhost') }}"
       port: "{{ env_var('FOZ_DBT_PORT', '5432') | as_number }}"
-      user: "{{ env_var('FOZ_DBT_USER', 'lumescope') }}"
+      user: "{{ env_var('FOZ_DBT_USER', 'fozdata') }}"
       password: "{{ env_var('FOZ_DBT_PASSWORD', '') }}"
-      dbname: "{{ env_var('FOZ_DBT_DBNAME', 'lumescope') }}"
+      dbname: "{{ env_var('FOZ_DBT_DBNAME', 'fozdata') }}"
       sslmode: "{{ env_var('FOZ_DBT_SSLMODE', 'prefer') }}"
       connect_timeout: "{{ env_var('FOZ_DBT_CONNECT_TIMEOUT', '10') | as_number }}"
       schema: public

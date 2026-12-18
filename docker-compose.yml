@@ -1,12 +1,12 @@
-name: lumescope
+name: fozdata
 
 services:
   postgres:
     image: postgres:16
     environment:
-      POSTGRES_USER: ${FOZ_POSTGRES_USER:-lumescope}
-      POSTGRES_PASSWORD: ${FOZ_POSTGRES_PASSWORD:-lumescope-dev}
-      POSTGRES_DB: ${FOZ_POSTGRES_DB:-lumescope}
+      POSTGRES_USER: ${FOZ_POSTGRES_USER:-fozdata}
+      POSTGRES_PASSWORD: ${FOZ_POSTGRES_PASSWORD:-fozdata-dev}
+      POSTGRES_DB: ${FOZ_POSTGRES_DB:-fozdata}
     ports:
       - "127.0.0.1:${FOZ_POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -30,9 +30,9 @@ services:
   minio:
     image: bitnamilegacy/minio:2025.7.23-debian-12-r5
     environment:
-      MINIO_ROOT_USER: ${FOZ_LAKE_ACCESS_KEY:-lumescope-dev}
-      MINIO_ROOT_PASSWORD: ${FOZ_LAKE_SECRET_KEY:-lumescope-dev-secret}
-      MINIO_DEFAULT_BUCKETS: ${FOZ_LAKE_BUCKET:-lumescope-lake}
+      MINIO_ROOT_USER: ${FOZ_LAKE_ACCESS_KEY:-fozdata-dev}
+      MINIO_ROOT_PASSWORD: ${FOZ_LAKE_SECRET_KEY:-fozdata-dev-secret}
+      MINIO_DEFAULT_BUCKETS: ${FOZ_LAKE_BUCKET:-fozdata-lake}
     ports:
       - "127.0.0.1:${FOZ_MINIO_PORT:-9000}:9000"
       - "127.0.0.1:${FOZ_MINIO_CONSOLE_PORT:-9001}:9001"

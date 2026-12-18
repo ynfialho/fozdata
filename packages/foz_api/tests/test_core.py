@@ -63,7 +63,7 @@ class Clock:
 
 
 def principal(*, revoked: bool = False) -> Principal:
-    return Principal(1, "lume_live_abcdef", 2, "acme", FREE, revoked=revoked)
+    return Principal(1, "foz_live_abcdef", 2, "acme", FREE, revoked=revoked)
 
 
 def test_generated_keys_are_well_formed_and_distinct() -> None:
@@ -85,14 +85,14 @@ def test_hash_is_hex_sha256_and_never_the_key() -> None:
 
 def test_display_prefix_shows_six_secret_characters() -> None:
     key = KEY_PREFIXES["live"] + "abcdefghij" * 4
-    assert display_prefix(key) == "lume_live_abcdef"
+    assert display_prefix(key) == "foz_live_abcdef"
     assert display_prefix("plainvalue") == "plainv"
     underscored = KEY_PREFIXES["test"] + "ab_cd_ef_gh" * 4
-    assert display_prefix(underscored) == "lume_test_ab_cd_"
+    assert display_prefix(underscored) == "foz_test_ab_cd_"
 
 
 @pytest.mark.parametrize(
-    "header", [None, "", "Token x", "Bearer ", "Bearer lume_live_tooshort"]
+    "header", [None, "", "Token x", "Bearer ", "Bearer foz_live_tooshort"]
 )
 def test_bearer_key_rejects_bad_headers(header: str | None) -> None:
     with pytest.raises(ApiError) as caught:

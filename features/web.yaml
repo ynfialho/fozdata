@@ -80,6 +80,6 @@
   expect: {status: 200, content_type: image/png}
 - id: web.logo_public
   kind: page
-  url: /brand/lumescope-mark.svg
+  url: /brand/fozdata-mark.svg
   login: false
   expect: {status: 200, content_type: image/svg+xml}

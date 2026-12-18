@@ -1,7 +1,7 @@
-"""Source discovery through the ``lumescope.sources`` entry point group.
+"""Source discovery through the ``fozdata.sources`` entry point group.
 
 Nothing in the core names a source: each source package declares
-``[project.entry-points."lumescope.sources"] <name> = "<module>:source"``.
+``[project.entry-points."fozdata.sources"] <name> = "<module>:source"``.
 """
 
 import re
@@ -11,7 +11,7 @@ from importlib.metadata import EntryPoint, entry_points
 
 from foz_ingest.contract import Dataset, Source
 
-ENTRY_POINT_GROUP = "lumescope.sources"
+ENTRY_POINT_GROUP = "fozdata.sources"
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 
@@ -30,7 +30,7 @@ class Registry:
 def load_registry(points: Iterable[EntryPoint] | None = None) -> Registry:
     """Load every registered source, collecting failures instead of raising.
 
-    ``points`` defaults to the installed ``lumescope.sources`` entry points. A
+    ``points`` defaults to the installed ``fozdata.sources`` entry points. A
     source that cannot be imported or breaks the contract lands in ``broken``
     under its entry point name, with the reason, so one broken package does
     not hide the others.

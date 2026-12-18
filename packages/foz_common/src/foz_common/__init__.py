@@ -1,3 +1,3 @@
-"""Shared utilities for Lumescope packages."""
+"""Shared utilities for Foz Data packages."""
 
 __version__ = "0.0.0"

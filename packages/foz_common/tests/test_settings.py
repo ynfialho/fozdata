@@ -7,7 +7,7 @@ from foz_common.logging import configure_logging, get_logger
 from foz_common.settings import Settings
 
 
-def test_settings_read_lume_prefixed_env(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_settings_read_foz_prefixed_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FOZ_LAKE_ACCESS_KEY", "key")
     monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "hunter2-value")
     monkeypatch.setenv("FOZ_LAKE_BUCKET", "other")

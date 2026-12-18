@@ -172,7 +172,7 @@ reference resolves.
 
 | Variable | Value | Notes |
 | --- | --- | --- |
-| `FOZ_PORTAL_API_KEY` | secret, a `pro` key of the account `lume-portal` | set once by `provision.sh`; read only by the server, never part of the build or the browser bundle |
+| `FOZ_PORTAL_API_KEY` | secret, a `pro` key of the account `foz-portal` | set once by `provision.sh`; read only by the server, never part of the build or the browser bundle |
 | `FOZ_PORTAL_SITE_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` | the service's own domain, which `provision.sh` creates (`public_domain = true`) |
 | `FOZ_PORTAL_SHOW_SANCTIONS` | `false` in `dev` and `prod` | turning it on is a variable change, not a code change |
 | `FOZ_PORTAL_INDEXING` | `false` in `dev`, `true` in `prod` | `/robots.txt` answers `Disallow: /` unless this is true |
@@ -181,12 +181,15 @@ reference resolves.
 | `FOZ_PORTAL_SESSION_SECRET` | secret, at least 32 random characters | signs the session cookie (HMAC-SHA256) |
 
 The key is issued inside the API container, like the key in the next section,
-with the account `lume-portal`, the plan `pro` and the environment `live`. Pass
+with the account `foz-portal`, the plan `pro` and the environment `live`. Pass
 it to `provision.sh` on stdin without printing it:
 
 ```sh
 deploy/railway/provision.sh dev --secrets-stdin <<<"FOZ_PORTAL_API_KEY=<key>"
 ```
+
+Keys issued before the rename are rejected, so an environment that still holds
+one must issue a new `foz_live_` key and overwrite the variable as below.
 
 To rotate it, revoke the old one (`UPDATE billing.api_keys SET revoked_at = now()
 WHERE id = <key_id>`), issue a new one, overwrite the variable with
@@ -201,7 +204,7 @@ from the host the container saw); only `/entrar`, `/sair`, `/robots.txt` (the
 health check) and Next's static assets are open. Protected responses and the
 redirect carry `Cache-Control: private, no-store`. There is one user, set by
 the three secrets above; the portal fails every protected request while any of
-them is missing. A successful login sets the `lume_session` cookie
+them is missing. A successful login sets the `foz_session` cookie
 (`HttpOnly`, `Secure` unless the site URL is localhost, `SameSite=Lax`), valid
 for 12 hours. `GET /sair` shows a "Sair" button; its `POST` deletes the cookie.
 

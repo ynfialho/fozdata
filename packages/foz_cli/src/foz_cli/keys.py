@@ -45,7 +45,7 @@ def keys_command(dsn_factory: DsnFactory = dsn_from_settings) -> click.Group:
         required=True,
         help="Plan id in billing.plans (free, essential, pro, scale).",
     )
-    @click.option("--test", "test_key", is_flag=True, help="Issue a lume_test_ key.")
+    @click.option("--test", "test_key", is_flag=True, help="Issue a foz_test_ key.")
     def create(account: str, plan: str, test_key: bool) -> None:
         """Create an API key. The key is printed once and never stored."""
         environment: Environment = "test" if test_key else "live"

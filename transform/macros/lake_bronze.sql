@@ -32,7 +32,7 @@
 {%- endmacro %}
 
 {% macro lake_root() -%}
-    {%- set bucket = env_var('FOZ_DBT_LAKE_BUCKET', 'lumescope-lake') -%}
+    {%- set bucket = env_var('FOZ_DBT_LAKE_BUCKET', 'fozdata-lake') -%}
     {%- set prefix = env_var('FOZ_DBT_LAKE_PREFIX', '') -%}
     {%- if prefix and not prefix.endswith('/') -%}
         {%- set prefix = prefix ~ '/' -%}

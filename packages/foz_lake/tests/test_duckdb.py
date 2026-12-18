@@ -35,7 +35,7 @@ DUCKDB_ENV = (
 def _settings(**overrides: object) -> Settings:
     values: dict[str, object] = {
         "lake_endpoint_url": "http://localhost:9000",
-        "lake_bucket": "lumescope-lake",
+        "lake_bucket": "fozdata-lake",
         "lake_access_key": "key-id",
         "lake_secret_key": HIDDEN_VALUE,
     }
@@ -58,8 +58,8 @@ def _secret_string(settings: Settings) -> str:
 
 def test_lake_url_joins_bucket_and_path() -> None:
     settings = _settings()
-    assert lake_url(settings, "gold/x.parquet") == "s3://lumescope-lake/gold/x.parquet"
-    assert lake_url(settings, "/gold/x.parquet") == "s3://lumescope-lake/gold/x.parquet"
+    assert lake_url(settings, "gold/x.parquet") == "s3://fozdata-lake/gold/x.parquet"
+    assert lake_url(settings, "/gold/x.parquet") == "s3://fozdata-lake/gold/x.parquet"
 
 
 def test_settings_defaults_for_duckdb(monkeypatch: pytest.MonkeyPatch) -> None:

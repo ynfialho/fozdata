@@ -43,7 +43,7 @@ async def test_no_key_is_401(stack: Stack) -> None:
 
 @pytest.mark.parametrize(
     "authorization",
-    ["Basic abc", "Bearer", "Bearer lume_live_short", "Bearer other_live_" + "x" * 40],
+    ["Basic abc", "Bearer", "Bearer foz_live_short", "Bearer other_live_" + "x" * 40],
 )
 async def test_malformed_key_is_401(stack: Stack, authorization: str) -> None:
     reply = await call(stack.app, "/v1/me", headers=[("Authorization", authorization)])
@@ -51,7 +51,7 @@ async def test_malformed_key_is_401(stack: Stack, authorization: str) -> None:
 
 
 async def test_unknown_key_is_401(stack: Stack) -> None:
-    reply = await call(stack.app, "/v1/me", key="lume_live_" + "a" * 40)
+    reply = await call(stack.app, "/v1/me", key="foz_live_" + "a" * 40)
     assert_problem(reply, HTTPStatus.UNAUTHORIZED, "unauthorized")
 
 

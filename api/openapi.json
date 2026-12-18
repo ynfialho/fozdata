@@ -1552,7 +1552,7 @@
   },
   "info": {
     "description": "company: Fontes: Receita Federal do Brasil (dados abertos do CNPJ); Portal Nacional de Contratações Públicas (PNCP); Portal da Transparência (CGU). procurements: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br. procurement_items: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br. awards: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br. contracts: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br. sanctions: Fonte: Portal da Transparência do Governo Federal (CGU), CEIS e CNEP.",
-    "title": "Lumescope API",
+    "title": "Foz Data API",
     "version": "0.0.0"
   },
   "openapi": "3.1.0",

@@ -15,7 +15,7 @@ DEFAULT_TIMEOUT_S = 30.0
 
 def default_user_agent() -> str:
     """Return the generic User-Agent sent when a config does not override it."""
-    return f"Lumescope-ingest/{__version__}"
+    return f"FozData-ingest/{__version__}"
 
 
 @dataclass(frozen=True)

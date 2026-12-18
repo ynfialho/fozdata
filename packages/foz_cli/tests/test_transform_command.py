@@ -318,7 +318,7 @@ def test_foz_lists_the_transform_command() -> None:
 @pytest.fixture
 def scratch_database() -> Iterator[str]:
     admin = connect_postgres()
-    name = f"lume_t_{uuid.uuid4().hex[:12]}"
+    name = f"foz_t_{uuid.uuid4().hex[:12]}"
     with admin:
         admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
         parts = urlsplit(database_url())
