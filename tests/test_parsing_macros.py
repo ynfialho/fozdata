@@ -409,6 +409,37 @@ def test_zone_limits_and_naive_values_match_on_both_targets(
     assert literal_result(engine, expression, raw) == datetime.fromisoformat(instant)
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "EST",
+        "BRT",
+        "America/Sao_Paulo",
+        "+3",
+        "2026-01-01T10:00:00 EST",
+        "2026-01-01T10:00:00 BRT",
+        "2026-01-01T10:00:00 America/Sao_Paulo",
+        "2026-01-01 America/Sao_Paulo",
+        "2026-01-01T10:00:00+3",
+        "2026-01-01T10:00:00-3",
+        "2026-01-01T10:00:00+03:30.5",
+        "2026-01-01T10:00:00+0.5",
+        "2026-01-01 10:00:00 +3",
+    ],
+)
+def test_unrecognised_zone_tails_raise_on_both_targets(
+    raw: str, engine: Engine
+) -> None:
+    expression = engine.namespace["local_timestamp"]("cases.raw_value")
+    with pytest.raises((psycopg.Error, duckdb.Error), match="invalid timestamp zone"):
+        literal_result(engine, expression, raw)
+
+
+def test_a_missing_value_stays_null(engine: Engine) -> None:
+    expression = engine.namespace["local_timestamp"]("null::text")
+    assert literal_result(engine, expression, "x") is None
+
+
 WHOLE = 12
 WHOLE_NEGATIVE = 7
 EXPONENT = 1000

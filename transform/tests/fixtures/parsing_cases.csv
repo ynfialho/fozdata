@@ -18,6 +18,9 @@
 "local_timestamp_06","local_timestamp","2018-01-10 12:00:00","","2018-01-10T14:00:00+00:00"
 "local_timestamp_07","local_timestamp","2026-12-31T21:30:00","","2027-01-01T00:30:00+00:00"
 "local_timestamp_08","local_timestamp","\N","","\N"
+"local_timestamp_09","local_timestamp"," 2026-01-01T10:00:00 ","","2026-01-01T13:00:00+00:00"
+"local_timestamp_10","local_timestamp","	2026-01-01 10:00:00
+","","2026-01-01T13:00:00+00:00"
 "local_timestamp_offset_01","local_timestamp","2026-01-01T10:00:00Z","","2026-01-01T10:00:00+00:00"
 "local_timestamp_offset_02","local_timestamp","2026-01-01T10:00:00-03:00","","2026-01-01T13:00:00+00:00"
 "local_timestamp_offset_03","local_timestamp","2026-01-01T10:00:00-0300","","2026-01-01T13:00:00+00:00"
@@ -47,6 +50,13 @@
 "local_timestamp_offset_27","local_timestamp","2026-01-01T10:00:00+03:30:15","","2026-01-01T06:29:45+00:00"
 "local_timestamp_offset_28","local_timestamp","2026-01-01 10:00:00 -0300","","2026-01-01T13:00:00+00:00"
 "local_timestamp_offset_29","local_timestamp","2026-01-01T10:00:00.5 UTC","","2026-01-01T10:00:00.500000+00:00"
+"local_timestamp_offset_30","local_timestamp","2026-01-01T10:00:00Z ","","2026-01-01T10:00:00+00:00"
+"local_timestamp_offset_31","local_timestamp"," 2026-01-01T10:00:00Z","","2026-01-01T10:00:00+00:00"
+"local_timestamp_offset_32","local_timestamp","2026-01-01T10:00:00	Z","","2026-01-01T10:00:00+00:00"
+"local_timestamp_offset_33","local_timestamp","2026-01-01T10:00:00
++03:00","","2026-01-01T07:00:00+00:00"
+"local_timestamp_offset_34","local_timestamp","2026-01-01	-03:00","","2026-01-01T03:00:00+00:00"
+"local_timestamp_offset_35","local_timestamp","2026-01-01T10:00:00 	-03:00 ","","2026-01-01T13:00:00+00:00"
 "brazilian_number_01","brazilian_number","1500.50","","1500.50"
 "brazilian_number_02","brazilian_number","1.500,50","","1500.50"
 "brazilian_number_03","brazilian_number","1370,00","","1370"
