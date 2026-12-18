@@ -72,27 +72,41 @@
     {{ return(types) }}
 {%- endmacro %}
 
+{#
+    row_hash text per kind, identical on Postgres and DuckDB:
+    number: the exact value, trailing zeros and a trailing dot stripped (no rounding).
+    double / real: scientific notation with 17 / 9 significant digits, which
+    round-trips every float8 / float4; NaN, Infinity and -Infinity spelled out.
+    text: the value as text (bpchar drops trailing blanks, uuid is lower case).
+    json: Postgres jsonb text and DuckDB minified json; stable on one target,
+    not compared across targets.
+    instant: UTC ISO 8601 with microseconds and Z; timestamp: the same without Z.
+    Any other type, arrays included, fails the build.
+#}
 {% macro gold_type_kind(name, type) -%}
-    {%- set integers = [
-        'smallint', 'integer', 'bigint', 'tinyint', 'hugeint',
-        'utinyint', 'usmallint', 'uinteger', 'ubigint',
-    ] -%}
-    {%- if type in integers
-        or type == 'numeric'
-        or type.startswith('numeric(')
-        or type.startswith('decimal(') -%}
-        {{ return('number') }}
-    {%- elif type in ['text', 'character varying', 'varchar'] -%}
-        {{ return('text') }}
-    {%- elif type == 'boolean' -%}
-        {{ return('boolean') }}
-    {%- elif type == 'date' -%}
-        {{ return('date') }}
-    {%- elif type == 'timestamp with time zone' -%}
-        {{ return('instant') }}
-    {%- elif type in ['timestamp without time zone', 'timestamp'] -%}
-        {{ return('timestamp') }}
-    {%- endif -%}
+    {%- set kinds = {
+        'number': [
+            'smallint', 'integer', 'bigint', 'tinyint', 'hugeint', 'utinyint',
+            'usmallint', 'uinteger', 'ubigint', 'uhugeint', 'numeric',
+        ],
+        'double': ['double precision', 'double', 'float8'],
+        'real': ['real', 'float', 'float4'],
+        'text': [
+            'text', 'character varying', 'varchar', 'character', 'bpchar', 'uuid',
+        ],
+        'json': ['json', 'jsonb'],
+        'boolean': ['boolean'],
+        'date': ['date'],
+        'instant': ['timestamp with time zone'],
+        'timestamp': ['timestamp without time zone', 'timestamp'],
+    } -%}
+    {%- set base = type.split('(')[0] -%}
+    {%- for kind, types in kinds.items() -%}
+        {%- if base in types
+            or (kind == 'number' and base == 'decimal' and type != base) -%}
+            {{ return(kind) }}
+        {%- endif -%}
+    {%- endfor -%}
     {%- do exceptions.raise_compiler_error(
         'gold column ' ~ model.name ~ '.' ~ name ~ ' has type ' ~ type
         ~ ' that row_hash has no canonical text for'
@@ -103,9 +117,28 @@
     {{ return(adapter.dispatch('gold_text')(expression, kind)) }}
 {%- endmacro %}
 
+{% macro gold_trimmed_number(text) -%}
+    case
+        when strpos({{ text }}, '.') > 0 then rtrim(rtrim({{ text }}, '0'), '.')
+        else {{ text }}
+    end
+{%- endmacro %}
+
 {% macro postgres__gold_text(expression, kind) -%}
     {%- if kind == 'number' -%}
-        ({{ expression }})::numeric(38, 10)::text
+        {{ gold_trimmed_number('(' ~ expression ~ ')::numeric::text') }}
+    {%- elif kind in ['double', 'real'] -%}
+        case
+            when ({{ expression }}) = 'NaN' then 'NaN'
+            when ({{ expression }}) = 'Infinity' then 'Infinity'
+            when ({{ expression }}) = '-Infinity' then '-Infinity'
+            else trim(to_char(
+                {{ expression }},
+                '{{ "9.9999999999999999EEEE" if kind == "double" else "9.99999999EEEE" }}'
+            ))
+        end
+    {%- elif kind == 'json' -%}
+        ({{ expression }})::jsonb::text
     {%- elif kind == 'boolean' -%}
         case when {{ expression }} then 'true' else 'false' end
     {%- elif kind == 'date' -%}
@@ -123,7 +156,18 @@
 
 {% macro duckdb__gold_text(expression, kind) -%}
     {%- if kind == 'number' -%}
-        ({{ expression }})::decimal(38, 10)::varchar
+        {{ gold_trimmed_number('(' ~ expression ~ ')::varchar') }}
+    {%- elif kind in ['double', 'real'] -%}
+        case
+            when isnan({{ expression }}) then 'NaN'
+            when ({{ expression }}) = 'infinity' then 'Infinity'
+            when ({{ expression }}) = '-infinity' then '-Infinity'
+            else printf(
+                '{{ "%.16e" if kind == "double" else "%.8e" }}', {{ expression }}
+            )
+        end
+    {%- elif kind == 'json' -%}
+        json({{ expression }})::varchar
     {%- elif kind == 'boolean' -%}
         case when {{ expression }} then 'true' else 'false' end
     {%- elif kind == 'date' -%}

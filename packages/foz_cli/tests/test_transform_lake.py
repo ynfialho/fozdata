@@ -6,6 +6,7 @@ of the project that holds two smoke models, and read what dbt built from a
 DuckDB file.
 """
 
+import json
 import os
 import re
 import shutil
@@ -78,8 +79,14 @@ class FakeDbt:
         return self.code
 
 
+def node_line(name: str, resource_type: str, *fqn: str) -> str:
+    document = {"name": name, "resource_type": resource_type, "fqn": ["fozdata", *fqn]}
+    return json.dumps(document) + "\n"
+
+
 class FakeLister:
-    def __init__(self, output: str = "lake_smoke\n", code: int = 0) -> None:
+    def __init__(self, output: str = "", code: int = 0) -> None:
+        output = output or node_line("lake_smoke", "model", "lake_smoke")
         self.output = output
         self.code = code
         self.calls: list[list[str]] = []
@@ -369,11 +376,61 @@ def test_a_selection_without_lake_models_fails_before_touching_the_lake() -> Non
 def test_a_plain_run_without_lake_models_only_creates_the_views() -> None:
     fake = FakeDbt()
     result = CliRunner().invoke(
-        lake_command(fake, lister=FakeLister(output="")), LAKE_ARGUMENTS
+        lake_command(fake, lister=FakeLister(output="\n")), LAKE_ARGUMENTS
     )
     assert result.exit_code == 0, result.output
     assert "no models tagged lake yet" in result.output
     assert [call[0][0] for call in fake.calls] == ["run-operation"]
+
+
+def build_selectors(call: Sequence[str]) -> list[str]:
+    return [call[index + 1] for index, word in enumerate(call) if word == "--select"]
+
+
+def test_a_gold_selection_builds_its_lake_parents_in_the_same_run() -> None:
+    fake = FakeDbt()
+    lister = FakeLister(
+        output=node_line("company", "model", "gold", "company")
+        + node_line("not_null_company_cnpj", "test", "gold", "not_null_company_cnpj")
+        + node_line("awards", "model", "gold", "awards")
+        + node_line("pncp__awards", "model", "silver", "pncp", "pncp__awards")
+    )
+    result = CliRunner().invoke(
+        lake_command(fake, lister=lister), [*LAKE_ARGUMENTS, "--select", "gold"]
+    )
+    assert result.exit_code == 0, result.output
+    assert "--output-keys" in lister.calls[0]
+    build = [call for call, _ in fake.calls if call[0] == "build"]
+    assert build_selectors(build[0]) == [
+        "tag:lake,gold",
+        "tag:lake,+awards",
+        "tag:lake,+company",
+    ]
+
+
+def test_a_full_lake_run_and_a_silver_selection_add_no_parents() -> None:
+    for arguments, expected in (
+        (LAKE_ARGUMENTS, ["tag:lake"]),
+        ([*LAKE_ARGUMENTS, "--select", "silver"], ["tag:lake,silver"]),
+    ):
+        fake = FakeDbt()
+        lister = FakeLister(
+            output=node_line("company", "model", "gold", "company")
+            if arguments == LAKE_ARGUMENTS
+            else node_line("pncp__awards", "model", "silver", "pncp", "pncp__awards")
+        )
+        CliRunner().invoke(lake_command(fake, lister=lister), arguments)
+        build = [call for call, _ in fake.calls if call[0] == "build"]
+        assert build_selectors(build[0]) == expected
+
+
+def test_an_unexpected_listing_stops_the_command() -> None:
+    fake = FakeDbt()
+    lister = FakeLister(output="lake_smoke\n")
+    result = CliRunner().invoke(lake_command(fake, lister=lister), LAKE_ARGUMENTS)
+    assert result.exit_code == 1
+    assert "unexpected line: 'lake_smoke'" in result.output
+    assert not fake.calls
 
 
 def test_a_failing_listing_stops_the_command() -> None:

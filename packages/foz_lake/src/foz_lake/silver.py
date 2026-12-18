@@ -18,7 +18,12 @@ keys under ``_published/`` with any other stem are ignored. A failed run
 publishes nothing, so readers keep the last good release and never see files
 from two runs of one dataset.
 
-Publishes are expected from one job at a time (the pipeline cron runs a single
+Consistency holds per run: a run that builds a gold dataset also rebuilds the
+silver it reads (``foz transform`` adds those parents to the selection), so each
+gold file sits beside the silver files it was built from, under the same run id.
+Merged releases can mix runs across datasets, never within one gold file.
+
+Publishes are serialized by the single pipeline job (the cron runs one
 instance), and ULIDs from different hosts order only as well as their clocks.
 For the rare overlap, a publisher re-reads the records after writing its own.
 A record newer than its base that it neither built on nor is built on it means
