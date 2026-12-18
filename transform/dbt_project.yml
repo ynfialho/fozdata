@@ -24,6 +24,8 @@ models:
       +materialized: table
       pncp:
         +tags: [lake]
+      receita_cnpj:
+        +tags: [lake]
     gold:
       +schema: gold
       +materialized: incremental

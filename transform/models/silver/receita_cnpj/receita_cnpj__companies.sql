@@ -1,14 +1,20 @@
+{{ config(
+    materialized=silver_materialization(), location=silver_location()
+) }}
+
 with latest as (
-    {{ latest_version('receita_cnpj__companies', "bronze.payload ->> 'cnpj_basico'") }}
+    {{ latest_version(
+        'receita_cnpj__companies', payload_text('cnpj_basico', 'bronze')
+    ) }}
 )
 
 select
-    latest.payload ->> 'cnpj_basico' as cnpj_root,
-    {{ without_person_id("latest.payload ->> 'razao_social'") }} as legal_name,
-    latest.payload ->> 'natureza_juridica' as legal_nature_code,
-    latest.payload ->> 'porte' as size_code,
-    {{ brazilian_number("latest.payload ->> 'capital_social'") }} as share_capital,
-    {{ without_person_id("latest.payload ->> 'ente_federativo_responsavel'") }}
+    {{ payload_text('cnpj_basico', 'latest') }} as cnpj_root,
+    {{ without_person_id(payload_text('razao_social', 'latest')) }} as legal_name,
+    {{ payload_text('natureza_juridica', 'latest') }} as legal_nature_code,
+    {{ payload_text('porte', 'latest') }} as size_code,
+    {{ brazilian_number(payload_text('capital_social', 'latest')) }} as share_capital,
+    {{ without_person_id(payload_text('ente_federativo_responsavel', 'latest')) }}
         as responsible_federal_entity,
     latest.partition_key,
     latest.run_id,
