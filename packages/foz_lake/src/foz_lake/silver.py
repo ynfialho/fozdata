@@ -1,13 +1,15 @@
 """Silver releases: run-scoped Parquet files and append-only publication records.
 
 A lake transform run writes every silver model under its own prefix,
-``silver/_runs/<run_id>/<source>/<dataset>.parquet``, which no reader opens
+``silver/_runs/<run_id>/<source>/<dataset>.parquet``, and every gold candidate
+set under ``gold/_runs/<run_id>/<dataset>.parquet``, which no reader opens
 until the run is published. Publishing writes one new object,
 ``silver/_published/<publish_id>.json``, after every model and test of the run
 passed. It names the run, the release it was merged on (``base``), and maps
-each ``<source>/<dataset>`` to the key of its file. Datasets the run did not
-build keep the file of the base release, so a run narrowed by ``--select`` does
-not hide the rest of silver.
+each silver ``<source>/<dataset>`` and each ``gold/<dataset>`` to the key of
+its file, so silver and gold of one run become visible together. Datasets the
+run did not build keep the file of the base release, so a run narrowed by
+``--select`` does not hide the rest of silver and gold.
 
 Nothing is replaced: like partition manifests, publication records are a series
 of new keys, and the highest ``publish_id`` is the current release. A
@@ -16,7 +18,12 @@ keys under ``_published/`` with any other stem are ignored. A failed run
 publishes nothing, so readers keep the last good release and never see files
 from two runs of one dataset.
 
-Publishes are expected from one job at a time (the pipeline cron runs a single
+Consistency holds per run: a run that builds a gold dataset also rebuilds the
+silver it reads (``foz transform`` adds those parents to the selection), so each
+gold file sits beside the silver files it was built from, under the same run id.
+Merged releases can mix runs across datasets, never within one gold file.
+
+Publishes are serialized by the single pipeline job (the cron runs one
 instance), and ULIDs from different hosts order only as well as their clocks.
 For the rare overlap, a publisher re-reads the records after writing its own.
 A record newer than its base that it neither built on nor is built on it means
@@ -36,6 +43,8 @@ from foz_common.logging import get_logger
 from foz_lake.client import KeyExistsError, KeyNotFoundError
 
 SILVER_RUNS = "silver/_runs/"
+GOLD_RUNS = "gold/_runs/"
+GOLD = "gold"
 SILVER_PUBLISHED = "silver/_published/"
 PUBLISHED_SUFFIX = ".json"
 PARQUET_SUFFIX = ".parquet"
@@ -115,12 +124,21 @@ def ulid_after(value: str) -> str:
     )
 
 
-def silver_run_prefix(run_id: str) -> str:
-    """Return the key prefix holding every silver file of one run."""
+def _checked_run_id(run_id: str) -> str:
     if not (run_id and run_id.isascii() and run_id.isalnum()):
         msg = f"run_id must be ASCII alphanumeric, got {run_id!r}"
         raise ValueError(msg)
-    return f"{SILVER_RUNS}{run_id}/"
+    return run_id
+
+
+def silver_run_prefix(run_id: str) -> str:
+    """Return the key prefix holding every silver file of one run."""
+    return f"{SILVER_RUNS}{_checked_run_id(run_id)}/"
+
+
+def gold_run_prefix(run_id: str) -> str:
+    """Return the key prefix holding every gold candidate file of one run."""
+    return f"{GOLD_RUNS}{_checked_run_id(run_id)}/"
 
 
 def published_key(publish_id: str) -> str:
@@ -205,15 +223,44 @@ def silver_key(lake: SilverStore, source: str, dataset: str, root: str = "") -> 
     return f"{root}{release.files[name]}"
 
 
-def run_files(lake: SilverStore, run_id: str, root: str = "") -> dict[str, str]:
-    """Return ``<source>/<dataset>`` to key for every file a run wrote."""
-    prefix = silver_run_prefix(run_id)
+def gold_key(lake: SilverStore, dataset: str, root: str = "") -> str:
+    """Return the bucket key of the published gold candidate file of a dataset.
+
+    Raises KeyNotFoundError when nothing is published for it yet.
+    """
+    release = current_silver(lake, root)
+    name = f"{GOLD}/{dataset}"
+    if release is None or name not in release.files:
+        msg = f"no published gold file for {dataset}"
+        raise KeyNotFoundError(msg)
+    return f"{root}{release.files[name]}"
+
+
+def _parquet_files(
+    lake: SilverStore, prefix: str, depth: int, root: str
+) -> dict[str, str]:
     files: dict[str, str] = {}
     for key in lake.list(f"{root}{prefix}"):
         relative = key.removeprefix(root)
         name = relative.removeprefix(prefix).removesuffix(PARQUET_SUFFIX)
-        if relative.endswith(PARQUET_SUFFIX) and name.count("/") == 1:
+        if relative.endswith(PARQUET_SUFFIX) and name.count("/") == depth:
             files[name] = relative
+    return files
+
+
+def run_files(lake: SilverStore, run_id: str, root: str = "") -> dict[str, str]:
+    """Return the name and key of every file a run wrote.
+
+    Silver files are named ``<source>/<dataset>`` and gold candidate files
+    ``gold/<dataset>``. Raises ValueError when a silver source is named
+    ``gold``, since its files would shadow the gold ones.
+    """
+    files = _parquet_files(lake, silver_run_prefix(run_id), 1, root)
+    if any(name.split("/")[0] == GOLD for name in files):
+        msg = f"silver source {GOLD!r} clashes with the gold datasets"
+        raise ValueError(msg)
+    gold = _parquet_files(lake, gold_run_prefix(run_id), 0, root)
+    files.update({f"{GOLD}/{name}": key for name, key in gold.items()})
     return files
 
 
@@ -252,7 +299,8 @@ def publish_silver(
 ) -> SilverRelease | None:
     """Publish the files a run wrote on top of the current release.
 
-    Returns the new release, or None when the run wrote no silver file. Each
+    Returns the new release, or None when the run wrote no silver or gold
+    file. Each
     record is a new key named by a ULID above every record listed or written
     so far: ``new_id()``, or one above the largest when that is not higher.
     The publish is done when every valid record after its base, the newest

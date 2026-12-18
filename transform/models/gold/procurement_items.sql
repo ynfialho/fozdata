@@ -1,4 +1,6 @@
 {{ config(
+    materialized=gold_materialization(),
+    location=gold_location(),
     unique_key=['procurement_id', 'item_no'],
     indexes=[
         {'columns': ['updated_at', 'row_id']},

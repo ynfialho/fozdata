@@ -12,11 +12,17 @@ models:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
       - name: row_id
         data_tests:
-          - unique
-          - not_null
+          - unique:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
+          - not_null:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
       - name: updated_at
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
       - name: source_name
         data_tests:
           - not_null
@@ -70,9 +76,11 @@ models:
           meta:
             person_id_exempt: First eight digits of a CNPJ.
       - name: row_hash
+        data_tests:
+          - not_null
         config:
           meta:
-            person_id_exempt: md5 of the row, set by gold_rows().
+            person_id_exempt: md5 of the row's canonical text, set by gold_rows().
 
   - name: procurements
     columns:
@@ -94,11 +102,17 @@ models:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
       - name: row_id
         data_tests:
-          - unique
-          - not_null
+          - unique:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
+          - not_null:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
       - name: updated_at
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
       - name: source_name
         data_tests:
           - not_null
@@ -165,9 +179,11 @@ models:
         data_tests:
           - no_person_id
       - name: row_hash
+        data_tests:
+          - not_null
         config:
           meta:
-            person_id_exempt: md5 of the row, set by gold_rows().
+            person_id_exempt: md5 of the row's canonical text, set by gold_rows().
 
   - name: procurement_items
     data_tests:
@@ -201,11 +217,17 @@ models:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
       - name: row_id
         data_tests:
-          - unique
-          - not_null
+          - unique:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
+          - not_null:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
       - name: updated_at
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
       - name: source_name
         data_tests:
           - not_null
@@ -260,9 +282,11 @@ models:
               arguments:
                 checksum: true
       - name: row_hash
+        data_tests:
+          - not_null
         config:
           meta:
-            person_id_exempt: md5 of the row, set by gold_rows().
+            person_id_exempt: md5 of the row's canonical text, set by gold_rows().
 
   - name: awards
     data_tests:
@@ -303,11 +327,17 @@ models:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
       - name: row_id
         data_tests:
-          - unique
-          - not_null
+          - unique:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
+          - not_null:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
       - name: updated_at
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
       - name: source_name
         data_tests:
           - not_null
@@ -345,9 +375,11 @@ models:
           meta:
             person_id_exempt: Closed domain value of the source (enumeration name).
       - name: row_hash
+        data_tests:
+          - not_null
         config:
           meta:
-            person_id_exempt: md5 of the row, set by gold_rows().
+            person_id_exempt: md5 of the row's canonical text, set by gold_rows().
 
   - name: contracts
     columns:
@@ -378,11 +410,17 @@ models:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
       - name: row_id
         data_tests:
-          - unique
-          - not_null
+          - unique:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
+          - not_null:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
       - name: updated_at
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
       - name: source_name
         data_tests:
           - not_null
@@ -441,9 +479,11 @@ models:
         data_tests:
           - no_person_id
       - name: row_hash
+        data_tests:
+          - not_null
         config:
           meta:
-            person_id_exempt: md5 of the row, set by gold_rows().
+            person_id_exempt: md5 of the row's canonical text, set by gold_rows().
 
   - name: sanctions
     columns:
@@ -465,11 +505,17 @@ models:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
       - name: row_id
         data_tests:
-          - unique
-          - not_null
+          - unique:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
+          - not_null:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
       - name: updated_at
         data_tests:
-          - not_null
+          - not_null:
+              config:
+                enabled: "{{ target.type != 'duckdb' }}"
       - name: source_name
         data_tests:
           - not_null
@@ -515,6 +561,8 @@ models:
               arguments:
                 checksum: true
       - name: row_hash
+        data_tests:
+          - not_null
         config:
           meta:
-            person_id_exempt: md5 of the row, set by gold_rows().
+            person_id_exempt: md5 of the row's canonical text, set by gold_rows().

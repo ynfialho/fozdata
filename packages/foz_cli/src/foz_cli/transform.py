@@ -16,16 +16,19 @@ dbt project by default; ``:memory:`` is refused. On the lake target dbt first ru
 ``create_lake_bronze_views`` operation, which points each bronze source at the
 latest file of every partition, and then builds only the models tagged
 ``lake``, since the others are still written for Postgres. A ``--select``
-that matches no lake model fails the command. dbt never installs an
+that matches no lake model fails the command. A selection that keeps a gold
+model also builds every lake model that model reads (``+<model>``), so gold is
+never built from silver another run wrote. dbt never installs an
 extension: httpfs must already be in the extension directory, as
 ``python -m foz_lake.duckdb_extensions`` leaves it.
 
 Each lake run gets a run id (a ULID), passed to dbt as FOZ_DBT_LAKE_RUN_ID,
-and its models write under ``silver/_runs/<run_id>/``, where no reader looks.
+and its models write under ``silver/_runs/<run_id>/`` and, for the gold
+candidate sets, ``gold/_runs/<run_id>/``, where no reader looks.
 Only when ``dbt build`` exits 0, so every model and test passed, does the
 command write a new publication record under ``silver/_published/`` that
-points readers at the run's files (see ``foz_lake.silver``). A failed run
-publishes nothing and readers keep the last good release.
+points readers at the run's silver and gold files (see ``foz_lake.silver``).
+A failed run publishes nothing and readers keep the last good release.
 
 The dbt project lives in ``transform/`` at the repository root. Its profile
 reads the connection from FOZ_DBT_* variables, which this command derives
@@ -33,6 +36,7 @@ from FOZ_DATABASE_URL, so the password never sits in a file. dbt's usage
 tracking and version check are turned off: a transform never calls out.
 """
 
+import json
 import os
 import re
 import secrets
@@ -73,6 +77,8 @@ TARGETS = (DEFAULT_TARGET, LAKE_TARGET)
 ENDPOINT_SCHEMES = frozenset({"http", "https"})
 DEFAULT_LAKE_ENDPOINT = "s3.amazonaws.com"
 LAKE_TAG = "tag:lake"
+GOLD_LAYER = "gold"
+LIST_KEYS = "name resource_type fqn"
 LAKE_OPERATION = "create_lake_bronze_views"
 LAKE_DATABASE = Path("target") / "lake.duckdb"
 PREFIX_VARIABLE = "FOZ_DBT_LAKE_PREFIX"
@@ -85,7 +91,7 @@ QUIET_ENV = {
 }
 
 DbtRunner = Callable[[Sequence[str], Mapping[str, str]], int]
-DbtLister = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str]]
+DbtLister = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str, str]]
 Connector = Callable[[str], Connection[Any]]
 LakeFactory = Callable[[Settings], SilverStore]
 IdFactory = Callable[[], str]
@@ -260,8 +266,8 @@ def run_dbt(arguments: Sequence[str], environment: Mapping[str, str]) -> int:
 
 def list_dbt(
     arguments: Sequence[str], environment: Mapping[str, str]
-) -> tuple[int, str]:
-    """Run dbt and return its exit code and what it printed."""
+) -> tuple[int, str, str]:
+    """Run dbt and return its exit code, its stdout and its stderr."""
     command = [dbt_executable(), *arguments]
     completed = subprocess.run(  # noqa: S603
         command,
@@ -270,7 +276,7 @@ def list_dbt(
         capture_output=True,
         text=True,
     )
-    return completed.returncode, completed.stdout + completed.stderr
+    return completed.returncode, completed.stdout, completed.stderr
 
 
 def lake_selectors(select: Sequence[str]) -> list[str]:
@@ -285,7 +291,9 @@ def lake_list_arguments(project_dir: Path, select: Sequence[str]) -> list[str]:
         "ls",
         "--quiet",
         "--output",
-        "name",
+        "json",
+        "--output-keys",
+        LIST_KEYS,
         "--project-dir",
         str(project_dir),
         "--profiles-dir",
@@ -317,6 +325,7 @@ def dbt_arguments(
     full_refresh: bool,
     select: Sequence[str],
     target: str = DEFAULT_TARGET,
+    parents: Sequence[str] = (),
 ) -> list[str]:
     """Return the ``dbt build`` arguments for a project folder and target."""
     arguments = [
@@ -330,7 +339,9 @@ def dbt_arguments(
         arguments += ["--target", target]
     if full_refresh:
         arguments.append("--full-refresh")
-    selectors = lake_selectors(select) if target == LAKE_TARGET else list(select)
+    selectors = (
+        [*lake_selectors(select), *parents] if target == LAKE_TARGET else list(select)
+    )
     for selector in selectors:
         arguments += ["--select", selector]
     return arguments
@@ -397,21 +408,74 @@ def ensure_bronze_tables(
                 raise click.ClickException(msg) from error
 
 
-def lake_model_count(
+@dataclass(frozen=True)
+class LakeNode:
+    """One node ``dbt ls`` listed for a lake selection."""
+
+    name: str
+    resource_type: str
+    fqn: tuple[str, ...]
+
+    @property
+    def is_gold_model(self) -> bool:
+        """Return whether the node is a model of the gold layer."""
+        return self.resource_type == "model" and self.fqn[1:2] == (GOLD_LAYER,)
+
+
+def parse_lake_nodes(output: str) -> list[LakeNode]:
+    """Return the nodes of ``dbt ls --output json`` output, one JSON object a line.
+
+    Raises click.ClickException when a line is not such an object.
+    """
+    nodes: list[LakeNode] = []
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        try:
+            document = json.loads(line)
+            node = LakeNode(
+                name=str(document["name"]),
+                resource_type=str(document["resource_type"]),
+                fqn=tuple(str(part) for part in document["fqn"]),
+            )
+        except (ValueError, KeyError, TypeError) as error:
+            msg = f"dbt ls printed an unexpected line: {line.strip()!r}"
+            raise click.ClickException(msg) from error
+        nodes.append(node)
+    return nodes
+
+
+def gold_parent_selectors(
+    select: Sequence[str], nodes: Sequence[LakeNode]
+) -> list[str]:
+    """Return the selectors adding the lake parents of every selected gold model.
+
+    Empty when nothing is selected, since a full run already builds every parent.
+    """
+    if not select:
+        return []
+    names = sorted({node.name for node in nodes if node.is_gold_model})
+    return [f"{LAKE_TAG},+{name}" for name in names]
+
+
+def lake_nodes(
     lister: DbtLister,
     project_dir: Path,
     select: Sequence[str],
     environment: Mapping[str, str],
-) -> int:
-    """Return how many nodes tagged ``lake`` ``select`` keeps.
+) -> list[LakeNode]:
+    """Return the nodes tagged ``lake`` that ``select`` keeps.
 
-    Raises click.ClickException with dbt's output when it cannot list them.
+    Only stdout is parsed, so warnings dbt prints on stderr do not break the
+    listing. Raises click.ClickException with both streams when it cannot list
+    them.
     """
-    code, output = lister(lake_list_arguments(project_dir, select), environment)
+    code, output, errors = lister(lake_list_arguments(project_dir, select), environment)
     if code != 0:
-        msg = f"dbt could not list the lake models (exit {code}):\n{output.strip()}"
+        printed = "\n".join(text.strip() for text in (output, errors) if text.strip())
+        msg = f"dbt could not list the lake models (exit {code}):\n{printed}"
         raise click.ClickException(msg)
-    return len([line for line in output.splitlines() if line.strip()])
+    return parse_lake_nodes(output)
 
 
 @dataclass(frozen=True)
@@ -433,7 +497,7 @@ def publish_lake_run(
     new_id: IdFactory,
     root: str,
 ) -> None:
-    """Publish the silver files of a lake run that passed every test.
+    """Publish the silver and gold files of a lake run that passed every test.
 
     Raises click.ClickException when the lake cannot be read or written.
     """
@@ -449,7 +513,7 @@ def publish_lake_run(
         msg = f"cannot publish silver run {run_id}: {failure_reason(error)}"
         raise click.ClickException(msg) from error
     if release is None:
-        click.echo(f"run {run_id} wrote no silver file; nothing to publish")
+        click.echo(f"run {run_id} wrote no silver or gold file; nothing to publish")
         return
     click.echo(
         f"published silver run {run_id} as {release.publish_id} "
@@ -500,6 +564,7 @@ def transform_command(
         folder = project_dir or default_project_dir(Path.cwd())
         loaded = settings()
         run_id = lake.new_id()
+        parents: list[str] = []
         if target == LAKE_TARGET:
             environment = lake_environment(
                 loaded, folder, os.environ.get(PREFIX_VARIABLE, "")
@@ -513,7 +578,9 @@ def transform_command(
                 connector,
             )
         if target == LAKE_TARGET:
-            lake_models = lake_model_count(lake.lister, folder, select, environment)
+            nodes = lake_nodes(lake.lister, folder, select, environment)
+            parents = gold_parent_selectors(select, nodes)
+            lake_models = len(nodes)
             if select and not lake_models:
                 names = " ".join(f"'{selector}'" for selector in select)
                 msg = (
@@ -527,7 +594,9 @@ def transform_command(
             if not lake_models:
                 click.echo("no models tagged lake yet; only the bronze views exist")
                 return
-        code = runner(dbt_arguments(folder, full_refresh, select, target), environment)
+        code = runner(
+            dbt_arguments(folder, full_refresh, select, target, parents), environment
+        )
         if code != 0:
             raise SystemExit(code)
         if target == LAKE_TARGET:

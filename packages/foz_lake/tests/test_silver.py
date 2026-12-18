@@ -4,11 +4,18 @@ import json
 from collections.abc import Callable
 
 import pytest
-from foz_lake import KeyExistsError, KeyNotFoundError, current_silver, silver_key
+from foz_lake import (
+    KeyExistsError,
+    KeyNotFoundError,
+    current_silver,
+    gold_key,
+    silver_key,
+)
 from foz_lake.silver import (
     PUBLISH_ATTEMPTS,
     PublishConflictError,
     SilverRelease,
+    gold_run_prefix,
     is_ulid,
     publish_silver,
     published_key,
@@ -71,6 +78,11 @@ def write_run(lake: MemoryLake, run_id: str, *names: str, root: str = "") -> Non
         lake.put_bytes(f"{root}silver/_runs/{run_id}/{name}.parquet", run_id.encode())
 
 
+def write_gold(lake: MemoryLake, run_id: str, *names: str, root: str = "") -> None:
+    for name in names:
+        lake.put_bytes(f"{root}gold/_runs/{run_id}/{name}.parquet", run_id.encode())
+
+
 def published(lake: MemoryLake, root: str = "") -> SilverRelease:
     release = current_silver(lake, root)
     assert release is not None
@@ -79,10 +91,13 @@ def published(lake: MemoryLake, root: str = "") -> SilverRelease:
 
 def test_keys_are_run_scoped_and_validated() -> None:
     assert silver_run_prefix("RUN1") == "silver/_runs/RUN1/"
+    assert gold_run_prefix("RUN1") == "gold/_runs/RUN1/"
     assert published_key(ulid(1)) == f"{PUBLISHED}{ulid(1)}.json"
     for bad in ("", "a/b", "..", "é"):
         with pytest.raises(ValueError, match="ASCII alphanumeric"):
             silver_run_prefix(bad)
+        with pytest.raises(ValueError, match="ASCII alphanumeric"):
+            gold_run_prefix(bad)
     for bad in ("PUB1", "", "0" * 25 + "U", "0" * 25 + "a", "0" * 27):
         with pytest.raises(ValueError, match="ULID"):
             published_key(bad)
@@ -324,3 +339,44 @@ def test_ids_lower_than_the_newest_record_still_publish_both_runs() -> None:
     assert ids == sorted(ids)
     assert all(found > ulid(7) for found in ids if found not in {ulid(1), ulid(7)})
     assert published(lake).publish_id == ids[-1]
+
+
+def test_gold_files_of_a_run_publish_with_its_silver() -> None:
+    lake = MemoryLake()
+    write_run(lake, "RUN1", "pncp/awards", root=ROOT)
+    write_gold(lake, "RUN1", "awards", "company", "deep/x", root=ROOT)
+    assert run_files(lake, "RUN1", ROOT) == {
+        "pncp/awards": "silver/_runs/RUN1/pncp/awards.parquet",
+        "gold/awards": "gold/_runs/RUN1/awards.parquet",
+        "gold/company": "gold/_runs/RUN1/company.parquet",
+    }
+    with pytest.raises(KeyNotFoundError, match="gold file for awards"):
+        gold_key(lake, "awards", ROOT)
+    publish_silver(lake, "RUN1", Ids(), ROOT)
+    assert gold_key(lake, "awards", ROOT) == f"{ROOT}gold/_runs/RUN1/awards.parquet"
+    assert silver_key(lake, "pncp", "awards", ROOT) == (
+        f"{ROOT}silver/_runs/RUN1/pncp/awards.parquet"
+    )
+    with pytest.raises(KeyNotFoundError, match="gold file for sanctions"):
+        gold_key(lake, "sanctions", ROOT)
+
+
+def test_gold_only_runs_publish_and_keep_the_base_silver() -> None:
+    lake = MemoryLake()
+    ids = Ids()
+    write_run(lake, "RUN1", "pncp/awards")
+    publish_silver(lake, "RUN1", ids)
+    write_gold(lake, "RUN2", "awards")
+    release = publish_silver(lake, "RUN2", ids)
+    assert release is not None
+    assert release.files == {
+        "pncp/awards": "silver/_runs/RUN1/pncp/awards.parquet",
+        "gold/awards": "gold/_runs/RUN2/awards.parquet",
+    }
+
+
+def test_a_silver_source_named_gold_is_refused() -> None:
+    lake = MemoryLake()
+    write_run(lake, "RUN1", "gold/awards")
+    with pytest.raises(ValueError, match="clashes"):
+        run_files(lake, "RUN1")
