@@ -91,7 +91,7 @@ QUIET_ENV = {
 }
 
 DbtRunner = Callable[[Sequence[str], Mapping[str, str]], int]
-DbtLister = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str]]
+DbtLister = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str, str]]
 Connector = Callable[[str], Connection[Any]]
 LakeFactory = Callable[[Settings], SilverStore]
 IdFactory = Callable[[], str]
@@ -266,8 +266,8 @@ def run_dbt(arguments: Sequence[str], environment: Mapping[str, str]) -> int:
 
 def list_dbt(
     arguments: Sequence[str], environment: Mapping[str, str]
-) -> tuple[int, str]:
-    """Run dbt and return its exit code and what it printed."""
+) -> tuple[int, str, str]:
+    """Run dbt and return its exit code, its stdout and its stderr."""
     command = [dbt_executable(), *arguments]
     completed = subprocess.run(  # noqa: S603
         command,
@@ -276,7 +276,7 @@ def list_dbt(
         capture_output=True,
         text=True,
     )
-    return completed.returncode, completed.stdout + completed.stderr
+    return completed.returncode, completed.stdout, completed.stderr
 
 
 def lake_selectors(select: Sequence[str]) -> list[str]:
@@ -466,11 +466,14 @@ def lake_nodes(
 ) -> list[LakeNode]:
     """Return the nodes tagged ``lake`` that ``select`` keeps.
 
-    Raises click.ClickException with dbt's output when it cannot list them.
+    Only stdout is parsed, so warnings dbt prints on stderr do not break the
+    listing. Raises click.ClickException with both streams when it cannot list
+    them.
     """
-    code, output = lister(lake_list_arguments(project_dir, select), environment)
+    code, output, errors = lister(lake_list_arguments(project_dir, select), environment)
     if code != 0:
-        msg = f"dbt could not list the lake models (exit {code}):\n{output.strip()}"
+        printed = "\n".join(text.strip() for text in (output, errors) if text.strip())
+        msg = f"dbt could not list the lake models (exit {code}):\n{printed}"
         raise click.ClickException(msg)
     return parse_lake_nodes(output)
 

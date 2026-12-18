@@ -85,17 +85,18 @@ def node_line(name: str, resource_type: str, *fqn: str) -> str:
 
 
 class FakeLister:
-    def __init__(self, output: str = "", code: int = 0) -> None:
+    def __init__(self, output: str = "", code: int = 0, errors: str = "") -> None:
         output = output or node_line("lake_smoke", "model", "lake_smoke")
         self.output = output
+        self.errors = errors
         self.code = code
         self.calls: list[list[str]] = []
 
     def __call__(
         self, arguments: Sequence[str], environment: Mapping[str, str]
-    ) -> tuple[int, str]:
+    ) -> tuple[int, str, str]:
         self.calls.append(list(arguments))
-        return self.code, self.output
+        return self.code, self.output, self.errors
 
 
 class MemoryLake:
@@ -435,11 +436,26 @@ def test_an_unexpected_listing_stops_the_command() -> None:
 
 def test_a_failing_listing_stops_the_command() -> None:
     fake = FakeDbt()
-    lister = FakeLister(output="boom", code=2)
+    lister = FakeLister(output="boom", code=2, errors="Compilation Error: bad")
     result = CliRunner().invoke(lake_command(fake, lister=lister), LAKE_ARGUMENTS)
     assert result.exit_code == 1
     assert "boom" in result.output
+    assert "Compilation Error: bad" in result.output
     assert not fake.calls
+
+
+def test_warnings_on_stderr_do_not_break_the_listing() -> None:
+    fake = FakeDbt()
+    lister = FakeLister(
+        output=node_line("company", "model", "gold", "company"),
+        errors="[WARNING]: Deprecated functionality\nnot json at all\n",
+    )
+    result = CliRunner().invoke(
+        lake_command(fake, lister=lister), [*LAKE_ARGUMENTS, "--select", "gold"]
+    )
+    assert result.exit_code == 0, result.output
+    build = [call for call, _ in fake.calls if call[0] == "build"]
+    assert build_selectors(build[0]) == ["tag:lake,gold", "tag:lake,+company"]
 
 
 def test_lake_build_runs_after_the_views_succeed() -> None:
