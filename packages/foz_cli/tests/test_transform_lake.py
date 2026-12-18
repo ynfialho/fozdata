@@ -488,7 +488,9 @@ def plain_project(tmp_path: Path) -> Path:
     shutil.copytree(PROJECT, copy, ignore=shutil.ignore_patterns("target", "logs"))
     config = copy / "dbt_project.yml"
     text = config.read_text()
-    untagged = text.replace("      pncp:\n        +tags: [lake]\n", "")
+    untagged = text.replace("      pncp:\n        +tags: [lake]\n", "").replace(
+        "      receita_cnpj:\n        +tags: [lake]\n", ""
+    )
     assert untagged != text
     config.write_text(untagged)
     return copy
