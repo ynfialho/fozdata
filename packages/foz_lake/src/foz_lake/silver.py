@@ -31,15 +31,21 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
-from foz_lake.client import KeyNotFoundError
+from foz_common.logging import get_logger
+
+from foz_lake.client import KeyExistsError, KeyNotFoundError
 
 SILVER_RUNS = "silver/_runs/"
 SILVER_PUBLISHED = "silver/_published/"
 PUBLISHED_SUFFIX = ".json"
 PARQUET_SUFFIX = ".parquet"
-ULID_ALPHABET = frozenset("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+ULID_DIGITS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+ULID_ALPHABET = frozenset(ULID_DIGITS)
 ULID_LENGTH = 26
+ULID_BITS = 5
 PUBLISH_ATTEMPTS = 5
+
+logger = get_logger(__name__)
 
 
 class PublishConflictError(Exception):
@@ -87,6 +93,28 @@ def is_ulid(value: str) -> bool:
     return len(value) == ULID_LENGTH and set(value) <= ULID_ALPHABET
 
 
+def ulid_after(value: str) -> str:
+    """Return the ULID one above value, so ids stay increasing in one millisecond.
+
+    Raises ValueError when value is not a ULID or is the largest one.
+    """
+    if not is_ulid(value):
+        msg = f"not a ULID: {value!r}"
+        raise ValueError(msg)
+    number = 0
+    for character in value:
+        number = (number << ULID_BITS) | ULID_DIGITS.index(character)
+    number += 1
+    if number >> (ULID_BITS * ULID_LENGTH):
+        msg = "no ULID above the largest one"
+        raise ValueError(msg)
+    mask = (1 << ULID_BITS) - 1
+    return "".join(
+        ULID_DIGITS[(number >> (ULID_BITS * shift)) & mask]
+        for shift in reversed(range(ULID_LENGTH))
+    )
+
+
 def silver_run_prefix(run_id: str) -> str:
     """Return the key prefix holding every silver file of one run."""
     if not (run_id and run_id.isascii() and run_id.isalnum()):
@@ -110,20 +138,21 @@ def _published_id(key: str) -> str | None:
     return stem
 
 
-def _release(data: bytes, key: str) -> SilverRelease:
-    try:
-        document = json.loads(data)
-        files = document["files"]
-        base = document.get("base")
-        release = SilverRelease(
-            publish_id=str(document["publish_id"]),
-            run_id=str(document["run_id"]),
-            files={str(name): str(path) for name, path in files.items()},
-            base=None if base is None else str(base),
-        )
-    except (ValueError, KeyError, TypeError, AttributeError) as error:
-        msg = f"silver publication record {key} is malformed: {error}"
-        raise ValueError(msg) from error
+def _release(data: bytes, publish_id: str) -> SilverRelease:
+    document = json.loads(data)
+    files = document["files"]
+    base = document.get("base")
+    release = SilverRelease(
+        publish_id=str(document["publish_id"]),
+        run_id=str(document["run_id"]),
+        files={str(name): str(path) for name, path in files.items()},
+        base=None if base is None else str(base),
+    )
+    if release.publish_id != publish_id or not (
+        base is None or is_ulid(release.base or "")
+    ):
+        msg = "publish_id or base does not match the record key"
+        raise ValueError(msg)
     return release
 
 
@@ -135,21 +164,32 @@ def _published_ids(lake: SilverStore, root: str) -> list[str]:
     )
 
 
-def _read(lake: SilverStore, publish_id: str, root: str) -> SilverRelease:
+def _read(lake: SilverStore, publish_id: str, root: str) -> SilverRelease | None:
     key = f"{root}{published_key(publish_id)}"
-    return _release(lake.get_bytes(key), key)
+    try:
+        return _release(lake.get_bytes(key), publish_id)
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        logger.warning(
+            "skipping malformed silver publication record %s: %s", key, error
+        )
+    return None
+
+
+def _newest(lake: SilverStore, ids: Sequence[str], root: str) -> SilverRelease | None:
+    for publish_id in reversed(ids):
+        release = _read(lake, publish_id, root)
+        if release is not None:
+            return release
+    return None
 
 
 def current_silver(lake: SilverStore, root: str = "") -> SilverRelease | None:
-    """Return the latest published silver release, or None before the first.
+    """Return the newest valid published silver release, or None before the first.
 
-    ``root`` is a key prefix the release lives under ("" in production). Raises
-    ValueError when the latest publication record is malformed.
+    ``root`` is a key prefix the release lives under ("" in production).
+    Records that cannot be read as a release are logged and skipped.
     """
-    found = _published_ids(lake, root)
-    if not found:
-        return None
-    return _read(lake, found[-1], root)
+    return _newest(lake, _published_ids(lake, root), root)
 
 
 def silver_key(lake: SilverStore, source: str, dataset: str, root: str = "") -> str:
@@ -181,11 +221,12 @@ def _missed(
     lake: SilverStore, mine: SilverRelease, written: set[str], root: str
 ) -> bool:
     floor = mine.base or ""
-    others = {
-        found: _read(lake, found, root).base
-        for found in _published_ids(lake, root)
-        if found > floor and found not in written
-    }
+    others: dict[str, str | None] = {}
+    for publish_id in _published_ids(lake, root):
+        if publish_id > floor and publish_id not in written:
+            release = _read(lake, publish_id, root)
+            if release is not None:
+                others[publish_id] = release.base
 
     def built_on_mine(publish_id: str | None) -> bool:
         while publish_id is not None and publish_id > floor:
@@ -194,18 +235,13 @@ def _missed(
             publish_id = others.get(publish_id)
         return False
 
-    return any(not built_on_mine(found) for found in others)
+    return any(not built_on_mine(publish_id) for publish_id in others)
 
 
-def _newest_other(
-    lake: SilverStore, written: set[str], root: str
-) -> SilverRelease | None:
-    found = [
-        publish_id
-        for publish_id in _published_ids(lake, root)
-        if publish_id not in written
-    ]
-    return _read(lake, found[-1], root) if found else None
+def _next_id(new_id: Callable[[], str], found: Sequence[str], written: set[str]) -> str:
+    candidate = new_id()
+    top = max([*found, *written], default="")
+    return candidate if candidate > top else ulid_after(top)
 
 
 def publish_silver(
@@ -217,26 +253,42 @@ def publish_silver(
     """Publish the files a run wrote on top of the current release.
 
     Returns the new release, or None when the run wrote no silver file. Each
-    record is a new key named by ``new_id()``, a ULID. When a concurrent
-    publish slipped past this one, the merge is redone on top of the newest
-    record this call did not write; raises PublishConflictError after
-    PUBLISH_ATTEMPTS tries.
+    record is a new key named by a ULID above every record listed or written
+    so far: ``new_id()``, or one above the largest when that is not higher.
+    The publish is done when every valid record after its base, the newest
+    included, is its own or built on it; otherwise the merge is redone on top of the
+    newest valid record this call did not write. An id another publisher took
+    first counts as a lost race too. Raises PublishConflictError
+    after PUBLISH_ATTEMPTS tries.
     """
     built = run_files(lake, run_id, root)
     if not built:
         return None
     written: set[str] = set()
     for _ in range(PUBLISH_ATTEMPTS):
-        previous = _newest_other(lake, written, root)
+        found = _published_ids(lake, root)
+        previous = _newest(
+            lake,
+            [publish_id for publish_id in found if publish_id not in written],
+            root,
+        )
         files = dict(previous.files) if previous is not None else {}
         files.update(built)
         release = SilverRelease(
-            publish_id=new_id(),
+            publish_id=_next_id(new_id, found, written),
             run_id=run_id,
             files=files,
             base=None if previous is None else previous.publish_id,
         )
-        lake.put_bytes(f"{root}{published_key(release.publish_id)}", release.to_json())
+        try:
+            lake.put_bytes(
+                f"{root}{published_key(release.publish_id)}", release.to_json()
+            )
+        except KeyExistsError:
+            logger.warning(
+                "silver publish id %s was taken; retrying", release.publish_id
+            )
+            continue
         written.add(release.publish_id)
         if not _missed(lake, release, written, root):
             return release

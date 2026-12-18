@@ -431,9 +431,15 @@ def test_a_build_that_writes_nothing_publishes_nothing() -> None:
     assert not lake.objects
 
 
+class RefusingLake(MemoryLake):
+    def put_bytes(self, key: str, data: bytes) -> None:
+        if key.startswith("silver/_published/"):
+            raise KeyExistsError(key)
+        super().put_bytes(key, data)
+
+
 def test_a_lake_that_refuses_the_record_fails_the_command() -> None:
-    lake = MemoryLake()
-    lake.objects[f"silver/_published/{ULID_2}.json"] = b"other"
+    lake = RefusingLake()
     result = CliRunner().invoke(
         lake_command(WritingDbt(lake), lake=lake), LAKE_ARGUMENTS
     )

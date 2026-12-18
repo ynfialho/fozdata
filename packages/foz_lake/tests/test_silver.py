@@ -14,6 +14,7 @@ from foz_lake.silver import (
     published_key,
     run_files,
     silver_run_prefix,
+    ulid_after,
 )
 
 ROOT = "tests/r/"
@@ -179,22 +180,56 @@ def test_keys_that_are_not_ulid_records_are_ignored(name: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "record", [b"not json", b"[]", b'{"run_id": "R"}', b'{"files": [1]}']
+    "record",
+    [
+        b"not json",
+        b"[]",
+        b'{"run_id": "R"}',
+        b'{"files": [1]}',
+        b'{"publish_id": "00000000000000000000000001", "run_id": "R", "files": {}}',
+    ],
 )
-def test_a_malformed_record_is_reported(record: bytes) -> None:
+def test_a_malformed_newest_record_is_skipped(
+    record: bytes, caplog: pytest.LogCaptureFixture
+) -> None:
     lake = MemoryLake()
+    write_run(lake, "RUN1", "pncp/awards")
+    publish_silver(lake, "RUN1", Ids())
     lake.put_bytes(f"{PUBLISHED}{ulid(9)}.json", record)
-    with pytest.raises(ValueError, match=rf"{ulid(9)}\.json is malformed"):
-        current_silver(lake)
+    assert published(lake).publish_id == ulid(1)
+    assert f"{ulid(9)}.json" in caplog.text
+    write_run(lake, "RUN2", "pncp/contracts")
+    release = publish_silver(lake, "RUN2", Ids())
+    assert release is not None
+    assert release.publish_id == ulid_after(ulid(9))
+    assert release.base == ulid(1)
+    assert set(published(lake).files) == {"pncp/awards", "pncp/contracts"}
+
+
+def test_only_malformed_records_read_as_nothing_published() -> None:
+    lake = MemoryLake()
+    lake.put_bytes(f"{PUBLISHED}{ulid(9)}.json", b"not json")
+    assert current_silver(lake) is None
 
 
 def test_a_publication_record_is_never_replaced() -> None:
     lake = MemoryLake()
     write_run(lake, "RUN1", "pncp/awards")
     lake.put_bytes(f"{PUBLISHED}{ulid(1)}.json", b"{}")
-    with pytest.raises((KeyExistsError, ValueError)):
-        publish_silver(lake, "RUN1", lambda: ulid(1))
+    release = publish_silver(lake, "RUN1", lambda: ulid(1))
+    assert release is not None
+    assert release.publish_id == ulid(2)
     assert lake.get_bytes(f"{PUBLISHED}{ulid(1)}.json") == b"{}"
+
+
+def test_ulid_after_counts_in_crockford_base32() -> None:
+    assert ulid_after(ulid(1)) == ulid(2)
+    assert ulid_after("0" * 25 + "9") == "0" * 25 + "A"
+    assert ulid_after("0" * 25 + "Z") == "0" * 24 + "10"
+    with pytest.raises(ValueError, match="largest"):
+        ulid_after("Z" * 26)
+    with pytest.raises(ValueError, match="not a ULID"):
+        ulid_after("PUB1")
 
 
 def concurrent_lake() -> tuple[InterleavedLake, Ids]:
@@ -268,3 +303,24 @@ def test_endless_races_give_up() -> None:
     with pytest.raises(PublishConflictError, match="RUNA"):
         publish_silver(racing, "RUNA", ids)
     assert len(racing.list(PUBLISHED)) == 1 + 2 * PUBLISH_ATTEMPTS
+
+
+def test_ids_lower_than_the_newest_record_still_publish_both_runs() -> None:
+    lake, _ = concurrent_lake()
+    newest = SilverRelease(ulid(7), "RUN0", published(lake).files, base=ulid(1))
+    lake.put_bytes(published_key(ulid(7)), newest.to_json())
+
+    def same_millisecond() -> str:
+        return ulid(3)
+
+    lake.meanwhile = lambda: publish_silver(lake, "RUNB", same_millisecond)
+    release = publish_silver(lake, "RUNA", same_millisecond)
+    assert release is not None
+    assert_both_runs_are_current(lake)
+    ids = [
+        key.removeprefix(PUBLISHED).removesuffix(".json")
+        for key in lake.list(PUBLISHED)
+    ]
+    assert ids == sorted(ids)
+    assert all(found > ulid(7) for found in ids if found not in {ulid(1), ulid(7)})
+    assert published(lake).publish_id == ids[-1]
