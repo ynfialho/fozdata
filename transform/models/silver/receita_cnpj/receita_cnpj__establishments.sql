@@ -1,30 +1,35 @@
+{{ config(
+    materialized=silver_materialization(), location=silver_location()
+) }}
+
 with latest as (
     {{ latest_version(
         'receita_cnpj__establishments',
-        "bronze.payload ->> 'cnpj_basico', "
-        ~ "bronze.payload ->> 'cnpj_ordem', "
-        ~ "bronze.payload ->> 'cnpj_dv'"
+        payload_text('cnpj_basico', 'bronze')
+        ~ ', ' ~ payload_text('cnpj_ordem', 'bronze')
+        ~ ', ' ~ payload_text('cnpj_dv', 'bronze')
     ) }}
 )
 
 select
     {{ cnpj(
-        "(latest.payload ->> 'cnpj_basico') "
-        ~ "|| (latest.payload ->> 'cnpj_ordem') "
-        ~ "|| (latest.payload ->> 'cnpj_dv')"
+        payload_text('cnpj_basico', 'latest')
+        ~ ' || ' ~ payload_text('cnpj_ordem', 'latest')
+        ~ ' || ' ~ payload_text('cnpj_dv', 'latest')
     ) }} as cnpj,
-    latest.payload ->> 'cnpj_basico' as cnpj_root,
-    latest.payload ->> 'identificador_matriz_filial' = '1' as is_headquarters,
-    {{ without_person_id("latest.payload ->> 'nome_fantasia'") }} as trade_name,
-    latest.payload ->> 'situacao_cadastral' as registration_status_code,
-    {{ compact_date("latest.payload ->> 'data_situacao_cadastral'") }}
+    {{ payload_text('cnpj_basico', 'latest') }} as cnpj_root,
+    {{ payload_text('identificador_matriz_filial', 'latest') }} = '1'
+        as is_headquarters,
+    {{ without_person_id(payload_text('nome_fantasia', 'latest')) }} as trade_name,
+    {{ payload_text('situacao_cadastral', 'latest') }} as registration_status_code,
+    {{ compact_date(payload_text('data_situacao_cadastral', 'latest')) }}
         as registration_status_date,
-    {{ compact_date("latest.payload ->> 'data_inicio_atividade'") }}
+    {{ compact_date(payload_text('data_inicio_atividade', 'latest')) }}
         as activity_started_at,
-    latest.payload ->> 'cnae_fiscal_principal' as main_cnae,
-    latest.payload ->> 'cep' as cep,
-    latest.payload ->> 'uf' as uf,
-    latest.payload ->> 'municipio' as receita_municipality_code,
+    {{ payload_text('cnae_fiscal_principal', 'latest') }} as main_cnae,
+    {{ payload_text('cep', 'latest') }} as cep,
+    {{ payload_text('uf', 'latest') }} as uf,
+    {{ payload_text('municipio', 'latest') }} as receita_municipality_code,
     latest.partition_key,
     latest.run_id,
     latest.loaded_at

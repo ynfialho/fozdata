@@ -61,7 +61,10 @@ class ParityCase:
         return FIXTURES / f"{self.source}_bronze.ndjson"
 
 
-CASES = [ParityCase(source="pncp", select="silver.pncp")]
+CASES = [
+    ParityCase(source="pncp", select="silver.pncp"),
+    ParityCase(source="receita_cnpj", select="silver.receita_cnpj"),
+]
 Rows = list[tuple[Any, ...]]
 
 
