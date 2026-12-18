@@ -1,26 +1,35 @@
+{{ config(
+    materialized=silver_materialization(), location=silver_location()
+) }}
+
 with latest as (
-    {{ latest_version('cgu_sanctions__ceis', "bronze.payload ->> 'id'") }}
+    {{ latest_version(
+        'cgu_sanctions__ceis', payload_text('id', 'bronze')
+    ) }}
 )
 
 select
-    'ceis:' || (latest.payload ->> 'id') as sanction_id,
-    latest.payload ->> 'id' as source_record_id,
+    'ceis:' || ({{ payload_text('id', 'latest') }}) as sanction_id,
+    {{ payload_text('id', 'latest') }} as source_record_id,
     'CEIS' as sanction_list,
-    {{ cnpj("latest.payload #>> '{sancionado,codigoFormatado}'") }}
+    {{ cnpj(payload_text(['sancionado', 'codigoFormatado'], 'latest')) }}
         as supplier_cnpj,
-    {{ without_person_id("latest.payload #>> '{sancionado,nome}'") }}
+    {{ without_person_id(payload_text(['sancionado', 'nome'], 'latest')) }}
         as supplier_name,
-    latest.payload #>> '{tipoSancao,descricaoResumida}' as sanction_type,
-    {{ without_person_id("latest.payload #>> '{tipoSancao,descricaoPortal}'") }}
-        as sanction_description,
-    {{ without_person_id("latest.payload #>> '{orgaoSancionador,nome}'") }}
-        as sanctioning_body,
-    latest.payload #>> '{orgaoSancionador,siglaUf}' as sanctioning_uf,
-    {{ without_valid_person_id("latest.payload ->> 'numeroProcesso'") }}
+    {{ payload_text(['tipoSancao', 'descricaoResumida'], 'latest') }}
+        as sanction_type,
+    {{ without_person_id(
+        payload_text(['tipoSancao', 'descricaoPortal'], 'latest')
+    ) }} as sanction_description,
+    {{ without_person_id(
+        payload_text(['orgaoSancionador', 'nome'], 'latest')
+    ) }} as sanctioning_body,
+    {{ payload_text(['orgaoSancionador', 'siglaUf'], 'latest') }} as sanctioning_uf,
+    {{ without_valid_person_id(payload_text('numeroProcesso', 'latest')) }}
         as process_number,
-    {{ day_month_year("latest.payload ->> 'dataInicioSancao'") }} as starts_at,
-    {{ day_month_year("latest.payload ->> 'dataFimSancao'") }} as ends_at,
-    {{ day_month_year("latest.payload ->> 'dataPublicacaoSancao'") }}
+    {{ day_month_year(payload_text('dataInicioSancao', 'latest')) }} as starts_at,
+    {{ day_month_year(payload_text('dataFimSancao', 'latest')) }} as ends_at,
+    {{ day_month_year(payload_text('dataPublicacaoSancao', 'latest')) }}
         as published_at,
     null::numeric as fine_value,
     latest.partition_key,
