@@ -24,6 +24,7 @@ from foz_bronze.ddl import table_name
 from foz_bronze.parquet import BronzeParquet, dataset_path
 from foz_cli.transform import (
     QUIET_ENV,
+    LakeTools,
     dbt_arguments,
     lake_environment,
     lake_prefix,
@@ -33,6 +34,7 @@ from foz_cli.transform import (
 from foz_common.settings import Settings
 from foz_common.types import Partition
 from foz_ingest.registry import Registry, load_registry
+from foz_lake import KeyExistsError, KeyNotFoundError, current_silver
 from psycopg import Connection
 
 REPO = Path(__file__).resolve().parents[3]
@@ -87,6 +89,48 @@ class FakeLister:
         return self.code, self.output
 
 
+class MemoryLake:
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+
+    def put_bytes(self, key: str, data: bytes) -> None:
+        if key in self.objects and self.objects[key] != data:
+            raise KeyExistsError(key)
+        self.objects[key] = data
+
+    def get_bytes(self, key: str) -> bytes:
+        if key not in self.objects:
+            raise KeyNotFoundError(key)
+        return self.objects[key]
+
+    def list(self, prefix: str) -> list[str]:
+        return sorted(key for key in self.objects if key.startswith(prefix))
+
+
+class Ids:
+    def __init__(self) -> None:
+        self.count = 0
+
+    def __call__(self) -> str:
+        self.count += 1
+        return f"ID{self.count:04d}"
+
+
+class WritingDbt(FakeDbt):
+    def __init__(self, lake: MemoryLake, code: int = 0) -> None:
+        super().__init__(code)
+        self.lake = lake
+
+    def __call__(self, arguments: Sequence[str], environment: Mapping[str, str]) -> int:
+        if arguments[0] == "build":
+            prefix = environment["FOZ_DBT_LAKE_PREFIX"]
+            run_id = environment["FOZ_DBT_LAKE_RUN_ID"]
+            self.lake.put_bytes(
+                f"{prefix}silver/_runs/{run_id}/pncp/procurements.parquet", b"x"
+            )
+        return super().__call__(arguments, environment)
+
+
 def lake_settings(**overrides: str | None) -> Settings:
     values = {
         "lake_endpoint_url": "http://minio.local:9000",
@@ -119,10 +163,11 @@ def lake_command(
     runner: FakeDbt,
     settings: Callable[[], Settings] = lake_settings,
     lister: FakeLister | None = None,
+    lake: MemoryLake | None = None,
 ) -> Any:
-    return transform_command(
-        runner, settings, never_registered, never_connected, lister or FakeLister()
-    )
+    store = lake or MemoryLake()
+    tools = LakeTools(lister or FakeLister(), lambda _: store, Ids())
+    return transform_command(runner, settings, never_registered, never_connected, tools)
 
 
 def test_lake_environment_maps_the_lake_settings(tmp_path: Path) -> None:
@@ -342,6 +387,56 @@ def test_lake_build_runs_after_the_views_succeed() -> None:
     fake = FakeDbt()
     CliRunner().invoke(lake_command(fake), LAKE_ARGUMENTS)
     assert [call[0][0] for call in fake.calls] == ["run-operation", "build"]
+
+
+def test_every_dbt_call_of_a_lake_run_gets_the_same_run_id() -> None:
+    fake = FakeDbt()
+    CliRunner().invoke(lake_command(fake), LAKE_ARGUMENTS)
+    assert {call[1]["FOZ_DBT_LAKE_RUN_ID"] for call in fake.calls} == {"ID0001"}
+
+
+def test_a_passing_build_publishes_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FOZ_DBT_LAKE_PREFIX", "tests/x")
+    lake = MemoryLake()
+    result = CliRunner().invoke(
+        lake_command(WritingDbt(lake), lake=lake), LAKE_ARGUMENTS
+    )
+    assert result.exit_code == 0, result.output
+    assert "published silver run ID0001 as ID0002" in result.output
+    release = current_silver(lake, "tests/x/")
+    assert release is not None
+    assert release.run_id == "ID0001"
+    assert release.files == {
+        "pncp/procurements": "silver/_runs/ID0001/pncp/procurements.parquet"
+    }
+
+
+def test_a_failing_build_publishes_nothing() -> None:
+    lake = MemoryLake()
+    result = CliRunner().invoke(
+        lake_command(WritingDbt(lake, code=1), lake=lake), LAKE_ARGUMENTS
+    )
+    assert result.exit_code == 1
+    assert current_silver(lake) is None
+    assert not lake.list("silver/_published/")
+
+
+def test_a_build_that_writes_nothing_publishes_nothing() -> None:
+    lake = MemoryLake()
+    result = CliRunner().invoke(lake_command(FakeDbt(), lake=lake), LAKE_ARGUMENTS)
+    assert result.exit_code == 0, result.output
+    assert "nothing to publish" in result.output
+    assert not lake.objects
+
+
+def test_a_lake_that_refuses_the_record_fails_the_command() -> None:
+    lake = MemoryLake()
+    lake.objects["silver/_published/ID0002.json"] = b"other"
+    result = CliRunner().invoke(
+        lake_command(WritingDbt(lake), lake=lake), LAKE_ARGUMENTS
+    )
+    assert result.exit_code == 1
+    assert "cannot publish silver run ID0001" in result.output
 
 
 def test_lake_views_arguments_name_the_operation_and_target() -> None:

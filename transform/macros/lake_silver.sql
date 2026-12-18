@@ -5,7 +5,23 @@
             'silver model ' ~ model_name ~ ' must be named <source>__<dataset>'
         ) -%}
     {%- endif -%}
-    {{ return(lake_root() ~ 'silver/' ~ parts[0] ~ '/' ~ parts[1] ~ '.parquet') }}
+    {{ return(
+        lake_root() ~ 'silver/_runs/' ~ lake_run_id() ~ '/'
+        ~ parts[0] ~ '/' ~ parts[1] ~ '.parquet'
+    ) }}
+{%- endmacro %}
+
+{% macro lake_run_id() -%}
+    {%- set run_id = env_var('FOZ_DBT_LAKE_RUN_ID', '') -%}
+    {%- if not run_id and not execute -%}
+        {{ return('unparsed') }}
+    {%- endif -%}
+    {%- if not modules.re.fullmatch('[A-Za-z0-9]+', run_id) -%}
+        {%- do exceptions.raise_compiler_error(
+            'FOZ_DBT_LAKE_RUN_ID must be ASCII alphanumeric; run foz transform --target lake'
+        ) -%}
+    {%- endif -%}
+    {{ return(run_id) }}
 {%- endmacro %}
 
 {% macro silver_materialization() -%}

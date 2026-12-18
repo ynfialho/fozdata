@@ -20,6 +20,13 @@ that matches no lake model fails the command. dbt never installs an
 extension: httpfs must already be in the extension directory, as
 ``python -m foz_lake.duckdb_extensions`` leaves it.
 
+Each lake run gets a run id (a ULID), passed to dbt as FOZ_DBT_LAKE_RUN_ID,
+and its models write under ``silver/_runs/<run_id>/``, where no reader looks.
+Only when ``dbt build`` exits 0, so every model and test passed, does the
+command write a new publication record under ``silver/_published/`` that
+points readers at the run's files (see ``foz_lake.silver``). A failed run
+publishes nothing and readers keep the last good release.
+
 The dbt project lives in ``transform/`` at the repository root. Its profile
 reads the connection from FOZ_DBT_* variables, which this command derives
 from FOZ_DATABASE_URL, so the password never sits in a file. dbt's usage
@@ -28,20 +35,26 @@ tracking and version check are turned off: a transform never calls out.
 
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 import click
 import psycopg
+from botocore.exceptions import BotoCoreError, ClientError
 from foz_bronze.ddl import ensure_table, table_name
 from foz_bronze.loader import connect
 from foz_common.settings import Settings
 from foz_ingest.registry import Registry, load_registry
+from foz_ingest.runner import ULID_RANDOM_BITS, new_run_id, utc_now
+from foz_lake import KeyExistsError, LakeClient, publish_silver
+from foz_lake.silver import SilverStore
 from psycopg import Connection
 
 DBT_PROJECT = Path("transform")
@@ -63,6 +76,7 @@ LAKE_TAG = "tag:lake"
 LAKE_OPERATION = "create_lake_bronze_views"
 LAKE_DATABASE = Path("target") / "lake.duckdb"
 PREFIX_VARIABLE = "FOZ_DBT_LAKE_PREFIX"
+RUN_ID_VARIABLE = "FOZ_DBT_LAKE_RUN_ID"
 PREFIX_PATTERN = re.compile(r"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*/?")
 QUIET_ENV = {
     "DO_NOT_TRACK": "1",
@@ -73,6 +87,18 @@ QUIET_ENV = {
 DbtRunner = Callable[[Sequence[str], Mapping[str, str]], int]
 DbtLister = Callable[[Sequence[str], Mapping[str, str]], tuple[int, str]]
 Connector = Callable[[str], Connection[Any]]
+LakeFactory = Callable[[Settings], SilverStore]
+IdFactory = Callable[[], str]
+
+
+def new_lake_id() -> str:
+    """Return a fresh ULID for a lake run or publication."""
+    return new_run_id(utc_now(), secrets.randbits(ULID_RANDOM_BITS))
+
+
+def lake_client(settings: Settings) -> SilverStore:
+    """Return the lake client the publication record is written with."""
+    return LakeClient.from_settings(settings)
 
 
 def dbt_environment(database_url: str) -> dict[str, str]:
@@ -388,14 +414,50 @@ def lake_model_count(
     return len([line for line in output.splitlines() if line.strip()])
 
 
+@dataclass(frozen=True)
+class LakeTools:
+    """What the lake target needs besides dbt: a lister, the lake and ids."""
+
+    lister: DbtLister = list_dbt
+    store: LakeFactory = lake_client
+    new_id: IdFactory = new_lake_id
+
+
+LAKE_TOOLS = LakeTools()
+
+
+def publish_lake_run(
+    lake: LakeFactory,
+    settings: Settings,
+    run_id: str,
+    publish_id: str,
+    root: str,
+) -> None:
+    """Publish the silver files of a lake run that passed every test.
+
+    Raises click.ClickException when the lake cannot be read or written.
+    """
+    try:
+        release = publish_silver(lake(settings), run_id, publish_id, root)
+    except (BotoCoreError, ClientError, KeyExistsError, ValueError) as error:
+        msg = f"cannot publish silver run {run_id}: {failure_reason(error)}"
+        raise click.ClickException(msg) from error
+    if release is None:
+        click.echo(f"run {run_id} wrote no silver file; nothing to publish")
+        return
+    click.echo(
+        f"published silver run {run_id} as {publish_id} ({len(release.files)} datasets)"
+    )
+
+
 def transform_command(
     runner: DbtRunner = run_dbt,
     settings: Callable[[], Settings] = Settings.load,
     registry: Callable[[], Registry] = load_registry,
     connector: Connector = connect,
-    lister: DbtLister = list_dbt,
+    lake: LakeTools = LAKE_TOOLS,
 ) -> click.Command:
-    """Build the ``foz transform`` command over a dbt runner and lister."""
+    """Build the ``foz transform`` command over a dbt runner and the lake tools."""
 
     @click.command(name="transform")
     @click.option(
@@ -430,10 +492,12 @@ def transform_command(
         """Build silver and gold from bronze with dbt build, tests included."""
         folder = project_dir or default_project_dir(Path.cwd())
         loaded = settings()
+        run_id = lake.new_id()
         if target == LAKE_TARGET:
             environment = lake_environment(
                 loaded, folder, os.environ.get(PREFIX_VARIABLE, "")
             )
+            environment[RUN_ID_VARIABLE] = run_id
         else:
             environment = dbt_environment(loaded.database_url)
             ensure_bronze_tables(
@@ -442,7 +506,7 @@ def transform_command(
                 connector,
             )
         if target == LAKE_TARGET:
-            lake_models = lake_model_count(lister, folder, select, environment)
+            lake_models = lake_model_count(lake.lister, folder, select, environment)
             if select and not lake_models:
                 names = " ".join(f"'{selector}'" for selector in select)
                 msg = (
@@ -459,5 +523,9 @@ def transform_command(
         code = runner(dbt_arguments(folder, full_refresh, select, target), environment)
         if code != 0:
             raise SystemExit(code)
+        if target == LAKE_TARGET:
+            publish_lake_run(
+                lake.store, loaded, run_id, lake.new_id(), environment[PREFIX_VARIABLE]
+            )
 
     return transform
