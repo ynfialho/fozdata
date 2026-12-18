@@ -15,7 +15,7 @@ from typing import Any
 
 import click
 
-from foz_cli.verify import api_route, bronze_table, page, source_dataset
+from foz_cli.verify import api_route, bronze_table, gold_table, page, source_dataset
 from foz_cli.verify.context import (
     FAILED,
     Context,
@@ -44,6 +44,7 @@ from foz_cli.verify.schema import (
     SOURCE_DATASET,
     ApiRouteItem,
     BronzeTableItem,
+    GoldTableItem,
     Item,
     PageItem,
     SourceDatasetItem,
@@ -69,6 +70,8 @@ def run_item(item: Item, context: Context, *, live: bool = False) -> Outcome:
             return source_dataset.check(item, context, live=live)
         case BronzeTableItem():
             return bronze_table.check(item, context)
+        case GoldTableItem():
+            return gold_table.check(item, context)
         case ApiRouteItem():
             return api_route.check(item, context)
         case PageItem():

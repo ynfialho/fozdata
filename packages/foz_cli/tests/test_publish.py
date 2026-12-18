@@ -1,0 +1,594 @@
+"""Tests for ``foz publish``: gold candidates on MinIO to a scratch gold table.
+
+Every test writes its candidates under a unique lake prefix and publishes into
+its own ``gold.p<hex>`` table on the compose Postgres, so tests never share
+rows, sequences or batch records.
+"""
+
+import json
+import uuid
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import pytest
+from click.testing import CliRunner
+from fake_source.database import connect_postgres
+from fake_source.lake import minio_settings
+from foz_cli.publish import (
+    MassDeleteError,
+    Publisher,
+    PublishError,
+    PublishResult,
+    PublishTools,
+    Stores,
+    UncommittedBatchError,
+    hot_condition,
+    publish_command,
+)
+from foz_cli.transform import PREFIX_VARIABLE, new_lake_id
+from foz_common.settings import Settings
+from foz_datasets.registry import DatasetRegistry, DatasetSpec, HotWindow
+from foz_lake import LakeClient, publish_silver
+from foz_lake.duckdb import connect, lake_url
+from foz_lake.history import (
+    ABANDONED,
+    COMMITTED,
+    batch_records,
+    staging_batches,
+    staging_key,
+)
+from psycopg import Connection, sql
+
+FIELDS = ("item_id", "label", "event_date", "source_name", "source_record_id", "run_id")
+EXIT_FAILED = 1
+EXIT_USAGE = 2
+TWO = 2
+THREE = 3
+SEEDED_ID = 5
+SEQUENCE_START = 40
+
+HISTORY_ROW_ID = 7
+Row = tuple[str, str | None, date | None]
+CANDIDATE_COLUMNS = (
+    "select item_id, label, event_date, 'fake' as source_name, "
+    "item_id as source_record_id, 'r1' as run_id, "
+    "md5(coalesce(label, '~') || coalesce(event_date::varchar, '~')) as row_hash"
+)
+CANDIDATES = f"copy ({CANDIDATE_COLUMNS} from rows) to ? (format parquet)"
+VERSIONS = (
+    f"copy ({CANDIDATE_COLUMNS}, {HISTORY_ROW_ID}::bigint as row_id, "
+    "now() as updated_at, null::timestamptz as deleted_at from rows) "
+    "to ? (format parquet)"
+)
+
+
+@pytest.fixture(scope="module")
+def settings() -> Settings:
+    with pytest.MonkeyPatch.context() as patch:
+        return minio_settings(patch)
+
+
+@pytest.fixture
+def db() -> Iterator[Connection[Any]]:
+    connection = connect_postgres()
+    with connection:
+        yield connection
+
+
+def make_spec(name: str, window: HotWindow | None) -> DatasetSpec:
+    return DatasetSpec(
+        name=name,
+        table=f"gold.{name}",
+        primary_key=("item_id",),
+        fields=FIELDS,
+        min_plan="free",
+        sources=("fake",),
+        license="test",
+        attribution="test",
+        redistributable=False,
+        hot_window=window,
+    )
+
+
+def today() -> date:
+    return datetime.now(UTC).date()
+
+
+def window_start() -> date:
+    return HotWindow(column="event_date").window_start(today())
+
+
+def recent(days: int = 0) -> date:
+    return today() - timedelta(days=days)
+
+
+@dataclass
+class Scene:
+    spec: DatasetSpec
+    lake: LakeClient
+    settings: Settings
+    db: Connection[Any]
+    root: str
+    tmp: Path
+
+    @property
+    def table(self) -> sql.Identifier:
+        return sql.Identifier("gold", self.spec.name)
+
+    def stores(self, duck: duckdb.DuckDBPyConnection) -> Stores:
+        return Stores(
+            lake=self.lake,
+            duck=duck,
+            postgres=self.db,
+            url=lambda key: lake_url(self.settings, key),
+            root=self.root,
+        )
+
+    def parquet(
+        self, rows: Sequence[Row], name: str, *, versions: bool = False
+    ) -> Path:
+        path = self.tmp / f"{name}-{uuid.uuid4().hex[:6]}.parquet"
+        con = duckdb.connect()
+        con.execute(
+            "create table rows (item_id varchar, label varchar, event_date date)"
+        )
+        if rows:
+            con.executemany("insert into rows values (?, ?, ?)", rows)
+        con.execute(VERSIONS if versions else CANDIDATES, [str(path)])
+        con.close()
+        return path
+
+    def candidates(self, rows: Sequence[Row]) -> None:
+        run_id = new_lake_id()
+        path = self.parquet(rows, "candidates")
+        key = f"{self.root}gold/_runs/{run_id}/{self.spec.name}.parquet"
+        self.lake.put_bytes(key, path.read_bytes())
+        publish_silver(self.lake, run_id, new_lake_id, self.root)
+
+    def publish(
+        self, rows: Sequence[Row] | None = None, *, allow_mass_delete: bool = False
+    ) -> PublishResult:
+        if rows is not None:
+            self.candidates(rows)
+        with connect(self.settings) as duck:
+            publisher = Publisher(self.spec, self.stores(duck))
+            return publisher.publish(allow_mass_delete=allow_mass_delete)
+
+    def resolve(self, batch_id: str) -> str:
+        with connect(self.settings) as duck:
+            return Publisher(self.spec, self.stores(duck)).resolve(batch_id)
+
+    def rows(self) -> dict[str, tuple[Any, ...]]:
+        found = self.db.execute(
+            sql.SQL(
+                "select item_id, row_id, label, event_date, updated_at, deleted_at "
+                "from {} order by item_id"
+            ).format(self.table)
+        ).fetchall()
+        return {str(row[0]): tuple(row[1:]) for row in found}
+
+    def staged(self, batch_id: str) -> list[tuple[Any, ...]]:
+        key = f"{self.root}{staging_key(self.spec.name, batch_id)}"
+        path = self.tmp / f"{batch_id}.parquet"
+        path.write_bytes(self.lake.get_bytes(key))
+        con = duckdb.connect()
+        rows = con.execute(
+            "select item_id, row_id, label, deleted_at is not null "
+            "from read_parquet(?) order by item_id",
+            [str(path)],
+        ).fetchall()
+        con.close()
+        return rows
+
+    def sequence(self) -> int:
+        row = self.db.execute(
+            sql.SQL("select last_value from {}").format(
+                sql.Identifier("gold", f"{self.spec.name}_row_id_seq")
+            )
+        ).fetchone()
+        assert row is not None
+        return int(row[0])
+
+    def seed(self, item_id: str, row_id: int, label: str, day: date | None) -> None:
+        self.db.execute(
+            sql.SQL(
+                "insert into {} (item_id, label, event_date, source_name, "
+                "source_record_id, run_id, row_hash, row_id, updated_at) values "
+                "(%s, %s, %s, 'fake', %s, 'r0', "
+                "md5(coalesce(%s, '~') || coalesce(%s::text, '~')), %s, "
+                "now() - interval '1 day')"
+            ).format(self.table),
+            (item_id, label, day, item_id, label, day, row_id),
+        )
+
+
+def create_table(db: Connection[Any], name: str, *, strict_label: bool) -> None:
+    table = sql.Identifier("gold", name)
+    db.execute("create schema if not exists gold")
+    db.execute(
+        sql.SQL(
+            "create table {} (item_id text, label text {}, event_date date, "
+            "source_name text, source_record_id text, run_id text, row_hash text, "
+            "row_id bigint not null, updated_at timestamptz not null, "
+            "deleted_at timestamptz)"
+        ).format(table, sql.SQL("not null" if strict_label else ""))
+    )
+    db.execute(
+        sql.SQL("create unique index on {} (item_id)").format(table),
+    )
+    db.execute(
+        sql.SQL("create sequence {}").format(
+            sql.Identifier("gold", f"{name}_row_id_seq")
+        )
+    )
+
+
+def drop_table(db: Connection[Any], name: str) -> None:
+    db.execute(sql.SQL("drop table if exists {}").format(sql.Identifier("gold", name)))
+    db.execute(
+        sql.SQL("drop sequence if exists {}").format(
+            sql.Identifier("gold", f"{name}_row_id_seq")
+        )
+    )
+
+
+def build_scene(
+    request: pytest.FixtureRequest,
+    window: HotWindow | None,
+    *,
+    strict_label: bool = False,
+) -> Iterator[Scene]:
+    name = f"p{uuid.uuid4().hex[:12]}"
+    lake = request.getfixturevalue("minio")
+    settings = request.getfixturevalue("settings")
+    db = request.getfixturevalue("db")
+    tmp_path = request.getfixturevalue("tmp_path")
+    create_table(db, name, strict_label=strict_label)
+    try:
+        yield Scene(
+            spec=make_spec(name, window),
+            lake=lake,
+            settings=settings,
+            db=db,
+            root=f"tests/publish/{uuid.uuid4().hex}/",
+            tmp=tmp_path,
+        )
+    finally:
+        drop_table(db, name)
+
+
+@pytest.fixture
+def scene(request: pytest.FixtureRequest) -> Iterator[Scene]:
+    window = HotWindow(column="event_date", months=12, null_is_hot=True)
+    yield from build_scene(request, window)
+
+
+@pytest.fixture
+def cold_nulls(request: pytest.FixtureRequest) -> Iterator[Scene]:
+    window = HotWindow(column="event_date", months=12)
+    yield from build_scene(request, window)
+
+
+@pytest.fixture
+def strict(request: pytest.FixtureRequest) -> Iterator[Scene]:
+    yield from build_scene(request, None, strict_label=True)
+
+
+def many(count: int) -> list[Row]:
+    return [(f"k{index:03d}", f"label {index}", recent()) for index in range(count)]
+
+
+def test_new_keys_are_inserted_with_new_row_ids(scene: Scene) -> None:
+    result = scene.publish([("a", "one", recent()), ("b", "two", recent(3))])
+
+    assert (result.inserted, result.changed, result.deleted) == (2, 0, 0)
+    assert result.postgres_rows == TWO
+    assert result.batch_id is not None
+    rows = scene.rows()
+    assert [rows["a"][0], rows["b"][0]] == [1, 2]
+    assert rows["a"][3] == rows["b"][3]
+    assert all(row[4] is None for row in rows.values())
+    assert scene.staged(result.batch_id) == [
+        ("a", 1, "one", False),
+        ("b", 2, "two", False),
+    ]
+    (record,) = batch_records(scene.lake, scene.spec.name, scene.root)
+    assert (record.batch_id, record.status, record.last_row_id, record.rows) == (
+        result.batch_id,
+        COMMITTED,
+        2,
+        2,
+    )
+    assert scene.sequence() >= TWO
+
+
+def test_replaying_the_same_candidates_changes_nothing(scene: Scene) -> None:
+    rows = [("a", "one", recent()), ("old", "cold", recent(800))]
+    scene.publish(rows)
+    before = scene.rows()
+
+    result = scene.publish(rows)
+
+    assert result.batch_id is None
+    assert (result.inserted, result.changed, result.deleted) == (0, 0, 0)
+    assert scene.rows() == before
+    assert len(staging_batches(scene.lake, scene.spec.name, scene.root)) == 1
+
+
+def test_a_changed_row_keeps_its_row_id_and_alone_moves(scene: Scene) -> None:
+    scene.publish([("a", "one", recent()), ("b", "two", recent())])
+    before = scene.rows()
+
+    result = scene.publish([("a", "one", recent()), ("b", "TWO", recent())])
+
+    assert (result.inserted, result.changed, result.deleted) == (0, 1, 0)
+    after = scene.rows()
+    assert after["a"] == before["a"]
+    assert after["b"][0] == before["b"][0]
+    assert after["b"][1] == "TWO"
+    assert after["b"][3] > before["b"][3]
+
+
+def test_a_vanished_key_is_marked_deleted_and_can_return(scene: Scene) -> None:
+    rows = many(30)
+    scene.publish(rows)
+    before = scene.rows()
+
+    result = scene.publish(rows[1:])
+
+    assert (result.inserted, result.changed, result.deleted) == (0, 0, 1)
+    after = scene.rows()
+    assert after["k000"][4] is not None
+    assert after["k000"][0] == before["k000"][0]
+    assert after["k001"] == before["k001"]
+    assert result.batch_id is not None
+    assert scene.staged(result.batch_id) == [("k000", 1, "label 0", True)]
+
+    back = scene.publish(rows)
+
+    assert (back.inserted, back.changed, back.deleted) == (0, 1, 0)
+    assert scene.rows()["k000"][0] == before["k000"][0]
+    assert scene.rows()["k000"][4] is None
+
+
+def test_deleting_more_than_five_percent_needs_the_flag(scene: Scene) -> None:
+    rows = many(20)
+    scene.publish(rows)
+    before = scene.rows()
+
+    with pytest.raises(MassDeleteError, match="delete 2 of 20"):
+        scene.publish(rows[2:])
+
+    assert scene.rows() == before
+    assert len(staging_batches(scene.lake, scene.spec.name, scene.root)) == 1
+    result = scene.publish(allow_mass_delete=True)
+    assert result.deleted == TWO
+
+
+def test_the_hot_window_decides_what_reaches_postgres(scene: Scene) -> None:
+    start = window_start()
+    rows: list[Row] = [
+        ("inside", "x", start),
+        ("outside", "y", start - timedelta(days=1)),
+        ("undated", "z", None),
+    ]
+
+    result = scene.publish(rows)
+
+    assert result.inserted == THREE
+    assert result.postgres_rows == TWO
+    assert sorted(scene.rows()) == ["inside", "undated"]
+    assert result.batch_id is not None
+    assert [row[0] for row in scene.staged(result.batch_id)] == [
+        "inside",
+        "outside",
+        "undated",
+    ]
+    replay = scene.publish(rows)
+    assert replay.batch_id is None
+
+
+def test_undated_rows_are_cold_unless_the_window_says_hot(cold_nulls: Scene) -> None:
+    result = cold_nulls.publish([("undated", "z", None), ("dated", "y", recent())])
+
+    assert result.inserted == TWO
+    assert sorted(cold_nulls.rows()) == ["dated"]
+
+
+def test_a_cold_key_already_in_postgres_still_gets_its_changes(scene: Scene) -> None:
+    old = recent(900)
+    scene.seed("old", 5, "before", old)
+    scene.db.execute(
+        sql.SQL("select setval({}::regclass, 5)").format(
+            sql.Literal(f"gold.{scene.spec.name}_row_id_seq")
+        )
+    )
+
+    result = scene.publish([("old", "after", old), ("new", "fresh", recent())])
+
+    assert (result.inserted, result.changed) == (1, 1)
+    rows = scene.rows()
+    assert rows["old"][0] == SEEDED_ID
+    assert rows["old"][1] == "after"
+    assert rows["new"][0] == SEEDED_ID + 1
+
+
+def test_the_counter_starts_above_the_postgres_sequence(scene: Scene) -> None:
+    scene.seed("a", 1, "one", recent())
+    scene.seed("b", 2, "two", recent())
+    scene.db.execute(
+        sql.SQL("select setval({}::regclass, 40)").format(
+            sql.Literal(f"gold.{scene.spec.name}_row_id_seq")
+        )
+    )
+
+    result = scene.publish(
+        [("a", "one", recent()), ("b", "two", recent()), ("c", "three", recent())]
+    )
+
+    rows = scene.rows()
+    assert [rows[key][0] for key in ("a", "b", "c")] == [1, 2, SEQUENCE_START + 1]
+    assert result.last_row_id == SEQUENCE_START + 1
+    assert scene.sequence() == SEQUENCE_START + 1
+
+
+def test_lake_only_versions_keep_their_row_ids(scene: Scene) -> None:
+    cold = recent(800)
+    first = scene.publish([("cold", "v1", cold)])
+    assert scene.rows() == {}
+
+    second = scene.publish([("cold", "v2", cold), ("hot", "h", recent())])
+
+    assert (second.inserted, second.changed) == (1, 1)
+    assert second.batch_id is not None
+    assert first.batch_id is not None
+    assert scene.staged(second.batch_id) == [
+        ("cold", 1, "v2", False),
+        ("hot", 2, "h", False),
+    ]
+    third = scene.publish([("hot", "h", recent())], allow_mass_delete=True)
+    assert third.batch_id is not None
+    assert scene.staged(third.batch_id) == [("cold", 1, "v2", True)]
+
+
+def test_history_files_are_known_versions(scene: Scene) -> None:
+    batch_id = new_lake_id()
+    path = scene.parquet(
+        [("h", "kept", recent(700))],
+        "history",
+        versions=True,
+    )
+    key = (
+        f"{scene.root}history/{scene.spec.name}/batch_month=2026-01/{batch_id}.parquet"
+    )
+    scene.lake.put_bytes(key, path.read_bytes())
+
+    same = scene.publish([("h", "kept", recent(700))])
+    assert same.batch_id is None
+
+    changed = scene.publish([("h", "edited", recent(700)), ("n", "new", recent())])
+
+    assert changed.batch_id is not None
+    assert scene.staged(changed.batch_id) == [
+        ("h", 7, "edited", False),
+        ("n", 8, "new", False),
+    ]
+
+
+def test_an_uncommitted_batch_blocks_until_resolved(scene: Scene) -> None:
+    first = scene.publish([("a", "one", recent())])
+    assert first.batch_id is not None
+    orphan = new_lake_id()
+    copied = scene.lake.get_bytes(
+        f"{scene.root}{staging_key(scene.spec.name, first.batch_id)}"
+    )
+    scene.lake.put_bytes(f"{scene.root}{staging_key(scene.spec.name, orphan)}", copied)
+
+    with pytest.raises(UncommittedBatchError, match=orphan):
+        scene.publish([("a", "one", recent())])
+
+    assert scene.resolve(orphan) == COMMITTED
+    assert scene.publish().batch_id is None
+    with pytest.raises(PublishError, match="not an uncommitted"):
+        scene.resolve(orphan)
+
+
+def test_resolve_records_a_batch_postgres_never_saw_as_abandoned(
+    scene: Scene,
+) -> None:
+    first = scene.publish([("cold", "c", recent(800))])
+    assert first.batch_id is not None
+    orphan = new_lake_id()
+    copied = scene.lake.get_bytes(
+        f"{scene.root}{staging_key(scene.spec.name, first.batch_id)}"
+    )
+    scene.lake.put_bytes(f"{scene.root}{staging_key(scene.spec.name, orphan)}", copied)
+
+    assert scene.resolve(orphan) == ABANDONED
+
+    statuses = [
+        r.status for r in batch_records(scene.lake, scene.spec.name, scene.root)
+    ]
+    assert statuses == [COMMITTED, ABANDONED]
+
+
+def test_a_failed_postgres_write_abandons_the_batch(strict: Scene) -> None:
+    with pytest.raises(Exception, match="null value"):
+        strict.publish([("a", None, recent())])
+
+    (record,) = batch_records(strict.lake, strict.spec.name, strict.root)
+    assert record.status == ABANDONED
+    assert strict.rows() == {}
+    retry = strict.publish([("a", "fixed", recent())])
+    assert retry.inserted == 1
+    assert strict.rows()["a"][0] == TWO
+
+
+def test_publish_without_candidates_or_table_explains(
+    scene: Scene, settings: Settings, db: Connection[Any]
+) -> None:
+    with pytest.raises(PublishError, match="foz transform --target lake"):
+        scene.publish()
+
+    missing = Scene(
+        make_spec(f"p{uuid.uuid4().hex[:12]}", None),
+        scene.lake,
+        settings,
+        db,
+        scene.root,
+        scene.tmp,
+    )
+    missing.candidates([("a", "one", recent())])
+    with pytest.raises(PublishError, match="does not exist"):
+        missing.publish()
+
+
+def test_hot_condition_spells_the_window() -> None:
+    on = date(2026, 12, 18)
+    assert hot_condition(make_spec("x", None), on, "b") == "true"
+    hot = HotWindow(column="event_date", months=12, null_is_hot=True)
+    assert hot_condition(make_spec("x", hot), on, "b") == (
+        '(b."event_date" >= date \'2025-12-01\' or b."event_date" is null)'
+    )
+
+
+def test_the_command_publishes_and_prints_the_result(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene.candidates([("a", "one", recent())])
+    monkeypatch.setenv(PREFIX_VARIABLE, scene.root)
+    tools = PublishTools(
+        settings=lambda: scene.settings,
+        lake=lambda _: scene.lake,
+        registry=lambda: DatasetRegistry([scene.spec]),
+    )
+    command = publish_command(connect_postgres, tools)
+    runner = CliRunner()
+
+    result = runner.invoke(command, [scene.spec.name])
+
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.output.strip().splitlines()[-1])
+    assert document["inserted"] == 1
+    unknown = runner.invoke(command, ["nope"])
+    assert unknown.exit_code == EXIT_USAGE
+    assert "unknown dataset" in unknown.output
+    scene.candidates([])
+    blocked = runner.invoke(command, [scene.spec.name])
+    assert blocked.exit_code == EXIT_FAILED
+    assert "--allow-mass-delete" in blocked.output
+    forced = runner.invoke(command, [scene.spec.name, "--allow-mass-delete"])
+    assert forced.exit_code == 0, forced.output
+    batch_id = json.loads(forced.output.strip().splitlines()[-1])["batch_id"]
+    orphan = new_lake_id()
+    scene.lake.put_bytes(
+        f"{scene.root}{staging_key(scene.spec.name, orphan)}",
+        scene.lake.get_bytes(f"{scene.root}{staging_key(scene.spec.name, batch_id)}"),
+    )
+    resolved = runner.invoke(command, [scene.spec.name, "--resolve", orphan])
+    assert resolved.exit_code == 0, resolved.output
+    assert "recorded committed" in resolved.output
