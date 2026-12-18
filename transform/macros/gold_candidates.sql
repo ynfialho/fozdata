@@ -78,10 +78,9 @@
     double / real: scientific notation with 17 / 9 significant digits, which
     round-trips every float8 / float4; NaN, Infinity and -Infinity spelled out.
     text: the value as text (bpchar drops trailing blanks, uuid is lower case).
-    json: Postgres jsonb text and DuckDB minified json; stable on one target,
-    not compared across targets.
     instant: UTC ISO 8601 with microseconds and Z; timestamp: the same without Z.
-    Any other type, arrays included, fails the build.
+    Any other type fails the build: arrays, and json / jsonb until a form
+    both targets print the same exists.
 #}
 {% macro gold_type_kind(name, type) -%}
     {%- set kinds = {
@@ -94,7 +93,6 @@
         'text': [
             'text', 'character varying', 'varchar', 'character', 'bpchar', 'uuid',
         ],
-        'json': ['json', 'jsonb'],
         'boolean': ['boolean'],
         'date': ['date'],
         'instant': ['timestamp with time zone'],
@@ -137,8 +135,6 @@
                 '{{ "9.9999999999999999EEEE" if kind == "double" else "9.99999999EEEE" }}'
             ))
         end
-    {%- elif kind == 'json' -%}
-        ({{ expression }})::jsonb::text
     {%- elif kind == 'boolean' -%}
         case when {{ expression }} then 'true' else 'false' end
     {%- elif kind == 'date' -%}
@@ -166,8 +162,6 @@
                 '{{ "%.16e" if kind == "double" else "%.8e" }}', {{ expression }}
             )
         end
-    {%- elif kind == 'json' -%}
-        json({{ expression }})::varchar
     {%- elif kind == 'boolean' -%}
         case when {{ expression }} then 'true' else 'false' end
     {%- elif kind == 'date' -%}

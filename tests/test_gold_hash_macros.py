@@ -161,24 +161,11 @@ def test_postgres_blank_padded_text_drops_trailing_blanks(
     assert on_postgres(postgres, case) == "ab"
 
 
-def test_json_is_normalized_per_target(
-    postgres: Connection[Any], lake: duckdb.DuckDBPyConnection
-) -> None:
-    literal = '{"b": 1,  "a": [1, 2]}'
-    assert on_postgres(postgres, TextCase("j", "jsonb", "", literal, "")) == (
-        '{"a": [1, 2], "b": 1}'
-    )
-    assert on_postgres(postgres, TextCase("j", "json", "", literal, "")) == (
-        '{"a": [1, 2], "b": 1}'
-    )
-    assert on_duckdb(lake, TextCase("j", "", "json", literal, "")) == (
-        '{"b":1,"a":[1,2]}'
-    )
-
-
 @pytest.mark.parametrize(
     "type_name",
     [
+        "json",
+        "jsonb",
         "text[]",
         "varchar[]",
         "integer[]",
