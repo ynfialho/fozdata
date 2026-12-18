@@ -82,7 +82,7 @@ def valkey_url() -> str:
 
 def unique_prefix() -> str:
     """Return a Redis key prefix no other test uses."""
-    return f"lume_test_{uuid.uuid4().hex[:12]}:"
+    return f"foz_test_{uuid.uuid4().hex[:12]}:"
 
 
 async def delete_prefix(client: Redis, prefix: str) -> None:

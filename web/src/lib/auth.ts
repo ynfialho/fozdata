@@ -1,4 +1,4 @@
-export const SESSION_COOKIE = "lume_session";
+export const SESSION_COOKIE = "foz_session";
 export const SESSION_TTL_SECONDS = 12 * 60 * 60;
 export const LOGIN_PATH = "/entrar";
 export const PRIVATE_HEADERS: Readonly<Record<string, string>> = {
@@ -18,7 +18,7 @@ const SALT_BYTES = 16;
 const KEY_BITS = 256;
 const MIN_SECRET_LENGTH = 32;
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-const ORIGIN = "http://lumescope.invalid";
+const ORIGIN = "http://fozdata.invalid";
 const CLOSED_NEXT_PATHS = new Set([LOGIN_PATH, LOGOUT_PATH]);
 
 const encoder = new TextEncoder();

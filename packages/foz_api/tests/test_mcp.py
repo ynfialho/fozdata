@@ -41,7 +41,7 @@ pytestmark = pytest.mark.anyio
 
 BASE = "http://testserver"
 LIST_TOOLS = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
-BAD_KEY = "lume_test_" + "x" * 40
+BAD_KEY = "foz_test_" + "x" * 40
 ZONE = "America/Sao_Paulo"
 TODAY = date(2026, 12, 17)
 

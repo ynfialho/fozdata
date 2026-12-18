@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Provision one Lumescope environment on Railway from deploy/railway/environment.toml.
+# Provision one Foz Data environment on Railway from deploy/railway/environment.toml.
 # Usage: deploy/railway/provision.sh [--dry-run] [--secrets-stdin] <environment>
 #
 # Idempotent: creates the environment, the databases, the bucket, the app

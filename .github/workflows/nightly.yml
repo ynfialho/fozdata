@@ -49,8 +49,8 @@ jobs:
           ONLY_SOURCE: ${{ inputs.only_source }}
           SOURCE_TIMEOUT_MINUTES: ${{ inputs.source_timeout_minutes || env.SOURCE_TIMEOUT_MINUTES }}
           FOZ_LAKE_ENDPOINT_URL: http://localhost:9000
-          FOZ_LAKE_ACCESS_KEY: lumescope-dev
-          FOZ_LAKE_SECRET_KEY: lumescope-dev-secret
+          FOZ_LAKE_ACCESS_KEY: fozdata-dev
+          FOZ_LAKE_SECRET_KEY: fozdata-dev-secret
           FOZ_CGU_API_KEY: ${{ secrets.FOZ_CGU_API_KEY }}
         run: |
           set -uo pipefail

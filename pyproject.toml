@@ -1,7 +1,7 @@
 [project]
-name = "lumescope"
+name = "fozdata"
 version = "0.0.0"
-description = "Lumescope public-data platform (workspace root)"
+description = "Foz Data public-data platform (workspace root)"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = ["dbt-core>=1.10", "dbt-duckdb>=1.12.0", "dbt-postgres>=1.9", "foz-api", "foz-bronze", "foz-cli", "foz-common", "foz-datasets", "foz-http", "foz-ingest", "foz-lake", "foz-source-cgu-sanctions", "foz-source-pncp", "foz-source-receita-cnpj"]

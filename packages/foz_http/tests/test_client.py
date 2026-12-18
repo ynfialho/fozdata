@@ -73,7 +73,7 @@ def test_headers_and_user_agent_are_sent(
     headers = route.calls.last.request.headers
     assert headers["x-api-key"] == CANARY
     assert headers["accept"] == "application/json"
-    assert headers["user-agent"].startswith("Lumescope-ingest/")
+    assert headers["user-agent"].startswith("FozData-ingest/")
 
 
 def test_custom_user_agent(respx_mock: respx.MockRouter, make_client: Any) -> None:

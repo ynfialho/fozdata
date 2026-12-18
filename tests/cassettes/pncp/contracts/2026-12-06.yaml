@@ -12,7 +12,7 @@ interactions:
       host:
       - pncp.gov.br
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
     method: GET
     uri: https://pncp.gov.br/api/consulta/v1/contratos/atualizacao?dataInicial=20261206&dataFinal=20261206&pagina=1&tamanhoPagina=500
   response:

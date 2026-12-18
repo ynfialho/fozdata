@@ -9,7 +9,7 @@ interactions:
       connection:
       - keep-alive
       user-agent:
-      - Lumescope-ingest/0.0.0
+      - FozData-ingest/0.0.0
       x-api-key:
       - REDACTED
     method: GET

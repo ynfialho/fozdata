@@ -4,7 +4,7 @@ import Link from "next/link";
 export function Logo({ size = 32, linked = true }: { size?: 32 | 56; linked?: boolean }) {
   const content = (
     <>
-      <Image className="logo__mark" src="/brand/lumescope-mark.svg" alt="" width={size} height={size} unoptimized />
+      <Image className="logo__mark" src="/brand/fozdata-mark.svg" alt="" width={size} height={size} unoptimized />
       <span className="logo__word" aria-hidden={linked ? true : undefined}>
         foz data
       </span>

@@ -1,7 +1,7 @@
-name: lumescope
+name: fozdata
 version: "1.0.0"
 config-version: 2
-profile: lumescope
+profile: fozdata
 
 model-paths: [models]
 macro-paths: [macros]
@@ -18,7 +18,7 @@ vars:
   source_timezone: America/Sao_Paulo
 
 models:
-  lumescope:
+  fozdata:
     silver:
       +schema: silver
       +materialized: table

@@ -21,9 +21,9 @@ def lake_settings() -> Iterator[Settings]:
         pytest.fail(f"lake tests only run against a local MinIO, not {endpoint}")
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv("FOZ_LAKE_ENDPOINT_URL", endpoint)
-        patch.setenv("FOZ_LAKE_BUCKET", "lumescope-lake")
-        patch.setenv("FOZ_LAKE_ACCESS_KEY", "lumescope-dev")
-        patch.setenv("FOZ_LAKE_SECRET_KEY", "lumescope-dev-secret")
+        patch.setenv("FOZ_LAKE_BUCKET", "fozdata-lake")
+        patch.setenv("FOZ_LAKE_ACCESS_KEY", "fozdata-dev")
+        patch.setenv("FOZ_LAKE_SECRET_KEY", "fozdata-dev-secret")
         yield Settings.load(env_file=None)
 
 

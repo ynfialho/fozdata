@@ -1,11 +1,11 @@
 [project]
 name = "foz-source-receita-cnpj"
 version = "0.0.0"
-description = "Receita Federal CNPJ open data (companies, establishments) source for Lumescope"
+description = "Receita Federal CNPJ open data (companies, establishments) source for Foz Data"
 requires-python = ">=3.12"
 dependencies = ["foz-common", "foz-http", "foz-ingest"]
 
-[project.entry-points."lumescope.sources"]
+[project.entry-points."fozdata.sources"]
 receita_cnpj = "foz_source_receita_cnpj:source"
 
 [build-system]

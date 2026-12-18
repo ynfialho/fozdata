@@ -48,7 +48,7 @@ def at(hour: int) -> float:
     return datetime(2026, 12, 11, hour, 0, tzinfo=UTC).timestamp()
 
 
-class FakeLume:
+class FakeFoz:
     def __init__(self, start: float, failing: frozenset[str] = frozenset()) -> None:
         self.now = start
         self.calls: list[str] = []
@@ -90,7 +90,7 @@ class FakeLake:
 
 
 def make(
-    fake: FakeLume,
+    fake: FakeFoz,
     datasets: Sequence[str] = (),
     environment: dict[str, str] | None = None,
     markers: FakeMarkers | None = None,
@@ -111,7 +111,7 @@ def run(pipeline: Any) -> int:
 
 
 def test_other_hours_skip_the_daily_part() -> None:
-    fake = FakeLume(at(DAILY_HOUR + 1))
+    fake = FakeFoz(at(DAILY_HOUR + 1))
     assert run(make(fake)) == 0
     assert not [call for call in fake.calls if "--until" in call]
     assert "transform" not in fake.calls
@@ -119,7 +119,7 @@ def test_other_hours_skip_the_daily_part() -> None:
 
 
 def test_daily_hour_runs_the_daily_part_then_the_queue() -> None:
-    fake = FakeLume(at(DAILY_HOUR))
+    fake = FakeFoz(at(DAILY_HOUR))
     assert run(make(fake, datasets=["readings"])) == 0
     window = "--since 2026-12-04 --until 2026-12-10"
     daily = [
@@ -144,7 +144,7 @@ def test_daily_hour_runs_the_daily_part_then_the_queue() -> None:
 
 
 def test_record_cap_is_passed_to_every_ingest() -> None:
-    fake = FakeLume(at(DAILY_HOUR))
+    fake = FakeFoz(at(DAILY_HOUR))
     environment = {"FOZ_JOBS_MAX_RECORDS": "500", **UNLIMITED}
     assert run(make(fake, environment=environment)) == 0
     ingests = [call for call in fake.calls if call.startswith("ingest")]
@@ -155,13 +155,13 @@ def test_record_cap_is_passed_to_every_ingest() -> None:
 
 
 def test_no_record_cap_by_default() -> None:
-    fake = FakeLume(at(DAILY_HOUR))
+    fake = FakeFoz(at(DAILY_HOUR))
     assert run(make(fake)) == 0
     assert not [call for call in fake.calls if "--max-records" in call]
 
 
 def test_failed_daily_step_still_transforms_and_exits_1() -> None:
-    fake = FakeLume(at(DAILY_HOUR), failing=frozenset({"ingest acme readings --"}))
+    fake = FakeFoz(at(DAILY_HOUR), failing=frozenset({"ingest acme readings --"}))
     assert run(make(fake)) == 1
     assert "transform" in fake.calls
     assert any(call.startswith("ingest acme stations") for call in fake.calls)
@@ -170,14 +170,14 @@ def test_failed_daily_step_still_transforms_and_exits_1() -> None:
 def test_no_redistributable_dataset_writes_no_snapshot(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    fake = FakeLume(at(DAILY_HOUR))
+    fake = FakeFoz(at(DAILY_HOUR))
     assert run(make(fake)) == 0
     assert not [call for call in fake.calls if call.startswith("snapshot")]
     assert "no redistributable dataset" in capsys.readouterr().out
 
 
 def test_budget_stops_before_a_new_day(capsys: pytest.CaptureFixture[str]) -> None:
-    fake = FakeLume(at(DAILY_HOUR + 1))
+    fake = FakeFoz(at(DAILY_HOUR + 1))
     assert run(make(fake)) == 0
     started = [call for call in fake.calls if call.startswith("ingest acme items")]
     assert started == [
@@ -189,7 +189,7 @@ def test_budget_stops_before_a_new_day(capsys: pytest.CaptureFixture[str]) -> No
 
 
 def test_failed_day_stops_the_queue_and_exits_1() -> None:
-    fake = FakeLume(
+    fake = FakeFoz(
         at(DAILY_HOUR + 1),
         failing=frozenset({"ingest acme results --since 2026-12-08"}),
     )
@@ -202,12 +202,12 @@ def test_failed_day_stops_the_queue_and_exits_1() -> None:
 def test_loaded_day_is_marked_and_not_run_again() -> None:
     markers = FakeMarkers()
     assert (
-        run(make(FakeLume(at(DAILY_HOUR + 1)), environment=UNLIMITED, markers=markers))
+        run(make(FakeFoz(at(DAILY_HOUR + 1)), environment=UNLIMITED, markers=markers))
         == 0
     )
     days = {"2026-12-08", "2026-12-09", "2026-12-10"}
     assert markers.marked == {"items": days, "results": days}
-    again = FakeLume(at(DAILY_HOUR + 2))
+    again = FakeFoz(at(DAILY_HOUR + 2))
     assert run(make(again, environment=UNLIMITED, markers=markers)) == 0
     assert again.calls == []
 
@@ -216,7 +216,7 @@ def test_queue_resumes_at_the_first_unmarked_item() -> None:
     markers = FakeMarkers(
         {"items": {"2026-12-08", "2026-12-09"}, "results": {"2026-12-08"}}
     )
-    fake = FakeLume(at(DAILY_HOUR + 1))
+    fake = FakeFoz(at(DAILY_HOUR + 1))
     assert run(make(fake, environment=UNLIMITED, markers=markers)) == 0
     assert fake.calls[:2] == [
         "ingest acme results --since 2026-12-09",
@@ -227,7 +227,7 @@ def test_queue_resumes_at_the_first_unmarked_item() -> None:
 
 def test_failed_load_leaves_no_marker_and_stops_the_queue() -> None:
     markers = FakeMarkers()
-    fake = FakeLume(
+    fake = FakeFoz(
         at(DAILY_HOUR + 1), failing=frozenset({"load acme items --since 2026-12-08"})
     )
     assert run(make(fake, environment=UNLIMITED, markers=markers)) == 1
@@ -263,13 +263,13 @@ def test_out_of_range_settings_are_refused(
 
 
 def test_queue_without_a_start_day_fails() -> None:
-    fake = FakeLume(at(DAILY_HOUR + 1))
+    fake = FakeFoz(at(DAILY_HOUR + 1))
     assert run(make(fake, environment={"FOZ_JOBS_QUEUE_SINCE": ""})) == 1
     assert fake.calls == []
 
 
 def test_empty_lists_do_nothing() -> None:
-    fake = FakeLume(at(DAILY_HOUR + 1))
+    fake = FakeFoz(at(DAILY_HOUR + 1))
     environment = {"FOZ_JOBS_QUEUE": "", "FOZ_JOBS_DAILY": "", "FOZ_JOBS_TODAY": ""}
     assert run(make(fake, environment=environment)) == 0
     assert fake.calls == []
