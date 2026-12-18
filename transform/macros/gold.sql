@@ -14,14 +14,14 @@ create sequence if not exists {{ this.schema }}.{{ this.identifier }}_row_id_seq
 {%- set sync_columns = ['row_id', 'updated_at', 'deleted_at'] -%}
     hashed as (
         select
-            candidate.*,
-            md5(
-                (to_jsonb(candidate) - 'run_id' - 'loaded_at')::text
-            ) as row_hash
-        from {{ relation }} as candidate
+            {{ relation }}.*,
+            {{ gold_row_hash(relation) }} as row_hash
+        from {{ relation }}
     )
 
-    {% if is_incremental() -%}
+    {% if gold_on_lake() -%}
+        select * from hashed
+    {%- elif is_incremental() -%}
 {%- set kept = [] -%}
 {%- if adapter is defined -%}
 {%- for column in adapter.get_columns_in_relation(this) -%}

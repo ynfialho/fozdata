@@ -21,11 +21,12 @@ extension: httpfs must already be in the extension directory, as
 ``python -m foz_lake.duckdb_extensions`` leaves it.
 
 Each lake run gets a run id (a ULID), passed to dbt as FOZ_DBT_LAKE_RUN_ID,
-and its models write under ``silver/_runs/<run_id>/``, where no reader looks.
+and its models write under ``silver/_runs/<run_id>/`` and, for the gold
+candidate sets, ``gold/_runs/<run_id>/``, where no reader looks.
 Only when ``dbt build`` exits 0, so every model and test passed, does the
 command write a new publication record under ``silver/_published/`` that
-points readers at the run's files (see ``foz_lake.silver``). A failed run
-publishes nothing and readers keep the last good release.
+points readers at the run's silver and gold files (see ``foz_lake.silver``).
+A failed run publishes nothing and readers keep the last good release.
 
 The dbt project lives in ``transform/`` at the repository root. Its profile
 reads the connection from FOZ_DBT_* variables, which this command derives
@@ -433,7 +434,7 @@ def publish_lake_run(
     new_id: IdFactory,
     root: str,
 ) -> None:
-    """Publish the silver files of a lake run that passed every test.
+    """Publish the silver and gold files of a lake run that passed every test.
 
     Raises click.ClickException when the lake cannot be read or written.
     """
@@ -449,7 +450,7 @@ def publish_lake_run(
         msg = f"cannot publish silver run {run_id}: {failure_reason(error)}"
         raise click.ClickException(msg) from error
     if release is None:
-        click.echo(f"run {run_id} wrote no silver file; nothing to publish")
+        click.echo(f"run {run_id} wrote no silver or gold file; nothing to publish")
         return
     click.echo(
         f"published silver run {run_id} as {release.publish_id} "

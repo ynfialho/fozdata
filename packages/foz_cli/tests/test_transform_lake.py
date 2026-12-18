@@ -492,8 +492,9 @@ def plain_project(tmp_path: Path) -> Path:
         text.replace("      pncp:\n        +tags: [lake]\n", "")
         .replace("      receita_cnpj:\n        +tags: [lake]\n", "")
         .replace("      cgu_sanctions:\n        +tags: [lake]\n", "")
+        .replace("      +schema: gold\n      +tags: [lake]\n", "      +schema: gold\n")
     )
-    assert untagged != text
+    assert "[lake]" not in untagged
     config.write_text(untagged)
     return copy
 
