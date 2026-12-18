@@ -32,28 +32,104 @@
     {{ return(postgres__local_timestamp(expression)) }}
 {%- endmacro %}
 
+{% macro timestamp_zone_pattern(strict) -%}
+    {%- if strict -%}
+        [zZ]|[uU][tT][cC]|[gG][mM][tT]|[+-][0-9]{2}(:[0-9]{2}(:[0-9]{2})?|[0-9]{2}([0-9]{2})?)?
+    {%- else -%}
+        [zZ]|[uU][tT][cC]|[gG][mM][tT]|[+-][0-9]{2}(:?[0-9]{2}(:?[0-9]{2})?)?
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro timestamp_glued_zone_pattern(strict) -%}
+    {%- if strict -%}
+        [zZ]|[uU][tT][cC]|[gG][mM][tT]|[+][0-9]{2}(:[0-9]{2}(:[0-9]{2})?|[0-9]{2}([0-9]{2})?)?
+    {%- else -%}
+        [zZ]|[uU][tT][cC]|[gG][mM][tT]|[+][0-9]{2}(:?[0-9]{2}(:?[0-9]{2})?)?
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro timestamp_time_zone_pattern(strict) -%}
+    ^(.*[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?)\s*({{ timestamp_zone_pattern(strict) }})$
+{%- endmacro %}
+
+{% macro timestamp_date_zone_pattern(strict) -%}
+    ^([0-9]{4}-[0-9]{2}-[0-9]{2})(\s+({{ timestamp_zone_pattern(strict) }})|({{ timestamp_glued_zone_pattern(strict) }}))$
+{%- endmacro %}
+
 {% macro postgres__local_timestamp(expression) -%}
-    (({{ expression }})::timestamp at time zone '{{ var("source_timezone") }}')
+    case
+        when
+            ({{ expression }}) ~ '{{ timestamp_time_zone_pattern(true) }}'
+            or ({{ expression }}) ~ '{{ timestamp_date_zone_pattern(true) }}'
+            then ({{ expression }})::timestamptz
+        when
+            ({{ expression }}) ~ '{{ timestamp_time_zone_pattern(false) }}'
+            or ({{ expression }}) ~ '{{ timestamp_date_zone_pattern(false) }}'
+            then ('invalid timestamp zone: ' || ({{ expression }}))::timestamptz
+        else ({{ expression }})::timestamp at time zone '{{ var("source_timezone") }}'
+    end
 {%- endmacro %}
 
 {% macro duckdb__local_timestamp(expression) -%}
-    {%- set zone = '[zZ]|[uU][tT][cC]|[gG][mM][tT]'
-        ~ '|[+-][0-9]{2}(:?[0-9]{2}(:?[0-9]{2})?)?' -%}
-    {%- set glued = '[zZ]|[uU][tT][cC]|[gG][mM][tT]'
-        ~ '|[+][0-9]{2}(:?[0-9]{2}(:?[0-9]{2})?)?' -%}
-    (
-        (
-            regexp_replace(
+    {%- set zone -%}
+        trim(substr(raw_text, length(naive_text) + 1))
+    {%- endset -%}
+    {%- set digits -%}
+        replace(substr({{ zone }}, 2), ':', '')
+    {%- endset -%}
+    {%- set hours -%}
+        try_cast(substr({{ digits }}, 1, 2) as integer)
+    {%- endset -%}
+    {%- set minutes -%}
+        coalesce(try_cast(nullif(substr({{ digits }}, 3, 2), '') as integer), 0)
+    {%- endset -%}
+    {%- set seconds -%}
+        coalesce(try_cast(nullif(substr({{ digits }}, 5, 2), '') as integer), 0)
+    {%- endset -%}
+    {%- set total -%}
+        ({{ hours }} * 3600 + {{ minutes }} * 60 + {{ seconds }})
+    {%- endset -%}
+    {%- set sign -%}
+        (case when substr({{ zone }}, 1, 1) = '-' then -1 else 1 end)
+    {%- endset -%}
+    {%- set utc -%}
+        [zZ]|[uU][tT][cC]|[gG][mM][tT]
+    {%- endset -%}
+    list_transform(
+        [{{ expression }}],
+        lambda raw_text: list_transform(
+            [
                 regexp_replace(
-                    {{ expression }},
-                    '^(.*[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?)\s*({{ zone }})$',
+                    regexp_replace(
+                        raw_text,
+                        '{{ timestamp_time_zone_pattern(false) }}',
+                        '\1'
+                    ),
+                    '{{ timestamp_date_zone_pattern(false) }}',
                     '\1'
-                ),
-                '^([0-9]{4}-[0-9]{2}-[0-9]{2})(\s+({{ zone }})|({{ glued }}))$',
-                '\1'
-            )
-        )::timestamp at time zone '{{ var("source_timezone") }}'
-    )
+                )
+            ],
+            lambda naive_text: case
+                when naive_text is not distinct from raw_text
+                    then
+                        naive_text::timestamp
+                        at time zone '{{ var("source_timezone") }}'
+                when regexp_full_match({{ zone }}, '{{ utc }}')
+                    then naive_text::timestamp at time zone 'UTC'
+                when
+                    regexp_full_match(
+                        {{ zone }}, '{{ timestamp_zone_pattern(true) }}'
+                    )
+                    and {{ minutes }} < 60
+                    and {{ seconds }} < 60
+                    and {{ total }} < 57600
+                    then
+                        naive_text::timestamp at time zone 'UTC'
+                        - to_seconds({{ sign }} * {{ total }})
+                else ('invalid timestamp zone: ' || raw_text)::timestamptz
+            end
+        )[1]
+    )[1]
 {%- endmacro %}
 
 {% macro brazilian_number(expression) -%}

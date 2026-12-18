@@ -371,6 +371,44 @@ def test_ambiguous_timestamps_raise_on_both_targets(raw: str, engine: Engine) ->
         literal_result(engine, expression, raw)
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "2026-01-01T10:00:00+16:00",
+        "2026-01-01T10:00:00-16:00",
+        "2026-01-01T10:00:00+99",
+        "2026-01-01T10:00:00+03:60",
+        "2026-01-01T10:00:00+03:30:60",
+        "2026-01-01T10:00:00+03:3015",
+        "2026-01-01T10:00:00+0330:15",
+        "2026-01-01T10:00:00+03:0030",
+        "2026-01-01+16:00",
+        "2026-01-01T25:00:00Z",
+    ],
+)
+def test_out_of_range_or_mixed_zones_raise_on_both_targets(
+    raw: str, engine: Engine
+) -> None:
+    expression = engine.namespace["local_timestamp"]("cases.raw_value")
+    with pytest.raises((psycopg.Error, duckdb.Error), match=r"invalid|out of range"):
+        literal_result(engine, expression, raw)
+
+
+@pytest.mark.parametrize(
+    ("raw", "instant"),
+    [
+        ("2026-01-01T10:00:00+15:59:59", "2025-12-31T18:00:01+00:00"),
+        ("2026-01-01T10:00:00-15:59", "2026-01-02T01:59:00+00:00"),
+        ("2026-01-01T10:00:00", "2026-01-01T13:00:00+00:00"),
+    ],
+)
+def test_zone_limits_and_naive_values_match_on_both_targets(
+    raw: str, instant: str, engine: Engine
+) -> None:
+    expression = engine.namespace["local_timestamp"]("cases.raw_value")
+    assert literal_result(engine, expression, raw) == datetime.fromisoformat(instant)
+
+
 WHOLE = 12
 WHOLE_NEGATIVE = 7
 EXPONENT = 1000
