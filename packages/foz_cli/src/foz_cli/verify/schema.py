@@ -40,7 +40,8 @@ INGEST = "ingest"
 LOAD = "load"
 TRANSFORM = "transform"
 PUBLISH = "publish"
-GOLD_COMMANDS = frozenset({INGEST, LOAD, TRANSFORM, PUBLISH})
+HISTORY = "history"
+GOLD_COMMANDS = frozenset({INGEST, LOAD, TRANSFORM, PUBLISH, HISTORY})
 SOURCE_DATASET = "source_dataset"
 BRONZE_TABLE = "bronze_table"
 GOLD_TABLE = "gold_table"
@@ -165,10 +166,10 @@ class BronzeTableItem(_Item):
 class GoldTableItem(_Item):
     """Run ``foz`` commands, then audit the Postgres table of a gold dataset.
 
-    ``run`` may hold ``foz ingest``, ``load``, ``transform`` and ``publish``
-    commands. ``dataset`` names a dataset of the registry. Besides ``expect``,
-    the sync contract is always checked: ``row_id`` is unique and not null and
-    ``updated_at`` is not null on every row.
+    ``run`` may hold ``foz ingest``, ``load``, ``transform``, ``publish`` and
+    ``history`` commands. ``dataset`` names a dataset of the registry. Besides
+    ``expect``, the sync contract is always checked: ``row_id`` is unique and
+    not null and ``updated_at`` is not null on every row.
     """
 
     kind: Literal["gold_table"]
