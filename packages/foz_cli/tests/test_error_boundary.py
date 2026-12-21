@@ -281,7 +281,7 @@ def test_an_invalid_setting_names_the_variable_and_never_its_value(
     assert message is not None
     assert message.startswith("invalid settings: FOZ_LAKE_DUCKDB_THREADS: ")
     assert CANARY not in message
-    assert CANARY in str(error)
+    assert CANARY not in str(error)
 
 
 def test_api_settings_use_their_own_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
