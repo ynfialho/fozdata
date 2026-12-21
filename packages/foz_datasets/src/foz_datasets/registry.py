@@ -52,7 +52,7 @@ class HotWindow(BaseModel):
 
     column: str = Name
     months: int = Field(default=DEFAULT_HOT_WINDOW_MONTHS, gt=0)
-    null_is_hot: bool = False
+    null_is_hot: bool
 
     @model_validator(mode="after")
     def _temporal(self) -> Self:
@@ -84,6 +84,20 @@ class DatasetSpec(BaseModel):
     attribution: str = Field(min_length=1)
     redistributable: bool
     hot_window: HotWindow | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _null_handling_declared(cls, data: Any) -> Any:
+        entry = _as_mapping(data)
+        declared = _as_mapping(entry.get("hot_window"))
+        column = declared.get("column")
+        if declared and "null_is_hot" not in declared and isinstance(column, str):
+            msg = (
+                "hot_window.null_is_hot is required: say whether rows with NULL "
+                f"{column} stay hot (dataset {entry.get('name')!r}, column {column!r})"
+            )
+            raise ValueError(msg)
+        return data
 
     @property
     def schema_name(self) -> str:
@@ -128,6 +142,12 @@ class DatasetSpec(BaseModel):
             msg = f"hot_window column {self.hot_window.column!r} is not a field"
             raise ValueError(msg)
         return self
+
+
+def _as_mapping(value: object) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return cast("dict[str, Any]", value)
+    return {}
 
 
 def _check_unique(label: str, values: Sequence[str]) -> None:

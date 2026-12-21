@@ -4,6 +4,7 @@ version = "0.0.0"
 description = "Generic lake to Postgres bronze loader for Foz Data"
 requires-python = ">=3.12"
 dependencies = [
+    "duckdb>=2.0.1",
     "foz-common",
     "foz-ingest",
     "foz-lake",
@@ -22,3 +23,11 @@ packages = ["src/foz_bronze"]
 foz-common = { workspace = true }
 foz-ingest = { workspace = true }
 foz-lake = { workspace = true }
+
+[dependency-groups]
+test = [
+    "pytest>=8.3",
+]
+
+[tool.deptry]
+known_first_party = ["foz_bronze", "fake_source"]

@@ -329,7 +329,9 @@ def scene(request: pytest.FixtureRequest) -> Iterator[Scene]:
 
 @pytest.fixture
 def cold_nulls(request: pytest.FixtureRequest) -> Iterator[Scene]:
-    yield from build_scene(request, HotWindow(column="event_date", months=12))
+    yield from build_scene(
+        request, HotWindow(column="event_date", months=12, null_is_hot=False)
+    )
 
 
 @pytest.fixture
@@ -339,7 +341,7 @@ def unwindowed(request: pytest.FixtureRequest) -> Iterator[Scene]:
 
 @pytest.fixture
 def no_table(request: pytest.FixtureRequest) -> Iterator[Scene]:
-    window = HotWindow(column="event_date", months=12)
+    window = HotWindow(column="event_date", months=12, null_is_hot=False)
     yield from build_scene(request, window, table=False)
 
 
@@ -375,7 +377,9 @@ def test_a_pruned_row_is_removed_not_marked_deleted(scene: Scene) -> None:
 
 def test_the_window_start_day_is_in_and_the_day_before_is_out(scene: Scene) -> None:
     today = recent()
-    start = HotWindow(column="event_date", months=12).window_start(today)
+    start = HotWindow(column="event_date", months=12, null_is_hot=False).window_start(
+        today
+    )
     scene.seed_exported(
         [
             ("start", 1, "s", start),

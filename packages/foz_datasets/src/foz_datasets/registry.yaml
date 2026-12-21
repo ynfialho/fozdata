@@ -68,7 +68,7 @@
   license: "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence."
   attribution: "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br."
   redistributable: false
-  hot_window: {column: published_at, months: 12}
+  hot_window: {column: published_at, months: 12, null_is_hot: false}
 
 - name: procurement_items
   table: gold.procurement_items
@@ -136,7 +136,7 @@
   license: "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence."
   attribution: "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br."
   redistributable: false
-  hot_window: {column: awarded_at, months: 12}
+  hot_window: {column: awarded_at, months: 12, null_is_hot: false}
 
 - name: contracts
   table: gold.contracts

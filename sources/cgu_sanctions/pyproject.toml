@@ -3,7 +3,12 @@ name = "foz-source-cgu-sanctions"
 version = "0.0.0"
 description = "CGU sanctions (CEIS and CNEP, Portal da Transparencia) source for Foz Data"
 requires-python = ">=3.12"
-dependencies = ["foz-common", "foz-http", "foz-ingest", "pydantic-settings>=2.6"]
+dependencies = [
+    "foz-http",
+    "foz-ingest",
+    "pydantic-settings>=2.6",
+    "pydantic>=2.9",
+]
 
 [project.entry-points."fozdata.sources"]
 cgu_sanctions = "foz_source_cgu_sanctions:source"
@@ -19,3 +24,17 @@ packages = ["src/foz_source_cgu_sanctions"]
 foz-common = { workspace = true }
 foz-http = { workspace = true }
 foz-ingest = { workspace = true }
+
+[dependency-groups]
+test = [
+    "foz-common",
+    "pytest>=8.3",
+    "respx>=0.21",
+    "vcrpy>=7.0",
+]
+
+[tool.deptry]
+known_first_party = ["foz_source_cgu_sanctions"]
+
+[tool.deptry.per_rule_ignores]
+DEP002 = ["vcrpy"]
