@@ -34,6 +34,7 @@ from foz_cli.prune import (
 )
 from foz_cli.publish import Publisher, PublishResult, Stores
 from foz_cli.transform import PREFIX_VARIABLE, new_lake_id
+from foz_common.clock import zone_of
 from foz_common.errors import ConfigurationError
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetRegistry, DatasetSpec, HotWindow
@@ -51,6 +52,7 @@ def under_foz(command: click.Command) -> click.Group:
     return FozGroup(commands={"prune": command})
 
 
+SAO_PAULO = zone_of("America/Sao_Paulo")
 THREE = 3
 OLD = date(2020, 1, 1)
 OLDER = date(2019, 6, 15)
@@ -376,9 +378,8 @@ def test_a_pruned_row_is_removed_not_marked_deleted(scene: Scene) -> None:
 
 
 def test_the_window_start_day_is_in_and_the_day_before_is_out(scene: Scene) -> None:
-    today = recent()
     start = HotWindow(column="event_date", months=12, null_is_hot=False).window_start(
-        today
+        datetime.now(UTC), SAO_PAULO
     )
     scene.seed_exported(
         [

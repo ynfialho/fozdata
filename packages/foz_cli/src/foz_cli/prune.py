@@ -57,6 +57,7 @@ import click
 import duckdb
 import pyarrow as pa
 from botocore.exceptions import BotoCoreError, ClientError
+from foz_common.clock import zone_of
 from foz_common.errors import FozError
 from foz_common.settings import Settings
 from foz_datasets.registry import (
@@ -76,7 +77,6 @@ from foz_cli.publish import (
     ROW_HASH,
     ROW_ID,
     UPDATED_AT,
-    local_date,
 )
 from foz_cli.transform import PREFIX_VARIABLE, lake_prefix
 
@@ -338,7 +338,7 @@ class Pruner:
                 if start is None:
                     self._check_table()
                     start = window.window_start(
-                        local_date(self._stamp(), self.stores.timezone)
+                        self._stamp(), zone_of(self.stores.timezone)
                     )
                 rows = self._read(window, start, after)
                 if not rows:

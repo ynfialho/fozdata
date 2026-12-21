@@ -112,6 +112,22 @@ rules:
         - "**/foz_cli/**"
     pattern: print(...)
 
+  - id: zoneinfo-outside-foz-common
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Use foz_common.clock. Only foz_common builds a ZoneInfo: zone_of(name)
+      returns one, local_date(at, zone) and local_month(at, zone) turn an
+      instant into a local date or month.
+    paths:
+      exclude:
+        - "**/foz_common/**"
+    pattern-either:
+      - pattern: ZoneInfo(...)
+      - pattern: zoneinfo.ZoneInfo(...)
+      - pattern: ZoneInfo.$METHOD(...)
+      - pattern: zoneinfo.ZoneInfo.$METHOD(...)
+
   - id: offset-in-foz-api-sql
     languages: [python]
     severity: ERROR

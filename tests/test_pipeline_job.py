@@ -143,6 +143,13 @@ def test_daily_hour_runs_the_daily_part_then_the_queue() -> None:
     ]
 
 
+def test_the_daily_part_counts_days_in_the_local_timezone() -> None:
+    fake = FakeFoz(at(1))
+    assert run(make(fake, environment={"FOZ_JOBS_DAILY_HOUR": "1"})) == 0
+    assert "ingest acme readings --since 2026-12-03 --until 2026-12-09" in fake.calls
+    assert "ingest acme alerts --since 2026-12-10" in fake.calls
+
+
 def test_record_cap_is_passed_to_every_ingest() -> None:
     fake = FakeFoz(at(DAILY_HOUR))
     environment = {"FOZ_JOBS_MAX_RECORDS": "500", **UNLIMITED}

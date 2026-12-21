@@ -14,10 +14,10 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import UTC, date, datetime, timedelta, tzinfo
 
 import asyncpg
+from foz_common.clock import local_date
 from redis.asyncio import Redis
 
 from foz_api.core.auth import Principal
@@ -67,7 +67,7 @@ class MeterConfig:
     """Where counters live and how usage is reported."""
 
     prefix: str
-    timezone: ZoneInfo
+    timezone: tzinfo
     upgrade_url: str
 
 
@@ -99,7 +99,7 @@ class Meter:
 
     def today(self) -> date:
         """Return today in the metering timezone."""
-        return self._clock().astimezone(self._timezone).date()
+        return local_date(self._clock(), self._timezone)
 
     def month_key(self, account_id: int, day: date) -> str:
         """Return the Redis key of an account's running month total."""

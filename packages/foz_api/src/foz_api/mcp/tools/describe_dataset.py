@@ -10,9 +10,11 @@ names.
 """
 
 from collections.abc import Awaitable, Callable, Mapping
-from datetime import date, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, tzinfo
 from urllib.parse import urlencode
 
+from foz_common.clock import local_date
 from foz_datasets.registry import DatasetRegistry, DatasetSpec
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel
@@ -43,6 +45,14 @@ SAMPLE_INTEGER = "1"
 SAMPLE_DECIMAL = "1.5"
 SAMPLE_BOOLEAN = "true"
 SAMPLE_TEXT = "example"
+
+
+@dataclass(frozen=True)
+class Moment:
+    """An instant and the timezone whose calendar it is read in."""
+
+    at: datetime
+    zone: tzinfo
 
 
 class HotWindowInfo(BaseModel):
@@ -78,7 +88,9 @@ def sample_value(sql_type: str) -> str | None:
     return None
 
 
-def example_path(spec: DatasetSpec, types: Mapping[str, str], today: date) -> str:
+def example_path(
+    spec: DatasetSpec, types: Mapping[str, str], at: datetime, zone: tzinfo
+) -> str:
     """Return the REST path of an example over the first usable filter."""
     params: dict[str, str] = {}
     for column in spec.filters:
@@ -86,7 +98,7 @@ def example_path(spec: DatasetSpec, types: Mapping[str, str], today: date) -> st
         if sql_type is None:
             continue
         if is_temporal(sql_type):
-            params[f"{column}__gte"] = window_start(spec, today).isoformat()
+            params[f"{column}__gte"] = window_start(spec, at, zone).isoformat()
             break
         value = sample_value(sql_type)
         if value is not None:
@@ -96,19 +108,19 @@ def example_path(spec: DatasetSpec, types: Mapping[str, str], today: date) -> st
     return f"{DATASET_PATH.format(name=spec.name)}?{urlencode(params)}"
 
 
-def window_start(spec: DatasetSpec, today: date) -> date:
-    """Return the start of the hot window, or the date 30 days before ``today``."""
+def window_start(spec: DatasetSpec, at: datetime, zone: tzinfo) -> date:
+    """Return the start of the hot window, or the date 30 days before ``at``."""
     if spec.hot_window is not None:
-        return spec.hot_window.window_start(today)
-    return today - timedelta(days=RECENT_DAYS)
+        return spec.hot_window.window_start(at, zone)
+    return local_date(at, zone) - timedelta(days=RECENT_DAYS)
 
 
 def describe(
     catalog: Catalog,
     registry: DatasetRegistry,
     types: ColumnTypes,
-    today: date,
     name: str,
+    moment: Moment,
 ) -> DatasetDescription:
     """Return the description of the dataset called ``name``, a ToolError if unknown."""
     by_name = {dataset.name: dataset for dataset in catalog.data}
@@ -127,7 +139,7 @@ def describe(
     return DatasetDescription(
         **dataset.model_dump(),
         hot_window=hot_window,
-        example_path=example_path(spec, types.get(name, {}), today),
+        example_path=example_path(spec, types.get(name, {}), moment.at, moment.zone),
     )
 
 
@@ -135,11 +147,14 @@ def describe_dataset_tool(
     read: CatalogReader,
     read_types: ColumnTypesReader,
     registry: DatasetRegistry,
-    today: Callable[[], date],
+    now: Callable[[], datetime],
+    zone: tzinfo,
 ) -> Callable[[str], Awaitable[DatasetDescription]]:
     """Return the ``describe_dataset`` tool over the catalog and registry."""
 
     async def describe_dataset(name: str) -> DatasetDescription:
-        return describe(await read(), registry, await read_types(), today(), name)
+        return describe(
+            await read(), registry, await read_types(), name, Moment(now(), zone)
+        )
 
     return describe_dataset

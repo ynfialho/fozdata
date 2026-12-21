@@ -62,6 +62,14 @@ SEMGREP_CASES: dict[str, tuple[str, str]] = {
         "packages/foz_bronze/src/foz_bronze/load.py",
         "print-outside-foz-cli",
     ),
+    "semgrep_zoneinfo.py": (
+        "packages/foz_cli/src/foz_cli/window.py",
+        "zoneinfo-outside-foz-common",
+    ),
+    "semgrep_zoneinfo_module.py": (
+        "packages/foz_api/src/foz_api/core/zone.py",
+        "zoneinfo-outside-foz-common",
+    ),
     "semgrep_api_offset.py": (
         "packages/foz_api/src/foz_api/core/query.py",
         "offset-in-foz-api-sql",
@@ -84,6 +92,8 @@ SEMGREP_ALLOWED: dict[str, str] = {
     "semgrep_dbt_sql_string.sql": "transform/macros/lake_location_quoted.sql",
     "semgrep_lake_delete_retention.py": "packages/foz_lake/src/foz_lake/retention.py",
     "semgrep_pytest_skip_services.py": "tests/fixtures/services.py",
+    "semgrep_zoneinfo_clock.py": "packages/foz_common/src/foz_common/clock.py",
+    "semgrep_zoneinfo_annotation.py": "packages/foz_api/src/foz_api/core/clocked.py",
 }
 
 IMPORTLINTER_CASES: dict[str, tuple[str, str]] = {

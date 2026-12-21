@@ -9,7 +9,6 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
-from zoneinfo import ZoneInfo
 
 import click
 from botocore.exceptions import (
@@ -22,6 +21,7 @@ from botocore.exceptions import ConnectionError as BotocoreConnectionError
 from foz_api.settings import ApiSettings
 from foz_bronze.loader import BronzeLoader, LoadResult, connect
 from foz_bronze.parquet import BronzeParquet, ParquetFactory, parquet_from_settings
+from foz_common.clock import zone_of
 from foz_common.errors import FozError
 from foz_common.logging import configure_logging
 from foz_common.settings import Settings
@@ -485,5 +485,5 @@ def main() -> None:
         failure.show()
         raise SystemExit(failure.exit_code) from None
     configure_logging(settings.log_level)
-    config = RunnerConfig(timezone=ZoneInfo(settings.timezone))
+    config = RunnerConfig(timezone=zone_of(settings.timezone))
     build_cli(config=config)()

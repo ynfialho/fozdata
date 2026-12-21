@@ -8,12 +8,13 @@ fails at startup instead of serving a wrong table.
 
 import re
 from collections.abc import Iterator, Sequence
-from datetime import date
+from datetime import date, datetime, tzinfo
 from importlib import resources
 from pathlib import Path
 from typing import Any, Literal, Self, cast
 
 import yaml
+from foz_common.clock import local_date
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 GOLD_SCHEMA = "gold"
@@ -60,8 +61,9 @@ class HotWindow(BaseModel):
             raise ValueError(msg)
         return self
 
-    def window_start(self, on: date) -> date:
-        """Return day 1 of the month ``months`` back from the date ``on``, inclusive."""
+    def window_start(self, at: datetime, zone: tzinfo) -> date:
+        """Return day 1 of the month ``months`` back from ``at`` in ``zone``."""
+        on = local_date(at, zone)
         year, month_index = divmod(on.year * 12 + on.month - 1 - self.months, 12)
         return date(year, month_index + 1, 1)
 
