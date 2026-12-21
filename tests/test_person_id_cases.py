@@ -10,7 +10,7 @@ Every value in the case file is synthetic.
 import csv
 import json
 import subprocess
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -146,12 +146,12 @@ ENGINES: dict[str, Callable[[str], list[tuple[Any, ...]]]] = {
 @pytest.fixture(scope="module", params=TARGETS)
 def actual(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
-) -> Iterator[dict[str, tuple[Any, ...]]]:
+) -> dict[str, tuple[Any, ...]]:
     target: str = request.param
     query = compile_query(target, tmp_path_factory.mktemp(f"dbt_{target}"))
     rows = ENGINES[target](query)
     assert len(rows) == len(CASE_ROWS)
-    yield {str(row[0]): tuple(row[1:]) for row in rows}
+    return {str(row[0]): tuple(row[1:]) for row in rows}
 
 
 def test_case_file_is_well_formed() -> None:

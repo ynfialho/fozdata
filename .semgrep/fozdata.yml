@@ -165,3 +165,18 @@ rules:
       exclude:
         - "transform/macros/sql_string.sql"
     pattern-regex: (?m)^(?:[^'\n]*'[^'\n]*')*[^'\n]*'[^'\n]*\{\{[^}\n]*\b(?:env_var|var)\(
+
+  - id: pytest-raises-tuple-without-match
+    languages: [python]
+    severity: ERROR
+    message: >-
+      pytest.raises((A, B, ...)) with psycopg.Error, duckdb.Error or Exception
+      in the tuple passes on any database error. Set match to the message of
+      the cause under test, or name the specific exception class. ruff PT011
+      does not report tuples.
+    patterns:
+      - pattern: pytest.raises((..., $CLASS, ...))
+      - pattern-not: pytest.raises(..., match=$MATCH, ...)
+      - metavariable-regex:
+          metavariable: $CLASS
+          regex: ^(psycopg\.Error|duckdb\.Error|Exception)$

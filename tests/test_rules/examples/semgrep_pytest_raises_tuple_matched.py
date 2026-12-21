@@ -1,0 +1,24 @@
+"""Allowed by pytest-raises-tuple-without-match: the cause is named."""
+
+import duckdb
+import psycopg
+import pytest
+
+
+def test_a_message_names_the_cause() -> None:
+    with pytest.raises((psycopg.Error, duckdb.Error), match="out of range"):
+        raise duckdb.Error("out of range")
+
+    with pytest.raises(
+        (Exception, ValueError),
+        match="out of range",
+    ):
+        raise ValueError("out of range")
+
+
+def test_a_tuple_of_specific_classes_needs_no_match() -> None:
+    with pytest.raises((KeyError, IndexError)):
+        raise KeyError
+
+    with pytest.raises((psycopg.errors.DataError, duckdb.ConversionException)):
+        raise duckdb.ConversionException

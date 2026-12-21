@@ -82,6 +82,10 @@ SEMGREP_CASES: dict[str, tuple[str, str]] = {
         "transform/macros/lake_location.sql",
         "dbt-unquoted-sql-string",
     ),
+    "semgrep_pytest_raises_tuple.py": (
+        "packages/foz_common/src/foz_common/database_errors.py",
+        "pytest-raises-tuple-without-match",
+    ),
 }
 
 SEMGREP_ALLOWED: dict[str, str] = {
@@ -89,6 +93,9 @@ SEMGREP_ALLOWED: dict[str, str] = {
     "semgrep_lake_delete_retention.py": "packages/foz_lake/src/foz_lake/retention.py",
     "semgrep_zoneinfo_clock.py": "packages/foz_common/src/foz_common/clock.py",
     "semgrep_zoneinfo_annotation.py": "packages/foz_api/src/foz_api/core/clocked.py",
+    "semgrep_pytest_raises_tuple_matched.py": (
+        "packages/foz_common/src/foz_common/database_matched.py"
+    ),
 }
 
 IMPORTLINTER_CASES: dict[str, tuple[str, str]] = {

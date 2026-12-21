@@ -368,7 +368,9 @@ def test_brazilian_number_limits_on_duckdb(postgres: Engine, duck: Engine) -> No
     assert literal_result(postgres, pg_number, large) == Decimal(
         "10000000000000000000000000000.5"
     )
-    with pytest.raises(duckdb.Error):
+    with pytest.raises(
+        duckdb.ConversionException, match=r"Could not convert string .* to DECIMAL"
+    ):
         literal_result(duck, duck_number, large)
 
 
@@ -522,10 +524,34 @@ def test_payload_number_limits_on_duckdb(postgres: Engine, duck: Engine) -> None
         literal_result(duck, duck_number, large, "payload")
 
 
+NOT_A_NUMBER: dict[str, tuple[type[Exception], str]] = {
+    "postgres": (
+        psycopg.errors.InvalidTextRepresentation,
+        "invalid input syntax for type numeric",
+    ),
+    "duckdb": (duckdb.InvalidInputException, "payload_number: not a number"),
+}
+NOT_A_WHOLE_NUMBER: dict[str, tuple[type[Exception], str]] = {
+    "postgres": (
+        psycopg.errors.InvalidTextRepresentation,
+        "invalid input syntax for type integer",
+    ),
+    "duckdb": (duckdb.InvalidInputException, "silver_integer: not a whole number"),
+}
+OUT_OF_INTEGER_RANGE: dict[str, tuple[type[Exception], str]] = {
+    "postgres": (
+        psycopg.errors.NumericValueOutOfRange,
+        "out of range for type integer",
+    ),
+    "duckdb": (duckdb.ConversionException, "Could not convert string .* to INT32"),
+}
+
+
 @pytest.mark.parametrize("raw", ['"abc"', '""', "[1]", "true", '{"x":1}'])
 def test_payload_number_rejects_what_is_not_a_number(raw: str, engine: Engine) -> None:
     expression = engine.namespace["payload_number"]("n", "cases")
-    with pytest.raises((psycopg.Error, duckdb.Error)):
+    error, message = NOT_A_NUMBER[engine.target]
+    with pytest.raises(error, match=message):
         literal_result(engine, expression, f'{{"n":{raw}}}', "payload")
 
 
@@ -563,13 +589,23 @@ def test_silver_integer_reads_whole_numbers_and_null(engine: Engine) -> None:
     assert literal_result(engine, null, "12") is None
 
 
-@pytest.mark.parametrize("raw", ["12.5", "", "abc", "3000000000", "12.", "1.05"])
+@pytest.mark.parametrize("raw", ["12.5", "", "abc", "12.", "1.05"])
 def test_silver_integer_rejects_what_is_not_a_whole_number(
     raw: str, engine: Engine
 ) -> None:
     expression = engine.namespace["silver_integer"]("cases.raw_value")
-    with pytest.raises((psycopg.Error, duckdb.Error)):
+    error, message = NOT_A_WHOLE_NUMBER[engine.target]
+    with pytest.raises(error, match=message):
         literal_result(engine, expression, raw)
+
+
+def test_silver_integer_rejects_a_number_beyond_the_integer_range(
+    engine: Engine,
+) -> None:
+    expression = engine.namespace["silver_integer"]("cases.raw_value")
+    error, message = OUT_OF_INTEGER_RANGE[engine.target]
+    with pytest.raises(error, match=message):
+        literal_result(engine, expression, "3000000000")
 
 
 def test_silver_integer_reads_a_json_exponent_on_both_targets(engine: Engine) -> None:
@@ -585,7 +621,10 @@ def test_silver_integer_reads_zero_decimals_only_on_duckdb(
     pg_integer = postgres.namespace["silver_integer"]("cases.raw_value")
     duck_integer = duck.namespace["silver_integer"]("cases.raw_value")
     for raw in ("12.0", "12.000"):
-        with pytest.raises(psycopg.Error):
+        with pytest.raises(
+            psycopg.errors.InvalidTextRepresentation,
+            match="invalid input syntax for type integer",
+        ):
             literal_result(postgres, pg_integer, raw)
         assert literal_result(duck, duck_integer, raw) == WHOLE
 
