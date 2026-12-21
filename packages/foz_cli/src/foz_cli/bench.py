@@ -49,6 +49,7 @@ from foz_api.core.exports import (
 )
 from foz_api.migrations import migrate
 from foz_api.settings import ApiSettings
+from foz_common.errors import FozError
 from foz_datasets.registry import DatasetRegistry, DatasetSpec
 
 from foz_cli.export_worker import RedisFactory, Worker, WorkerConfig, process
@@ -120,7 +121,7 @@ ON CONFLICT (id) DO NOTHING
 _REVOKE = "UPDATE billing.api_keys SET revoked_at = now() WHERE id = $1"
 
 
-class BenchError(Exception):
+class BenchError(FozError):
     """Raised when the bench cannot run as asked."""
 
 
@@ -557,12 +558,9 @@ def bench_command(
         options = BenchOptions(
             rows, duration_seconds, workers, output, replace(Targets(), rate=rate)
         )
-        try:
-            report = run_bench(
-                Bench(stores, redis, timezone(), options, runners or Runners())
-            )
-        except BenchError as error:
-            raise click.ClickException(str(error)) from error
+        report = run_bench(
+            Bench(stores, redis, timezone(), options, runners or Runners())
+        )
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(report, indent=2) + "\n", "utf-8")
         print(

@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from datetime import date, timedelta
 from typing import Any, cast
 
+from foz_common.errors import FozError
 from foz_http import HttpStatusError
 from foz_ingest.contract import HttpClient, HttpConfig, Partition
 
@@ -34,11 +35,11 @@ PERSON_KEPT_FIELDS = (
 )
 
 
-class CguConfigError(RuntimeError):
+class CguConfigError(FozError, RuntimeError):
     """Raised when the API rejects the key, or no key was configured."""
 
 
-class CguFormatError(ValueError):
+class CguFormatError(FozError, ValueError):
     """Raised when a response lacks a field of the documented shape."""
 
 

@@ -35,6 +35,7 @@ from foz_api.core.exports import (
     job_folder,
 )
 from foz_api.core.query import DatasetAccess, parse_filters
+from foz_common.errors import FozError
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetRegistry
 from redis.asyncio import Redis, from_url
@@ -59,7 +60,7 @@ _LOG = logging.getLogger(__name__)
 RedisFactory = Callable[[], Redis]
 
 
-class ExportRefusedError(Exception):
+class ExportRefusedError(FozError):
     """Raised when a queued export may no longer run, with a reason to show."""
 
 

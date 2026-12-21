@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Protocol
 
+from foz_common.errors import FozError
+
 from foz_lake.client import PART_SIZE, LakeClient
 from foz_lake.silver import (
     GOLD_RUNS,
@@ -46,7 +48,7 @@ RUN_KEY = re.compile(rf"(silver|gold)/_runs/[{ULID_DIGITS}]{{{ULID_LENGTH}}}/")
 RUN_FOLDER = re.compile(r"(silver|gold)/_runs/([^/]+)/")
 
 
-class GcRefusedError(Exception):
+class GcRefusedError(FozError):
     """Raised when the publication records do not allow a safe collection."""
 
 

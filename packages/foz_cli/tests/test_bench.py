@@ -29,6 +29,7 @@ from foz_cli.bench import (
     k6_command,
     verdict,
 )
+from foz_cli.main import FozGroup
 from foz_cli.snapshot import Stores
 from foz_datasets.registry import load_registry
 from foz_lake import LakeClient
@@ -127,8 +128,16 @@ def invoke(
         stores, lambda: from_url(redis_url), lambda: "America/Sao_Paulo", runners
     )
     return CliRunner().invoke(
-        command,
-        ["--rows", str(ROWS), "--duration-seconds", "10", "--output", str(output)],
+        FozGroup(commands={"bench": command}),
+        [
+            "bench",
+            "--rows",
+            str(ROWS),
+            "--duration-seconds",
+            "10",
+            "--output",
+            str(output),
+        ],
     )
 
 

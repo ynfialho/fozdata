@@ -15,12 +15,14 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import click
 import duckdb
 import pytest
 from click.testing import CliRunner
 from fake_source.database import connect_postgres
 from fake_source.lake import minio_settings
 from foz_cli.history import HistoryExporter, HistoryStores
+from foz_cli.main import FozGroup
 from foz_cli.prune import (
     NotInHistoryError,
     PruneError,
@@ -32,6 +34,7 @@ from foz_cli.prune import (
 )
 from foz_cli.publish import Publisher, PublishResult, Stores
 from foz_cli.transform import PREFIX_VARIABLE, new_lake_id
+from foz_common.errors import ConfigurationError
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetRegistry, DatasetSpec, HotWindow
 from foz_lake import LakeClient, publish_silver
@@ -42,6 +45,12 @@ from psycopg import Connection, OperationalError, sql
 FIELDS = ("item_id", "label", "event_date", "source_name", "source_record_id", "run_id")
 EXIT_FAILED = 1
 EXIT_USAGE = 2
+
+
+def under_foz(command: click.Command) -> click.Group:
+    return FozGroup(commands={"prune": command})
+
+
 THREE = 3
 OLD = date(2020, 1, 1)
 OLDER = date(2019, 6, 15)
@@ -721,7 +730,7 @@ def test_the_command_reports_problems_in_one_line(
     )
 
     unconfirmed = runner.invoke(
-        prune_command(connect_postgres, tools), [scene.spec.name]
+        under_foz(prune_command(connect_postgres, tools)), ["prune", scene.spec.name]
     )
 
     assert unconfirmed.exit_code == EXIT_FAILED
@@ -731,17 +740,18 @@ def test_the_command_reports_problems_in_one_line(
 
     def no_credentials(_: Settings) -> LakeClient:
         msg = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
-        raise ValueError(msg)
+        raise ConfigurationError(msg)
 
     blind = PruneTools(
         settings=lambda: scene.settings, lake=no_credentials, registry=lambda: registry
     )
-    refused = runner.invoke(prune_command(connect_postgres, blind), [scene.spec.name])
+    refused = runner.invoke(
+        under_foz(prune_command(connect_postgres, blind)), ["prune", scene.spec.name]
+    )
 
     assert refused.exit_code == EXIT_FAILED
     assert refused.output.strip().splitlines() == [
-        "Error: cannot open the lake: FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY "
-        "must be set"
+        "Error: FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
     ]
 
 
@@ -756,7 +766,7 @@ def test_the_command_reports_a_missing_table_in_one_line(
     )
 
     result = CliRunner().invoke(
-        prune_command(connect_postgres, tools), [no_table.spec.name]
+        under_foz(prune_command(connect_postgres, tools)), ["prune", no_table.spec.name]
     )
 
     assert result.exit_code == EXIT_FAILED
@@ -808,7 +818,9 @@ def test_the_command_reports_an_unreachable_postgres_in_one_line(
         msg = "connection refused\nsecond line"
         raise OperationalError(msg)
 
-    result = CliRunner().invoke(prune_command(unreachable, tools), [scene.spec.name])
+    result = CliRunner().invoke(
+        under_foz(prune_command(unreachable, tools)), ["prune", scene.spec.name]
+    )
 
     assert result.exit_code == EXIT_FAILED
     assert result.output.strip().splitlines() == [

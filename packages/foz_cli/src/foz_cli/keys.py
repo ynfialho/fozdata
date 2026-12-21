@@ -7,7 +7,7 @@ from dataclasses import asdict
 
 import asyncpg
 import click
-from foz_api.core.auth import Environment, IssuedKey, KeyIssueError, create_key
+from foz_api.core.auth import Environment, IssuedKey, create_key
 from foz_api.migrations import migrate
 from foz_common.settings import Settings
 
@@ -51,8 +51,6 @@ def keys_command(dsn_factory: DsnFactory = dsn_from_settings) -> click.Group:
         environment: Environment = "test" if test_key else "live"
         try:
             issued = asyncio.run(issue(dsn_factory(), account, plan, environment))
-        except KeyIssueError as error:
-            raise click.ClickException(str(error)) from error
         except (OSError, asyncpg.PostgresError) as error:
             msg = f"cannot create the key: {error}"
             raise click.ClickException(msg) from error

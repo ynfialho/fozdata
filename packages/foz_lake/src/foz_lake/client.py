@@ -17,6 +17,7 @@ from typing import IO, TYPE_CHECKING, Any, Self
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
+from foz_common.errors import ConfigurationError, FozError
 from foz_common.logging import get_logger
 from foz_common.settings import Settings
 
@@ -38,11 +39,11 @@ SPOOL_MEMORY = 32 * MIB
 logger = get_logger(__name__)
 
 
-class KeyExistsError(Exception):
+class KeyExistsError(FozError):
     """Raised when put_bytes targets a key that already exists."""
 
 
-class KeyNotFoundError(Exception):
+class KeyNotFoundError(FozError):
     """Raised when a key does not exist in the lake."""
 
 
@@ -118,7 +119,7 @@ class LakeClient:
         """Build a client from FOZ_LAKE_* settings, which must carry credentials."""
         if settings.lake_access_key is None or settings.lake_secret_key is None:
             msg = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
-            raise ValueError(msg)
+            raise ConfigurationError(msg)
         s3 = boto3.client(
             "s3",
             endpoint_url=settings.lake_endpoint_url,

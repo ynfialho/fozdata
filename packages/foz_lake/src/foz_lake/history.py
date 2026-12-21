@@ -26,6 +26,7 @@ from string import Template
 from typing import Literal, Protocol
 
 import duckdb
+from foz_common.errors import FozError
 from foz_common.logging import get_logger
 
 from foz_lake.silver import ULID_LENGTH, is_ulid
@@ -64,7 +65,7 @@ _HISTORY_LATEST = Template(
 )
 
 
-class CorruptBatchRecordError(ValueError):
+class CorruptBatchRecordError(FozError, ValueError):
     """Raised when a batch record exists but cannot be read."""
 
 

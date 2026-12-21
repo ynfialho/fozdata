@@ -33,6 +33,7 @@ from foz_api.core.exports import (
     snapshot_folder,
 )
 from foz_api.settings import ApiSettings
+from foz_cli.main import FozGroup
 from foz_cli.snapshot import (
     Read,
     SnapshotError,
@@ -308,7 +309,10 @@ def test_the_command_writes_a_snapshot_and_prints_a_summary(
         registry=load_registry,
         api=lambda: api,
     )
-    refused = runner.invoke(snapshot_command(strict), ["awards", "--full"])
+    refused = runner.invoke(
+        FozGroup(commands={"snapshot": snapshot_command(strict)}),
+        ["snapshot", "awards", "--full"],
+    )
     assert refused.exit_code == 1
     assert "not redistributable" in refused.output
 

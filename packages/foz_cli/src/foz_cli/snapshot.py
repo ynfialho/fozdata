@@ -46,6 +46,7 @@ from foz_api.core.exports import (
 )
 from foz_api.core.query import Condition, encode_json, record_dict
 from foz_api.settings import ApiSettings
+from foz_common.errors import FozError
 from foz_common.settings import Settings
 from foz_datasets.registry import (
     SYNC_COLUMNS,
@@ -93,7 +94,7 @@ _ELEMENTS = {
 }
 
 
-class SnapshotError(Exception):
+class SnapshotError(FozError):
     """Raised when a snapshot cannot be taken as asked."""
 
 
@@ -523,10 +524,7 @@ def snapshot_command(stores: Stores) -> click.Command:
             api.exports_root,
             max_file_bytes,
         )
-        try:
-            manifest = asyncio.run(run_snapshot(stores.dsn(), stores.lake(), request))
-        except SnapshotError as error:
-            raise click.ClickException(str(error)) from error
+        manifest = asyncio.run(run_snapshot(stores.dsn(), stores.lake(), request))
         summary = {
             "dataset": manifest.dataset,
             "kind": manifest.kind,

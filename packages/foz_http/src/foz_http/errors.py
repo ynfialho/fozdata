@@ -1,7 +1,9 @@
 """Errors raised by foz_http. URLs in messages never carry the query string."""
 
+from foz_common.errors import FozError
 
-class HttpError(Exception):
+
+class HttpError(FozError):
     """Base class for every foz_http failure."""
 
     def __init__(self, message: str, *, url: str) -> None:

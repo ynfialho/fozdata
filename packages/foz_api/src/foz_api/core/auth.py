@@ -18,6 +18,7 @@ from typing import Literal, Protocol
 
 import asyncpg
 from asyncpg.pool import PoolConnectionProxy
+from foz_common.errors import FozError
 
 from foz_api.core.errors import (
     MALFORMED_KEY,
@@ -60,7 +61,7 @@ _CREATE_KEY = (
 )
 
 
-class KeyIssueError(ValueError):
+class KeyIssueError(FozError, ValueError):
     """Raised when a key cannot be issued for an account and plan."""
 
 

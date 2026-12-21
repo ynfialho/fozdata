@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import yaml
+from foz_common.errors import FozError
 from pydantic import TypeAdapter, ValidationError
 from pydantic_core import ErrorDetails
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
@@ -43,7 +44,7 @@ class Problem:
         return f"{display(self.file)}:{self.line}: {self.message}"
 
 
-class FeatureMapError(Exception):
+class FeatureMapError(FozError):
     """Raised with every problem found in the feature maps that were read."""
 
     def __init__(self, problems: Sequence[Problem]) -> None:

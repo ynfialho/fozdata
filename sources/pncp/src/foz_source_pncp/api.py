@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, cast
 
+from foz_common.errors import FozError
 from foz_http import HttpStatusError
 from foz_ingest.contract import HttpClient, HttpConfig, Partition
 
@@ -49,7 +50,7 @@ MAX_WALKS = 3
 MODALITY_ID_KEY = "id"
 
 
-class UnexpectedPayloadError(ValueError):
+class UnexpectedPayloadError(FozError, ValueError):
     """Raised when a PNCP response does not have the documented shape."""
 
 

@@ -12,8 +12,16 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 import click
+from botocore.exceptions import (
+    ClientError,
+    NoCredentialsError,
+    PartialCredentialsError,
+)
+from botocore.exceptions import ConnectionError as BotocoreConnectionError
+from foz_api.settings import ApiSettings
 from foz_bronze.loader import BronzeLoader, LoadResult, connect
 from foz_bronze.parquet import BronzeParquet, ParquetFactory, parquet_from_settings
+from foz_common.errors import FozError
 from foz_common.logging import configure_logging
 from foz_common.settings import Settings
 from foz_common.types import Partition
@@ -29,6 +37,7 @@ from foz_ingest.runner import PartitionResult, Runner, RunnerConfig
 from foz_lake import LakeClient
 from foz_lake.duckdb import LakeConnectionError
 from psycopg import Connection, OperationalError
+from pydantic_core import ValidationError
 
 from foz_cli.bench import bench_command
 from foz_cli.export_worker import export_worker_command, redis_from_settings
@@ -51,6 +60,107 @@ ConnectionFactory = Callable[[], Connection[Any]]
 DATE_FORMAT = "%Y-%m-%d"
 UNHEALTHY = frozenset({"failed", "blocked"})
 EXIT_UNHEALTHY = 1
+SETTINGS_PREFIXES = {
+    Settings.__name__: Settings.model_config.get("env_prefix", ""),
+    ApiSettings.__name__: ApiSettings.model_config.get("env_prefix", ""),
+}
+
+
+def _one_line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _first_line(error: BaseException) -> str:
+    lines = str(error).strip().splitlines()
+    return lines[0] if lines else type(error).__name__
+
+
+def _host(error: BaseException) -> str | None:
+    url = getattr(error, "kwargs", {}).get("endpoint_url")
+    if not isinstance(url, str):
+        return None
+    parts = urlsplit(url)
+    if not parts.hostname:
+        return None
+    return parts.hostname if parts.port is None else f"{parts.hostname}:{parts.port}"
+
+
+def _settings_problems(error: ValidationError) -> str | None:
+    if not error.title.endswith("Settings"):
+        return None
+    prefix = SETTINGS_PREFIXES.get(error.title, "")
+    problems: list[str] = []
+    for item in error.errors(include_url=False, include_input=False):
+        name = "_".join(str(part) for part in item["loc"]).upper()
+        problems.append(f"{prefix}{name}: {item['msg']}" if name else item["msg"])
+    return "invalid settings: " + "; ".join(problems)
+
+
+def _lake_unreachable(error: BaseException) -> str:
+    host = _host(error)
+    return "cannot reach the lake" + ("" if host is None else f" at {host}")
+
+
+def _lake_refused(error: ClientError) -> str:
+    code = error.response.get("Error", {}).get("Code", "unknown")
+    return f"the lake refused {error.operation_name}: {code}"
+
+
+Describer = Callable[[Any], str | None]
+Kind = type[Exception] | tuple[type[Exception], ...]
+DESCRIBERS: tuple[tuple[Kind, Describer], ...] = (
+    (LakeConnectionError, lambda error: f"cannot open the lake: {_first_line(error)}"),
+    (FozError, lambda error: _one_line(str(error)) or type(error).__name__),
+    (ValidationError, _settings_problems),
+    (
+        OperationalError,
+        lambda error: f"cannot connect to Postgres: {_first_line(error)}",
+    ),
+    (
+        (NoCredentialsError, PartialCredentialsError),
+        lambda _error: (
+            "the lake credentials are missing: set FOZ_LAKE_ACCESS_KEY "
+            "and FOZ_LAKE_SECRET_KEY"
+        ),
+    ),
+    (BotocoreConnectionError, _lake_unreachable),
+    (ClientError, _lake_refused),
+    (ConnectionError, lambda error: f"cannot connect: {_first_line(error)}"),
+)
+
+
+def describe_failure(error: Exception) -> str | None:
+    """Return the one-line message for an expected failure, or None for a bug."""
+    for kind, describer in DESCRIBERS:
+        if isinstance(error, kind) and (message := describer(error)) is not None:
+            return message
+    return None
+
+
+def boundary(error: Exception) -> click.ClickException | None:
+    """Return the click error that reports ``error``, or None to let it escape.
+
+    Only expected failures are reported: every ``FozError``, an invalid
+    setting, an unreachable Postgres or lake, a refused lake request. Anything
+    else is a bug and keeps its traceback. Messages name a variable or a host,
+    never a secret or a full URL.
+    """
+    message = describe_failure(error)
+    return None if message is None else click.ClickException(message)
+
+
+class FozGroup(click.Group):
+    """The command group that turns expected failures into one-line errors."""
+
+    def invoke(self, ctx: click.Context) -> Any:
+        """Run the command; report an expected failure and exit 1."""
+        try:
+            return super().invoke(ctx)
+        except Exception as error:
+            failure = boundary(error)
+            if failure is None:
+                raise
+            raise failure from error
 
 
 def lake_from_settings() -> Lake:
@@ -178,7 +288,7 @@ def build_cli(
     names = sorted({*registry.sources, *registry.broken})
     base = config or RunnerConfig()
 
-    @click.group()
+    @click.group(cls=FozGroup)
     def cli() -> None:
         """Foz Data command line."""
 
@@ -323,14 +433,8 @@ def _load_command(
         if last < first:
             msg = "--until must not be before --since"
             raise click.UsageError(msg)
-        try:
-            connection = connection_factory()
-        except OperationalError as error:
-            reason = str(error).strip().splitlines()[0] if str(error).strip() else ""
-            msg = f"cannot connect to Postgres: {reason}"
-            raise click.ClickException(msg) from error
         with ExitStack() as stack:
-            stack.enter_context(connection)
+            connection = stack.enter_context(connection_factory())
             store = _open_parquet(stack, parquet_factory) if parquet else None
             loader = BronzeLoader(lake_factory(), connection, store)
             results = _load_partitions(loader, selected, first, last)
@@ -365,7 +469,14 @@ def _partition_key(partition: Partition) -> str:
 
 def main() -> None:
     """Entry point of the ``foz`` console script."""
-    settings = Settings.load()
+    try:
+        settings = Settings.load()
+    except ValidationError as error:
+        failure = boundary(error)
+        if failure is None:
+            raise
+        failure.show()
+        raise SystemExit(failure.exit_code) from error
     configure_logging(settings.log_level)
     config = RunnerConfig(timezone=ZoneInfo(settings.timezone))
     build_cli(config=config)()
