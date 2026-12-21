@@ -22,4 +22,3 @@ test = [
 
 [tool.deptry]
 known_first_party = ["foz_datasets"]
-non_dev_dependency_groups = ["test"]

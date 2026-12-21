@@ -38,7 +38,6 @@ test = [
 
 [tool.deptry]
 known_first_party = ["foz_api", "api_testing"]
-non_dev_dependency_groups = ["test"]
 
 [tool.deptry.per_rule_ignores]
 DEP002 = ["uvicorn"]

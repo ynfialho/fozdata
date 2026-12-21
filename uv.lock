@@ -1304,7 +1304,6 @@ name = "foz-source-cgu-sanctions"
 version = "0.0.0"
 source = { editable = "sources/cgu_sanctions" }
 dependencies = [
-    { name = "foz-common" },
     { name = "foz-http" },
     { name = "foz-ingest" },
     { name = "pydantic" },
@@ -1313,6 +1312,7 @@ dependencies = [
 
 [package.dev-dependencies]
 test = [
+    { name = "foz-common" },
     { name = "pytest" },
     { name = "respx" },
     { name = "vcrpy" },
@@ -1320,7 +1320,6 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "foz-common", editable = "packages/foz_common" },
     { name = "foz-http", editable = "packages/foz_http" },
     { name = "foz-ingest", editable = "packages/foz_ingest" },
     { name = "pydantic", specifier = ">=2.9" },
@@ -1329,6 +1328,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 test = [
+    { name = "foz-common", editable = "packages/foz_common" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "respx", specifier = ">=0.21" },
     { name = "vcrpy", specifier = ">=7.0" },
@@ -1339,13 +1339,13 @@ name = "foz-source-pncp"
 version = "0.0.0"
 source = { editable = "sources/pncp" }
 dependencies = [
-    { name = "foz-common" },
     { name = "foz-http" },
     { name = "foz-ingest" },
 ]
 
 [package.dev-dependencies]
 test = [
+    { name = "foz-common" },
     { name = "pytest" },
     { name = "respx" },
     { name = "vcrpy" },
@@ -1353,13 +1353,13 @@ test = [
 
 [package.metadata]
 requires-dist = [
-    { name = "foz-common", editable = "packages/foz_common" },
     { name = "foz-http", editable = "packages/foz_http" },
     { name = "foz-ingest", editable = "packages/foz_ingest" },
 ]
 
 [package.metadata.requires-dev]
 test = [
+    { name = "foz-common", editable = "packages/foz_common" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "respx", specifier = ">=0.21" },
     { name = "vcrpy", specifier = ">=7.0" },
@@ -1370,27 +1370,25 @@ name = "foz-source-receita-cnpj"
 version = "0.0.0"
 source = { editable = "sources/receita_cnpj" }
 dependencies = [
-    { name = "foz-common" },
-    { name = "foz-http" },
     { name = "foz-ingest" },
 ]
 
 [package.dev-dependencies]
 test = [
+    { name = "foz-common" },
+    { name = "foz-http" },
     { name = "pytest" },
     { name = "respx" },
     { name = "vcrpy" },
 ]
 
 [package.metadata]
-requires-dist = [
-    { name = "foz-common", editable = "packages/foz_common" },
-    { name = "foz-http", editable = "packages/foz_http" },
-    { name = "foz-ingest", editable = "packages/foz_ingest" },
-]
+requires-dist = [{ name = "foz-ingest", editable = "packages/foz_ingest" }]
 
 [package.metadata.requires-dev]
 test = [
+    { name = "foz-common", editable = "packages/foz_common" },
+    { name = "foz-http", editable = "packages/foz_http" },
     { name = "pytest", specifier = ">=8.3" },
     { name = "respx", specifier = ">=0.21" },
     { name = "vcrpy", specifier = ">=7.0" },

@@ -31,4 +31,3 @@ test = [
 
 [tool.deptry]
 known_first_party = ["foz_bronze", "fake_source"]
-non_dev_dependency_groups = ["test"]

@@ -28,7 +28,6 @@ test = [
 
 [tool.deptry]
 known_first_party = ["foz_http"]
-non_dev_dependency_groups = ["test"]
 
 [tool.deptry.per_rule_ignores]
 DEP002 = ["vcrpy"]

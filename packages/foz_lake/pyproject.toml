@@ -27,4 +27,3 @@ test = [
 
 [tool.deptry]
 known_first_party = ["foz_lake"]
-non_dev_dependency_groups = ["test"]

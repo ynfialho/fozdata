@@ -62,8 +62,7 @@ Each step names the file it creates or changes and the command that confirms it.
    Confirm: the PR body draft answers every point above.
 
 2. Create `sources/<source>/pyproject.toml` with project
-   `foz-source-<source>` (hyphens), dependencies `foz-common`, `foz-http`
-   and `foz-ingest` as `{ workspace = true }` sources, the hatch wheel
+   `foz-source-<source>` (hyphens), the hatch wheel
    `packages = ["src/foz_source_<source>"]`, and the entry point:
 
    ```toml
@@ -71,7 +70,33 @@ Each step names the file it creates or changes and the command that confirms it.
    <source> = "foz_source_<source>:source"
    ```
 
-   With `auth_env`, also depend on `pydantic-settings>=2.6` (step 4).
+   Runtime `dependencies` are exactly what `src` imports: `foz-ingest` always,
+   `foz-http` when `api.py` imports it, `pydantic>=2.9` for `SecretStr`, and
+   `pydantic-settings>=2.6` with `auth_env` (step 4). Workspace packages are
+   `{ workspace = true }` under `[tool.uv.sources]`.
+
+   Test-only imports go in a `test` group, never in runtime dependencies:
+   `pytest>=8.3`, `respx>=0.21`, `vcrpy>=7.0`, and `foz-common` or `foz-http`
+   when the tests import them. Copy the tables the existing sources use:
+
+   ```toml
+   [dependency-groups]
+   test = [
+       "pytest>=8.3",
+       "respx>=0.21",
+       "vcrpy>=7.0",
+   ]
+
+   [tool.deptry]
+   known_first_party = ["foz_source_<source>"]
+
+   [tool.deptry.per_rule_ignores]
+   DEP002 = ["vcrpy"]
+   ```
+
+   `vcrpy` is loaded with `importlib` in `conftest.py` (step 9), which deptry
+   cannot see, so its DEP002 entry stays. Add `"foz-http"` or `"foz-common"`
+   to `test` only when the tests import them.
    Add an empty `sources/<source>/src/foz_source_<source>/py.typed`.
    Confirm: `test -f sources/<source>/pyproject.toml`.
 
@@ -246,7 +271,8 @@ Each step names the file it creates or changes and the command that confirms it.
    - Do not import `httpx` (use `respx.MockResponse`) and do not write the
      string CPF: semgrep scans tests too.
 
-   Confirm: `uv run pytest sources/<source> -q` exits 0.
+   Confirm: `uv run pytest sources/<source> -q` exits 0 and
+   `uv run python scripts/check_deptry.py` exits 0.
 
 10. Create `features/<source>.yaml` with, per dataset, a `source_dataset`
     item `source.<source>.<dataset>` running
