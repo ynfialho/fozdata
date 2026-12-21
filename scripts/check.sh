@@ -37,7 +37,18 @@ echo "==> import-linter"
 uv run lint-imports --no-cache --no-logo
 
 echo "==> deptry"
-uv run python scripts/check_deptry.py
+for pyproject in packages/foz_*/pyproject.toml sources/*/pyproject.toml; do
+  member="$(dirname "$pyproject")"
+  src_ignores="$(uv run python scripts/deptry_ignores.py "$pyproject" src)"
+  uv run deptry "$member/src" --config "$pyproject" --no-ansi \
+    ${src_ignores:+--per-rule-ignores "$src_ignores"}
+  if [[ -d "$member/tests" ]]; then
+    tests_ignores="$(uv run python scripts/deptry_ignores.py "$pyproject" tests)"
+    uv run deptry "$member/tests" --config "$pyproject" --no-ansi \
+      --non-dev-dependency-groups test \
+      ${tests_ignores:+--per-rule-ignores "$tests_ignores"}
+  fi
+done
 
 echo "==> semgrep"
 scripts/semgrep.sh --config .semgrep --error --quiet
