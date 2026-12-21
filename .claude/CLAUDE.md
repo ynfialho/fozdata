@@ -15,12 +15,12 @@ per task.
 2. Create or change only the files the card lists. Need another file? Stop and report.
 3. Work on a branch `FOZ-<n>/<slug>` (`FOZ-5/pncp-procurements`). One PR per
    issue; the PR title starts with `FOZ-<n>:`.
+4. Read the plan sections on architecture, repo boundaries and the source contract
+   before writing code. Cards do not repeat them.
 
 History: earlier work used the Plane project `lumescope`, identifier `LUMES`
 (`LUMES-<n>`), and T1-T30 used `T<n>-<slug>` branch names. Those names stay in
 old branches, commits and PRs; new work uses `FOZ-<n>`.
-4. Read the plan sections on architecture, repo boundaries and the source contract
-   before writing code. Cards do not repeat them.
 
 ## Folder map
 
@@ -55,23 +55,39 @@ foz verify [--kind] [--id]  # behavior proof from features/*.yaml
 A task is done when every acceptance command in its card passes locally and in
 CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 
+## Rules and what enforces them
+
+| Rule | Enforced by |
+|---|---|
+| English for code, identifiers, CLI messages, skills and READMEs; Portuguese only in public SEO pages | docs only |
+| No comments in `.py` files outside `tests/`; pragmas (`# noqa`, `# type: ignore`) are allowed | `scripts/check_no_comments.py` in `check.sh`; `tests/test_rules/test_rules.py` |
+| Import boundaries: sources never import the lake, bronze or API | `.importlinter`, `lint-imports` in `check.sh` |
+| No CPF columns or fields anywhere | semgrep `cpf-identifier`, `cpf-column` in `.semgrep/fozdata.yml` |
+| Only `foz_http` uses an HTTP client library | semgrep `http-client-outside-foz-http` |
+| Only `foz_lake/retention.py` deletes | semgrep `delete-in-foz-lake` |
+| `print()` only in `foz_cli` | semgrep `print-outside-foz-cli` |
+| `foz_api` paginates on (updated_at, row_id), never OFFSET | semgrep `offset-in-foz-api-sql`, `offset-in-foz-api-sql-file` |
+| Coverage at least 80% | `check.sh` (`pytest --cov-fail-under=80`); `tests/test_check_script.py` |
+| No secrets in the repo | gitleaks in `check.sh` |
+| Gates are never piped (`check.sh`, pytest) | `.claude/hooks/no-pipe-exit.py`; `tests/test_no_pipe_exit_hook.py` |
+| Latency benchmarks stay out of the gate | `bench` marker in `pyproject.toml`; `tests/test_rules/test_bench_marker.py` |
+| Tests never touch external networks | `--block-network` in `pyproject.toml` addopts |
+| Rules only get stricter: a new lint, type or semgrep rule lands in the PR that fixes every existing violation | docs only |
+| Never disable a rule to make a check pass; a per-file ignore needs a justification in the PR body | docs only |
+
+A repeated mistake against a `docs only` rule is fixed in the same change at a
+higher level (architecture, types, lint or test), not with more text here. A new
+check adds or updates its row in the same PR. A row is dropped when the mistake
+can no longer happen.
+
 ## Code rules
 
-- English for code, identifiers, CLI messages, skills and READMEs. Public SEO
-  pages are the only Portuguese text.
-- No comments in `.py` files outside tests. Explanations go in the PR body.
-- Tests never touch external networks. Local docker-compose services (MinIO) are
-  allowed for lake integration tests; external HTTP responses live in
-  `tests/cassettes/`.
-- Respect import boundaries: sources never import the lake, bronze or API.
-- No CPF columns or fields anywhere.
+- Explanations for code go in the PR body, not in comments.
+- Lake integration tests may use local docker-compose services (MinIO). External
+  HTTP responses are recorded in `tests/cassettes/`.
 
 ## Lint ratchet
 
-- Rules only get stricter. A new lint, type or semgrep rule lands in the same PR
-  that fixes every existing violation.
-- Never disable or ignore a rule to make a check pass. No per-file ignore
-  without a justification in the PR body.
 - A smell found in review becomes, in order of preference: a ruff rule, a
   semgrep rule (with an example in `tests/test_rules/`), a test. Text here is
   the last resort.
