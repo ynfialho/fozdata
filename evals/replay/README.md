@@ -10,8 +10,9 @@ one PR. Run it before and after a change to any of those and compare.
 
 - `card.md`: the task card as it was handed to the developer.
 - `case.env`: `PARENT` (start commit), `MERGE` (the merged solution),
-  `REFERENCE_TESTS` (test files and fixtures from the merge), `ACCEPTANCE`
-  (command that must exit 0), `MODEL` (the card's model) and `NEEDS` (local
+  `REFERENCE_TESTS` (test files and fixtures from the merge, never empty),
+  `REFERENCE_DESELECT` (optional pytest node ids to skip, for known flaky
+  tests), `ACCEPTANCE` (command that must exit 0), `MODEL` (the card's model) and `NEEDS` (local
   services the acceptance requires).
 
 | Case | What it exercises |
@@ -33,7 +34,9 @@ one PR. Run it before and after a change to any of those and compare.
   `--target lake --select silver.cgu_sanctions` with `foz transform` on MinIO
   and fails instead of skipping when MinIO is down. This is the pass/fail gate.
 - **Reference tests**: the tests from the merged PR, run against the
-  developer's code. A failure here is a signal, not a verdict: an import or
+  developer's code, with `CI=true` so a missing local service fails instead of
+  skipping. The row shows the passed, failed, skipped and deselected counts.
+  A failure here is a signal, not a verdict: an import or
   name error usually means the developer chose a different interface where
   the card left it open. Read the log before counting it as a defect.
 - **Files changed** and **Outside reference**: how many files the developer

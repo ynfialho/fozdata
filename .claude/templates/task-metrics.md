@@ -1,4 +1,4 @@
-<p><strong>Done.</strong> PR: &lt;link&gt;. <code>scripts/check.sh</code>: &lt;result&gt;. Decisions: &lt;one line each, or none&gt;.</p>
+<p><strong>&lt;Done|Escalated&gt;.</strong> PR: &lt;link, or none&gt;. <code>scripts/check.sh</code>: &lt;result&gt;. Decisions: &lt;one line each, or none&gt;.</p>
 <p><strong>Metrics</strong></p>
 <pre><code>model: &lt;haiku|sonnet|opus as run&gt; (card: &lt;card model&gt;)
 review_rounds: &lt;n&gt;

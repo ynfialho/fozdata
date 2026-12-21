@@ -35,8 +35,14 @@ load_case() {
     echo "unknown case: $id (see scripts/replay.sh list)" >&2
     exit 2
   fi
+  REFERENCE_TESTS=""
+  REFERENCE_DESELECT=""
   # shellcheck source=/dev/null
   source "$env_file"
+  if [[ -z "${REFERENCE_TESTS//[[:space:]]/}" ]]; then
+    echo "case $id has no REFERENCE_TESTS" >&2
+    exit 2
+  fi
 }
 
 check_label() {
@@ -62,15 +68,17 @@ restore_reference() {
 
 write_header() {
   local out="$1" label="$2"
-  (
-    set -o noclobber
-    {
-      echo "# Replay $label"
-      echo
-      echo "| Case | Model | Acceptance | Reference tests | Files changed | Outside reference | Tokens | Minutes | Note |"
-      echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
-    } >"$out"
-  ) 2>/dev/null || true
+  [[ -f "$out" ]] && return 0
+  local tmp
+  tmp="$(mktemp "$out.XXXXXX")"
+  {
+    echo "# Replay $label"
+    echo
+    echo "| Case | Model | Acceptance | Reference tests | Files changed | Outside reference | Tokens | Minutes | Note |"
+    echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+  } >"$tmp"
+  ln "$tmp" "$out" 2>/dev/null || true
+  rm -f "$tmp"
 }
 
 worktree_path() {
@@ -166,7 +174,10 @@ cmd_grade() {
   fi
 
   echo "==> reference tests from ${MERGE:0:7}"
-  local py_files=() f
+  local py_files=() deselect=() f
+  for f in $REFERENCE_DESELECT; do
+    deselect+=(--deselect "$f")
+  done
   ref_files=()
   ref_old=()
   ref_new=()
@@ -191,13 +202,13 @@ cmd_grade() {
   local ref_summary="no python tests"
   if [[ ${#py_files[@]} -gt 0 ]]; then
     local ref_log="$log_dir/$id-reference.log"
-    if (cd "$wt" && uv run pytest -q --no-cov -p no:cacheprovider "${py_files[@]}") >"$ref_log" 2>&1; then
+    if (cd "$wt" && CI=true uv run pytest -q --no-cov -p no:cacheprovider "${deselect[@]+"${deselect[@]}"}" "${py_files[@]}") >"$ref_log" 2>&1; then
       ref_summary="pass"
     else
       ref_summary="fail"
     fi
     local counts
-    counts="$(grep -Eo '[0-9]+ (passed|failed|error|errors)' "$ref_log" | paste -sd ' ' - || true)"
+    counts="$(grep -Eo '[0-9]+ (passed|failed|skipped|deselected|error|errors)' "$ref_log" | paste -sd ' ' - || true)"
     if [[ -n "$counts" ]]; then
       ref_summary="$ref_summary ($counts)"
     fi

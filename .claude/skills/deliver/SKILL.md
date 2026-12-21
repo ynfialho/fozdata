@@ -100,10 +100,11 @@ Only after the PR state is `MERGED`:
   `.claude/templates/task-metrics.md` format: PR link, `scripts/check.sh`
   result, decisions taken and the task's tally. Count files outside the card
   with `git diff --name-only` on the merge commit against the card's `Files`.
-  Record a task that stopped after two failures the same way, with
-  `escalated: yes` and the reason.
 - Pull the next unblocked task and repeat from step 3.
-- After two failures with the same cause, stop and report the cause.
+- After two failures with the same cause, at any step, stop. Leave the issue
+  out of Done, comment the metrics block in the same format with the first
+  line `Escalated.`, the PR link if there is one, the tally so far and
+  `escalated: yes: <cause>`, then report the cause.
 
 ## 7. Measure
 
@@ -111,7 +112,8 @@ The metrics comments are the eval data of the delivery system itself.
 
 - Every 10 Done tasks, and before changing a developer model, this skill, the
   `verify` skill, the task-card template or `CLAUDE.md`: read the metrics
-  comments of the last Done issues and summarize, per card model, first-pass
+  comments of the last Done issues and of every escalated issue that is not
+  Done, and summarize, per card model, first-pass
   rate (no review findings and no CI failure), mean review rounds, mean
   developer tokens and escalations. Post the summary as a comment on the issue
   of the change, or report it to the user.

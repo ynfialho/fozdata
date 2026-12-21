@@ -13,7 +13,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "replay.sh"
 USAGE = 2
-CASES = ("case-a", "case-b", "case-c", "case-d")
+CASES = tuple(f"case-{letter}" for letter in "abcdefgh")
 LABEL = "run-1"
 REFERENCE = "tests/test_reference.py"
 FIXTURE = "data/reference.csv"
@@ -23,6 +23,11 @@ FAKE_UV = """#!/bin/sh
 touch "$UV_MARKER"
 exec sleep 30
 """
+RECORDING_UV = """#!/bin/sh
+echo "CI=$CI $*" > "$UV_MARKER"
+echo "3 passed, 1 skipped, 1 deselected in 0.10s"
+"""
+DESELECTED = "tests/test_reference.py::test_flaky"
 
 
 def git(repo: Path, *args: str) -> str:
@@ -71,7 +76,7 @@ class Sandbox:
         git(self.repo, "checkout", "-q", self.parent)
         git(self.repo, "checkout", "-q", "-b", "cases")
 
-    def add_case(self, case: str, reference: str) -> None:
+    def add_case(self, case: str, reference: str, deselect: str = "") -> None:
         env = "\n".join(
             [
                 f"CASE_ID={case}",
@@ -81,6 +86,7 @@ class Sandbox:
                 f"PARENT={self.parent}",
                 f"MERGE={self.merge}",
                 f'REFERENCE_TESTS="{reference}"',
+                f'REFERENCE_DESELECT="{deselect}"',
                 'ACCEPTANCE="true"',
                 'NEEDS=""',
             ]
@@ -116,6 +122,11 @@ class Sandbox:
         worktree = self.worktree(case)
         commit(worktree, {"app.txt": "developer\n"}, "developer")
         return worktree
+
+    def fake_uv(self, text: str) -> None:
+        path = self.bin / "uv"
+        path.write_text(text)
+        path.chmod(0o755)
 
     def results(self) -> str:
         return (self.repo / "evals" / "replay" / "results" / f"{LABEL}.md").read_text()
@@ -161,16 +172,16 @@ def test_parallel_grades_write_one_header_and_every_row(sandbox: Sandbox) -> Non
     assert codes == [0] * len(CASES)
     lines = sandbox.results().splitlines()
     assert sum(line.startswith(HEADER) for line in lines) == 1
+    header = next(i for i, line in enumerate(lines) if line.startswith(HEADER))
     rows = [line for line in lines if line.startswith("| case-")]
+    assert all(lines.index(row) > header + 1 for row in rows)
     assert sorted(row.split(" | ")[0] for row in rows) == [f"| {c}" for c in CASES]
     for case in CASES:
         assert not (sandbox.worktree(case) / FIXTURE).exists()
 
 
 def test_an_interrupted_grade_removes_the_reference_tests(sandbox: Sandbox) -> None:
-    fake_uv = sandbox.bin / "uv"
-    fake_uv.write_text(FAKE_UV)
-    fake_uv.chmod(0o755)
+    sandbox.fake_uv(FAKE_UV)
     sandbox.add_case(CASES[0], REFERENCE)
     assert sandbox.run("prepare", CASES[0], LABEL).returncode == 0
     worktree = sandbox.developer_commit(CASES[0])
@@ -190,4 +201,40 @@ def test_an_interrupted_grade_removes_the_reference_tests(sandbox: Sandbox) -> N
 
     assert process.wait(timeout=30) != 0
     assert not (worktree / REFERENCE).exists()
+    assert git(worktree, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("reference", ["", "   "])
+def test_a_case_without_reference_tests_is_refused(
+    sandbox: Sandbox, reference: str
+) -> None:
+    sandbox.add_case(CASES[0], reference)
+    head = git(sandbox.repo, "rev-parse", "HEAD")
+
+    result = sandbox.run("prepare", CASES[0], LABEL)
+
+    assert result.returncode == USAGE
+    assert "has no REFERENCE_TESTS" in result.stderr
+    assert not sandbox.worktree(CASES[0]).exists()
+    assert git(sandbox.repo, "rev-parse", "HEAD") == head
+
+
+def test_reference_tests_run_with_ci_and_report_skips_and_deselects(
+    sandbox: Sandbox,
+) -> None:
+    sandbox.fake_uv(RECORDING_UV)
+    sandbox.add_case(CASES[0], REFERENCE, DESELECTED)
+    assert sandbox.run("prepare", CASES[0], LABEL).returncode == 0
+    worktree = sandbox.developer_commit(CASES[0])
+    head = git(worktree, "rev-parse", "HEAD")
+
+    result = sandbox.run("grade", CASES[0], LABEL)
+
+    assert result.returncode == 0, result.stderr
+    call = sandbox.marker.read_text()
+    assert call.startswith("CI=true ")
+    assert f"--deselect {DESELECTED}" in call
+    row = next(line for line in sandbox.results().splitlines() if CASES[0] in line)
+    assert "pass (3 passed 1 skipped 1 deselected)" in row
+    assert git(worktree, "rev-parse", "HEAD") == head
     assert git(worktree, "status", "--porcelain") == ""
