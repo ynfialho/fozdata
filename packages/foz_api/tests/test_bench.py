@@ -40,7 +40,7 @@ from api_testing.stack import RECORDS_ROUTE, Stack, build_app
 from foz_api.core.auth import PlanLimits
 from foz_api.core.limits import Decision, RedisLimiter
 
-pytestmark = [pytest.mark.anyio, pytest.mark.performance]
+pytestmark = [pytest.mark.anyio, pytest.mark.performance, pytest.mark.bench]
 
 BUDGET_MS = 2.0
 WARMUP = 200
