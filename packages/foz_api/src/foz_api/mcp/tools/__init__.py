@@ -75,12 +75,15 @@ TOOLS: tuple[ToolSpec, ...] = (
 )
 
 
+def registered_tools(registry: DatasetRegistry) -> tuple[ToolSpec, ...]:
+    """Return the tools of :data:`TOOLS` whose datasets the registry has."""
+    names = set(registry.names())
+    return tuple(spec for spec in TOOLS if names.issuperset(spec.requires))
+
+
 def register_tools(server: MCPServer, deps: ToolDeps) -> None:
     """Add every tool of :data:`TOOLS` whose datasets the registry has to ``server``."""
-    names = set(deps.registry.names())
-    for spec in TOOLS:
-        if not names.issuperset(spec.requires):
-            continue
+    for spec in registered_tools(deps.registry):
         server.add_tool(
             spec.build(deps),
             name=spec.name,

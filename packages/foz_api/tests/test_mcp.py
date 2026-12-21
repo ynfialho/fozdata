@@ -20,13 +20,22 @@ from foz_api.core.query import DEFAULT_LIMIT, coerce
 from foz_api.http.app import MCP_PATH
 from foz_api.http.routes.catalog import install_catalog_routes
 from foz_api.http.routes.exports import install_export_routes
+from foz_api.mcp import tools
 from foz_api.mcp.server import (
+    INTRODUCTION,
     app_catalog,
     app_column_types,
     build_server,
     install_mcp,
+    summary_of,
 )
-from foz_api.mcp.tools import TOOLS, ToolDeps, describe_dataset, get_company
+from foz_api.mcp.tools import (
+    TOOLS,
+    ToolDeps,
+    ToolSpec,
+    describe_dataset,
+    get_company,
+)
 from foz_api.mcp.tools.describe_dataset import (
     example_path,
     sample_value,
@@ -35,6 +44,7 @@ from foz_api.mcp.tools.search_catalog import NAME, search
 from foz_datasets.registry import DatasetRegistry, load_registry
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.server.mcpserver import MCPServer
 from mcp.types import TextContent
 
 pytestmark = pytest.mark.anyio
@@ -509,7 +519,7 @@ async def test_get_company_with_no_awards_has_a_zero_summary(gold: Gold) -> None
     assert found["partial"] is False
 
 
-def tool_names(registry: DatasetRegistry) -> list[str]:
+def server_for(registry: DatasetRegistry) -> MCPServer:
     async def readers() -> Mapping[str, Mapping[str, str]]:
         return {}
 
@@ -520,8 +530,11 @@ def tool_names(registry: DatasetRegistry) -> list[str]:
         zone=ZoneInfo(ZONE),
         caller=lambda ctx: pytest.fail("not called"),
     )
-    server = build_server(deps)
-    return [tool.name for tool in anyio.run(server.list_tools)]
+    return build_server(deps)
+
+
+def tool_names(registry: DatasetRegistry) -> list[str]:
+    return [tool.name for tool in anyio.run(server_for(registry).list_tools)]
 
 
 def without(name: str) -> DatasetRegistry:
@@ -538,6 +551,57 @@ def test_get_company_is_not_listed_without_one_of_its_datasets(missing: str) -> 
     names = tool_names(without(missing))
     assert get_company.NAME not in names
     assert NAME in names
+
+
+def test_every_tool_is_named_and_described_in_the_instructions() -> None:
+    instructions = server_for(load_registry()).instructions
+    assert instructions is not None
+    assert INTRODUCTION in instructions
+    for spec in TOOLS:
+        assert spec.description.strip(), f"{spec.name} has no description"
+        assert f"- {spec.name}: {summary_of(spec)}" in instructions
+
+
+def test_the_instructions_start_with_the_catalog_tool() -> None:
+    instructions = server_for(load_registry()).instructions
+    assert instructions is not None
+    assert f"Start with {NAME} to find a dataset" in instructions
+    assert NAME in {spec.name for spec in TOOLS}
+
+
+def test_the_instructions_list_exactly_the_registered_tools() -> None:
+    registry = without(get_company.COMPANY)
+    instructions = server_for(registry).instructions
+    assert instructions is not None
+    listed = [
+        line.removeprefix("- ").split(":")[0]
+        for line in instructions.splitlines()
+        if line.startswith("- ")
+    ]
+    assert listed == tool_names(registry)
+    assert get_company.NAME not in listed
+
+
+def test_a_new_tool_reaches_the_instructions_without_editing_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    extra = ToolSpec(
+        "extra_tool",
+        "An extra tool",
+        "Does something extra. Returns no rows.",
+        lambda deps: lambda: None,
+    )
+    monkeypatch.setattr(tools, "TOOLS", (*TOOLS, extra))
+    instructions = server_for(load_registry()).instructions
+    assert instructions is not None
+    assert "- extra_tool: Does something extra." in instructions
+
+
+def test_the_summary_is_the_first_sentence() -> None:
+    spec = ToolSpec("a", "A", "First one. Second one.", lambda deps: lambda: None)
+    one = ToolSpec("b", "B", "Only one.", lambda deps: lambda: None)
+    assert summary_of(spec) == "First one."
+    assert summary_of(one) == "Only one."
 
 
 async def test_a_failing_aggregate_is_an_error_and_meters_nothing(
