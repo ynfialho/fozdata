@@ -24,7 +24,9 @@ from fake_source.database import connect_postgres
 
 REPO = Path(__file__).resolve().parents[1]
 TRANSFORM = REPO / "transform"
+SQL_STRING_FILE = TRANSFORM / "macros" / "sql_string.sql"
 MACRO_FILES = (
+    SQL_STRING_FILE,
     TRANSFORM / "macros" / "parsing.sql",
     TRANSFORM / "macros" / "payload.sql",
     TRANSFORM / "macros" / "lake_silver.sql",
@@ -127,13 +129,29 @@ def returning(macro: Callable[..., Any]) -> Callable[..., Any]:
     return call
 
 
-def macro_namespace(target: str, dbt_adapter: bool = True) -> dict[str, Any]:
+class Verbatim(str):
+    def __html__(self) -> str:
+        return self
+
+
+def literal(macro: Callable[..., Any]) -> Callable[..., Verbatim]:
+    def call(*args: Any, **kwargs: Any) -> Verbatim:
+        return Verbatim(macro(*args, **kwargs))
+
+    return call
+
+
+def macro_namespace(
+    target: str,
+    dbt_adapter: bool = True,
+    variables: dict[str, str] | None = None,
+) -> dict[str, Any]:
     namespace: dict[str, Any] = {}
     environment = jinja2.Environment(extensions=["jinja2.ext.do"], autoescape=True)
     environment_globals: dict[str, Any] = environment.globals
     if dbt_adapter:
         environment_globals["adapter"] = Dispatcher(target, namespace)
-    environment_globals["var"] = VARIABLES.__getitem__
+    environment_globals["var"] = (variables or VARIABLES).__getitem__
     environment_globals["return"] = raise_return
     environment_globals["exceptions"] = Exceptions()
     for path in MACRO_FILES:
@@ -142,6 +160,8 @@ def macro_namespace(target: str, dbt_adapter: bool = True) -> dict[str, Any]:
             if not name.startswith("_"):
                 macro = getattr(module, name)
                 namespace[name] = macro if "__" in name else returning(macro)
+                if path == SQL_STRING_FILE:
+                    environment_globals[name] = literal(namespace[name])
     return namespace
 
 
@@ -578,3 +598,46 @@ def test_duplicate_json_keys_read_differently_by_target(
     duck_read = duck.namespace[PAYLOAD_MACRO]("n", "cases")
     assert literal_result(postgres, pg_read, duplicated, "payload") == "last"
     assert literal_result(duck, duck_read, duplicated, "payload") == "first"
+
+
+QUOTED_VALUES = [
+    "plain",
+    "",
+    "it's",
+    "'",
+    "''",
+    "a'; drop table x; --",
+    "back\\slash",
+    "back\\'slash",
+    "percent % and {{ braces }}",
+    "s3://bucket'name/prefix'/",
+    "caf\u00e9 \u65e5\u672c",
+]
+
+
+@pytest.mark.parametrize("value", QUOTED_VALUES)
+def test_sql_string_round_trips_every_value_on_both_targets(
+    value: str, engine: Engine
+) -> None:
+    literal = engine.namespace["sql_string"](value)
+    assert engine.run(f"select {literal}")[0][0] == value
+
+
+def test_sql_string_doubles_each_single_quote(engine: Engine) -> None:
+    assert engine.namespace["sql_string"]("a'b") == "'a''b'"
+
+
+def test_sql_string_quotes_a_number_as_text(engine: Engine) -> None:
+    assert engine.namespace["sql_string"](12) == "'12'"
+    assert engine.run(f"select {engine.namespace['sql_string'](12)}")[0][0] == "12"
+
+
+def test_sql_string_refuses_none(engine: Engine) -> None:
+    with pytest.raises(CompilerError, match="sql_string needs a value"):
+        engine.namespace["sql_string"](None)
+
+
+@pytest.mark.parametrize("target", TARGETS)
+def test_the_source_timezone_is_quoted_as_a_string(target: str) -> None:
+    namespace = macro_namespace(target, variables={"source_timezone": "Zone's"})
+    assert "'Zone''s'" in namespace["local_timestamp"]("cases.raw_value")

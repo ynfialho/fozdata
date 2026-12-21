@@ -188,7 +188,7 @@
                 gold_type_kind(name, types[name]),
             ) -%}
             {%- do parts.append(
-                "'" ~ name ~ ":' || coalesce('\"' || replace(replace("
+                sql_string(name ~ ":") ~ " || coalesce('\"' || replace(replace("
                 ~ text ~ ", '\\', '\\\\'), '\"', '\\\"') || '\"', 'null')"
             ) -%}
         {%- endfor -%}

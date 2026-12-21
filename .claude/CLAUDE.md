@@ -68,10 +68,13 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | Only `foz_lake/retention.py` deletes lake objects | semgrep `delete-in-foz-lake` |
 | `print()` only in `foz_cli` | semgrep `print-outside-foz-cli` |
 | `foz_api` paginates on (updated_at, row_id), never OFFSET | semgrep `offset-in-foz-api-sql`, `offset-in-foz-api-sql-file` |
+| dbt macros quote values with `sql_string()`, never `'{{ env_var(...) }}'` or `'{{ var(...) }}'` | semgrep `dbt-unquoted-sql-string`; `tests/test_parsing_macros.py` |
 | Coverage at least 80% | `check.sh` (`pytest --cov-fail-under=80`); `tests/test_check_script.py` |
 | No secrets in the repo | gitleaks in `check.sh` |
 | Gates are never piped (`check.sh`, pytest) | `.claude/hooks/no-pipe-exit.py`; `tests/test_no_pipe_exit_hook.py` |
 | Latency benchmarks stay out of the gate | `bench` marker in `pyproject.toml`; `tests/test_rules/test_bench_marker.py` |
+| MCP `INSTRUCTIONS` list every registered tool | generated from `TOOLS` by `build_instructions`; `packages/foz_api/tests/test_mcp.py` |
+| Every settings field has a line in `.env.example` and a variable, secret or exemption in `deploy/railway/environment.toml` | `tests/test_settings_docs.py` |
 | Every import is declared by the package that uses it: runtime `dependencies`, or the `test` group for test-only imports; each DEP002 entry in `per_rule_ignores` is justified in the PR body | deptry step in `check.sh` (src and tests scanned separately, ignores from `scripts/deptry_ignores.py`); `tests/test_deptry_ignores.py` |
 | Every `hot_window` declares `null_is_hot`; a missing value fails registry loading | `HotWindow` and `DatasetSpec` validation in `foz_datasets/registry.py`; `packages/foz_datasets/tests/test_registry.py` |
 | Every gold registry key column is `not_null`, and `unique` (or `unique_combination` on a composite key) | `tests/test_gold_contracts.py` |

@@ -138,3 +138,14 @@ rules:
       include:
         - "**/foz_api/**/*.sql"
     pattern-regex: (?i)\boffset\s+(\d|\{|\?|\$|:|%)
+
+  - id: dbt-unquoted-sql-string
+    languages: [generic]
+    severity: ERROR
+    message: Quote with {{ sql_string(...) }}
+    paths:
+      include:
+        - "transform/macros/*.sql"
+      exclude:
+        - "transform/macros/sql_string.sql"
+    pattern-regex: (?m)^(?:[^'\n]*'[^'\n]*')*[^'\n]*'[^'\n]*\{\{[^}\n]*\b(?:env_var|var)\(
