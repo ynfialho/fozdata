@@ -1,14 +1,12 @@
 """Test helpers for foz_api: a scratch billing database, Redis, an ASGI caller.
 
-Postgres and Valkey are the docker compose services. Each test session gets
-its own database (``foz_api_<hex>``) and each test its own Redis key prefix,
-so parallel worktrees and test runs never share state. Like the bronze tests,
-these skip locally when a service is down and fail in CI.
+Postgres and Valkey are the docker compose services, located by ``services``.
+Each test session gets its own database (``foz_api_<hex>``) and each test its
+own Redis key prefix, so parallel worktrees and test runs never share state.
 """
 
 import asyncio
 import json
-import os
 import uuid
 from collections.abc import Awaitable, Callable, Generator, Sequence
 from contextlib import contextmanager
@@ -17,13 +15,11 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import asyncpg
-import pytest
-import redis
-from fake_source.database import LOCAL_HOSTS, connect_postgres, database_url
+from fake_source.database import connect_postgres, database_url
 from foz_api.migrations import migrate
-from foz_common.settings import Settings
 from psycopg import sql
 from redis.asyncio import Redis
+from services import require
 
 ASGIApp = Any
 _DELETE_PREFIX = """
@@ -31,13 +27,6 @@ local keys = redis.call('KEYS', ARGV[1])
 for _, key in ipairs(keys) do redis.call('DEL', key) end
 return #keys
 """
-
-
-def fail_or_skip(message: str) -> None:
-    """Fail in CI, skip locally."""
-    if os.environ.get("CI") == "true":
-        pytest.fail(message)
-    pytest.skip(message)
 
 
 @contextmanager
@@ -66,18 +55,8 @@ async def _migrate(url: str) -> None:
 
 
 def valkey_url() -> str:
-    """Return the local Valkey URL; skip, or fail in CI, if it is unreachable."""
-    url = Settings.load(env_file=None).valkey_url
-    if urlsplit(url).hostname not in LOCAL_HOSTS:
-        pytest.fail(f"API tests only run against a local Valkey, not {url}")
-    client = redis.from_url(url, socket_connect_timeout=2)
-    try:
-        client.get("foz:ping")
-    except redis.ConnectionError as error:
-        fail_or_skip(f"Valkey is unreachable (run docker compose up -d): {error}")
-    finally:
-        client.close()
-    return url
+    """Return the local Valkey URL; fail with the cause if it is unreachable."""
+    return require("valkey")
 
 
 def unique_prefix() -> str:

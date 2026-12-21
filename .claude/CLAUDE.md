@@ -82,6 +82,8 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | A task card's Files is a bullet list (`- `path` (new) (dbt tests): note`) whose entries match a file of `origin/main` or are marked `(new)` in a tracked folder (files of blocking cards via `--after`), and whose Python tests sit under the pytest `testpaths` | `scripts/check_card.py` and `scripts/file_entries.py`, run by the `deliver` skill before it creates an issue; `tests/test_check_card.py` |
 | A PR changes only files listed in its Files section; any other changed file is under Authorized additions with a reason | `scripts/check_pr_files.py` and `scripts/file_entries.py`, job `files` in `.github/workflows/pr-files.yml` (reruns when the PR body is edited, compares with the PR's own base); `tests/test_check_pr_files.py`, `tests/test_pr_files_workflow.py` |
 | Tests never touch external networks | `--block-network` in `pyproject.toml` addopts |
+| Integration tests reach compose services only through `require(service)`, which fails with the service, host, port and variable named (skips only with `FOZ_ALLOW_SERVICE_SKIP=1`, never in CI); a 403 or clock skew from the lake always fails | semgrep `pytest-skip-outside-services`; `tests/fixtures/services.py`; `tests/test_services.py` |
+| No `LUME_*` variable is left in the environment or `.env`; `Settings` names it and says to rename it to `FOZ_*` | `Settings` in `packages/foz_common/src/foz_common/settings.py`; `packages/foz_common/tests/test_settings.py` |
 | Rules only get stricter: a new lint, type or semgrep rule lands in the PR that fixes every existing violation | docs only |
 | Never disable a rule to make a check pass; a per-file ignore needs a justification in the PR body | docs only |
 

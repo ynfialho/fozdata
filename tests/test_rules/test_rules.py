@@ -82,11 +82,16 @@ SEMGREP_CASES: dict[str, tuple[str, str]] = {
         "transform/macros/lake_location.sql",
         "dbt-unquoted-sql-string",
     ),
+    "semgrep_pytest_skip.py": (
+        "packages/foz_cli/tests/conftest.py",
+        "pytest-skip-outside-services",
+    ),
 }
 
 SEMGREP_ALLOWED: dict[str, str] = {
     "semgrep_dbt_sql_string.sql": "transform/macros/lake_location_quoted.sql",
     "semgrep_lake_delete_retention.py": "packages/foz_lake/src/foz_lake/retention.py",
+    "semgrep_pytest_skip_services.py": "tests/fixtures/services.py",
     "semgrep_zoneinfo_clock.py": "packages/foz_common/src/foz_common/clock.py",
     "semgrep_zoneinfo_annotation.py": "packages/foz_api/src/foz_api/core/clocked.py",
 }
@@ -344,6 +349,7 @@ def semgrep_findings(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> dict[str, set[tuple[str, int]]]:
     root = tmp_path_factory.mktemp("semgrep")
+    shutil.copyfile(REPO / ".semgrepignore", root / ".semgrepignore")
     for example, (relative, _) in SEMGREP_CASES.items():
         place(example, root, relative)
     for example, relative in SEMGREP_ALLOWED.items():

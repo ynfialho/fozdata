@@ -1,7 +1,9 @@
 """Tests for Settings and logging."""
 
 import logging
+import os
 import traceback
+from pathlib import Path
 
 import pytest
 from foz_common.errors import ConfigurationError
@@ -81,6 +83,72 @@ def test_configure_logging_keeps_http_libraries_quiet() -> None:
     finally:
         root.handlers = saved_handlers
         root.setLevel(saved_level)
+
+
+def test_leftover_lume_variables_are_rejected_by_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("LUME_DATABASE_URL", "postgresql://old")
+    monkeypatch.setenv("lume_lake_bucket", "old")
+    with pytest.raises(
+        ValueError, match="LUME_DATABASE_URL, LUME_LAKE_BUCKET"
+    ) as caught:
+        Settings.load(env_file=None)
+    assert "FOZ_DATABASE_URL, FOZ_LAKE_BUCKET" in str(caught.value)
+    assert "postgresql://old" not in str(caught.value)
+
+
+def test_leftover_lume_variables_in_the_dotenv_file_are_rejected(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    dotenv = tmp_path / ".env"
+    dotenv.write_text("FOZ_LAKE_BUCKET=fine\nLUME_VALKEY_URL=redis://old\n")
+    with pytest.raises(ConfigurationError, match="LUME_VALKEY_URL") as caught:
+        Settings.load(env_file=str(dotenv))
+    assert "FOZ_VALKEY_URL" in str(caught.value)
+    assert "redis://old" not in str(caught.value)
+
+
+def test_a_dotenv_file_without_lume_variables_still_loads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("FOZ_LAKE_BUCKET", raising=False)
+    dotenv = tmp_path / ".env"
+    dotenv.write_text("FOZ_LAKE_BUCKET=fine\nOTHER_TOOL=1\n")
+    assert Settings.load(env_file=str(dotenv)).lake_bucket == "fine"
+
+
+def test_no_lume_variable_is_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in list(os.environ):
+        if name.upper().startswith("LUME_"):
+            monkeypatch.delenv(name)
+    assert Settings.load(env_file=None).log_level
+
+
+def test_a_validation_error_never_prints_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "hunter2-secret")
+    monkeypatch.setenv("FOZ_LAKE_DUCKDB_THREADS", "leaked-value")
+    with pytest.raises(ValidationError) as caught:
+        Settings.load(env_file=None)
+    message = str(caught.value)
+    assert "lake_duckdb_threads" in message
+    assert "leaked-value" not in message
+    assert "hunter2-secret" not in message
+
+
+def test_leftover_lume_variables_never_print_any_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "hunter2-secret")
+    monkeypatch.setenv("FOZ_LAKE_DUCKDB_THREADS", "leaked-value")
+    monkeypatch.setenv("LUME_DATABASE_URL", "postgresql://u:old-password@db/x")
+    with pytest.raises(ConfigurationError, match="LUME_DATABASE_URL") as caught:
+        Settings.load(env_file=None)
+    message = str(caught.value)
+    for value in ("hunter2-secret", "leaked-value", "old-password"):
+        assert value not in message
 
 
 DATABASE = "postgresql://foz:pass@db:5432/foz"
