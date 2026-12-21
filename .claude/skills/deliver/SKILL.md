@@ -45,7 +45,8 @@ Only after the user approves the plan:
 - Spawn one Agent per task with `isolation: worktree` and the card's `Model`.
   `Agent` accepts `haiku`, `sonnet` or `opus`; map legacy card values
   `small` to `sonnet` and `strong` to `opus`.
-  Brief = the card, the plan sections it cites, the known flaky tests, and
+  Brief = the card, the plan sections it cites, and the note that bench tests
+  (`-m bench`) run in the `bench` CI job, not in `scripts/check.sh`. Also
   "create branch `FOZ-<n>/<slug>` from `origin/main`, commit on it, do not push,
   run the `verify` skill (`scripts/check.sh` and `foz verify`) and return the
   acceptance outputs and the `foz verify` table". The manager fills
