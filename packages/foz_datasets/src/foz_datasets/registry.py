@@ -14,7 +14,6 @@ from pathlib import Path
 from typing import Any, Literal, Self, cast
 
 import yaml
-from foz_common.errors import FozError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 GOLD_SCHEMA = "gold"
@@ -32,7 +31,7 @@ EntityType = Literal["cnpj"]
 Name = Field(pattern=_NAME.pattern)
 
 
-class RegistryError(FozError, ValueError):
+class RegistryError(ValueError):
     """Raised when the registry file is missing, malformed or inconsistent."""
 
 
