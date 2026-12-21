@@ -33,11 +33,13 @@ sources/<name>/         one package per data source (planned)
 transform/              dbt project: silver per source, gold canonical (planned)
 web/                    Next.js SEO pages, Portuguese (planned)
 features/               feature maps read by `foz verify`
+evals/replay/           merged tasks rerun to measure the delivery system
 tests/cassettes/        recorded HTTP responses (planned)
 scripts/check.sh        every verification gate in one command
-.claude/skills/         verify, deliver, run-playbook, write-playbook
+scripts/replay.sh       prepare and grade replay cases
+.claude/skills/         verify, deliver, replay, run-playbook, write-playbook
 .claude/playbooks/      parameterized recipes; start from _template.md
-.claude/templates/      task-card.md, pr-body.md
+.claude/templates/      task-card.md, pr-body.md, task-metrics.md
 ```
 
 ## Commands
@@ -84,3 +86,5 @@ Repeatable work (new source, new dataset, backfill) follows a playbook in
 ## Delivery
 
 The manager session turns an approved plan into issues and merged PRs with the `deliver` skill.
+It measures itself with the metrics comment on every Done issue and the
+`replay` skill over `evals/replay/`.
