@@ -35,3 +35,15 @@ def test_a_local_class_named_error_is_not_a_database_error() -> None:
 
     with pytest.raises((PsycopgError, ValueError), match="out of range"):
         raise ValueError("out of range")
+
+
+def test_expected_exception_keyword_with_a_message() -> None:
+    with pytest.raises(
+        expected_exception=(psycopg.Error, duckdb.Error), match="out of range"
+    ):
+        raise duckdb.Error("out of range")
+
+    with pytest.raises(
+        (psycopg.Error, duckdb.Error), match="out of range", check=bool
+    ):
+        raise duckdb.Error("out of range")
