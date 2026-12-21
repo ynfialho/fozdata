@@ -177,6 +177,9 @@ rules:
     patterns:
       - pattern: pytest.raises((..., $CLASS, ...))
       - pattern-not: pytest.raises(..., match=$MATCH, ...)
-      - metavariable-regex:
+      - metavariable-pattern:
           metavariable: $CLASS
-          regex: ^(psycopg\.Error|duckdb\.Error|Exception)$
+          pattern-either:
+            - pattern: psycopg.Error
+            - pattern: duckdb.Error
+            - pattern: Exception

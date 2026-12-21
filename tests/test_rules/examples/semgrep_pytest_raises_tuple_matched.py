@@ -3,6 +3,7 @@
 import duckdb
 import psycopg
 import pytest
+from psycopg import Error as PsycopgError
 
 
 def test_a_message_names_the_cause() -> None:
@@ -22,3 +23,15 @@ def test_a_tuple_of_specific_classes_needs_no_match() -> None:
 
     with pytest.raises((psycopg.errors.DataError, duckdb.ConversionException)):
         raise duckdb.ConversionException
+
+
+class Error(Exception):
+    pass
+
+
+def test_a_local_class_named_error_is_not_a_database_error() -> None:
+    with pytest.raises((Error, ValueError)):
+        raise Error
+
+    with pytest.raises((PsycopgError, ValueError), match="out of range"):
+        raise ValueError("out of range")
