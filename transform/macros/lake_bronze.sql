@@ -1,10 +1,6 @@
-{% macro lake_quote(value) -%}
-    '{{ value | replace("'", "''") }}'
-{%- endmacro %}
-
 {% macro lake_quoted_list(values) -%}
     {%- for value in values -%}
-        {{ lake_quote(value) }}{{ ", " if not loop.last }}
+        {{ sql_string(value) }}{{ ", " if not loop.last }}
     {%- endfor -%}
 {%- endmacro %}
 
@@ -53,7 +49,7 @@
             {%- endif -%}
             {%- set location = lake_root() ~ node.meta.lake_path -%}
             {%- set latest = run_query(
-                "select file from glob(" ~ lake_quote(location ~ '/*/*.parquet') ~ ") "
+                "select file from glob(" ~ sql_string(location ~ '/*/*.parquet') ~ ") "
                 ~ "qualify row_number() over ("
                 ~ "partition by string_split(file, '/')[-2] "
                 ~ "order by string_split(file, '/')[-1] desc) = 1 "

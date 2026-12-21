@@ -70,9 +70,14 @@ SEMGREP_CASES: dict[str, tuple[str, str]] = {
         "packages/foz_api/src/foz_api/core/sql/page.sql",
         "offset-in-foz-api-sql-file",
     ),
+    "semgrep_dbt_unquoted.sql": (
+        "transform/macros/lake_location.sql",
+        "dbt-unquoted-sql-string",
+    ),
 }
 
 SEMGREP_ALLOWED: dict[str, str] = {
+    "semgrep_dbt_sql_string.sql": "transform/macros/lake_location_quoted.sql",
     "semgrep_lake_delete_retention.py": "packages/foz_lake/src/foz_lake/retention.py",
 }
 

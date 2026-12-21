@@ -67,6 +67,7 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | Only `foz_lake/retention.py` deletes lake objects | semgrep `delete-in-foz-lake` |
 | `print()` only in `foz_cli` | semgrep `print-outside-foz-cli` |
 | `foz_api` paginates on (updated_at, row_id), never OFFSET | semgrep `offset-in-foz-api-sql`, `offset-in-foz-api-sql-file` |
+| dbt macros quote values with `sql_string()`, never `'{{ env_var(...) }}'` or `'{{ var(...) }}'` | semgrep `dbt-unquoted-sql-string`; `tests/test_parsing_macros.py` |
 | Coverage at least 80% | `check.sh` (`pytest --cov-fail-under=80`); `tests/test_check_script.py` |
 | No secrets in the repo | gitleaks in `check.sh` |
 | Gates are never piped (`check.sh`, pytest) | `.claude/hooks/no-pipe-exit.py`; `tests/test_no_pipe_exit_hook.py` |
