@@ -20,8 +20,16 @@ usage() {
   exit 2
 }
 
+check_name() {
+  if [[ ! "$2" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
+    echo "$1 must match [a-z0-9][a-z0-9._-]*: $2" >&2
+    exit 2
+  fi
+}
+
 load_case() {
   local id="$1"
+  check_name case "$id"
   local env_file="$cases_dir/$id/case.env"
   if [[ ! -f "$env_file" ]]; then
     echo "unknown case: $id (see scripts/replay.sh list)" >&2
@@ -32,10 +40,37 @@ load_case() {
 }
 
 check_label() {
-  if [[ ! "$1" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
-    echo "label must match [a-z0-9][a-z0-9._-]*: $1" >&2
-    exit 2
+  check_name label "$1"
+}
+
+ref_wt=""
+ref_files=()
+ref_old=()
+ref_new=()
+
+restore_reference() {
+  trap - EXIT INT TERM
+  [[ -n "$ref_wt" ]] || return 0
+  git -C "$ref_wt" reset -q HEAD -- "${ref_files[@]}"
+  if [[ ${#ref_old[@]} -gt 0 ]]; then
+    git -C "$ref_wt" checkout -q HEAD -- "${ref_old[@]}"
   fi
+  local f
+  for f in "${ref_new[@]+"${ref_new[@]}"}"; do rm -f "$ref_wt/$f"; done
+  ref_wt=""
+}
+
+write_header() {
+  local out="$1" label="$2"
+  (
+    set -o noclobber
+    {
+      echo "# Replay $label"
+      echo
+      echo "| Case | Model | Acceptance | Reference tests | Files changed | Outside reference | Tokens | Minutes | Note |"
+      echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    } >"$out"
+  ) 2>/dev/null || true
 }
 
 worktree_path() {
@@ -131,21 +166,27 @@ cmd_grade() {
   fi
 
   echo "==> reference tests from ${MERGE:0:7}"
-  local ref_files=() py_files=() f
+  local py_files=() f
+  ref_files=()
+  ref_old=()
+  ref_new=()
   for f in $REFERENCE_TESTS; do
     ref_files+=("$f")
     if [[ "$f" == *.py ]]; then
       py_files+=("$f")
     fi
   done
-  local new_files=() old_files=()
   for f in "${ref_files[@]}"; do
     if git -C "$wt" cat-file -e "HEAD:$f" 2>/dev/null; then
-      old_files+=("$f")
+      ref_old+=("$f")
     else
-      new_files+=("$f")
+      ref_new+=("$f")
     fi
   done
+  ref_wt="$wt"
+  trap restore_reference EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   git -C "$wt" checkout "$MERGE" -- "${ref_files[@]}"
   local ref_summary="no python tests"
   if [[ ${#py_files[@]} -gt 0 ]]; then
@@ -161,23 +202,10 @@ cmd_grade() {
       ref_summary="$ref_summary ($counts)"
     fi
   fi
-  git -C "$wt" reset -q HEAD -- "${ref_files[@]}"
-  if [[ ${#old_files[@]} -gt 0 ]]; then
-    git -C "$wt" checkout -q HEAD -- "${old_files[@]}"
-  fi
-  if [[ ${#new_files[@]} -gt 0 ]]; then
-    for f in "${new_files[@]}"; do rm -f "$wt/$f"; done
-  fi
+  restore_reference
 
   local out="$results_dir/$label.md"
-  if [[ ! -f "$out" ]]; then
-    {
-      echo "# Replay $label"
-      echo
-      echo "| Case | Model | Acceptance | Reference tests | Files changed | Outside reference | Tokens | Minutes | Note |"
-      echo "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
-    } >"$out"
-  fi
+  write_header "$out" "$label"
   local n_changed
   n_changed="$(echo "$changed" | grep -c . || true)"
   local row="| $id | ${model:-$MODEL} | $acceptance | $ref_summary | $n_changed | $outside | ${tokens:--} | ${minutes:--} | ${note:--} |"

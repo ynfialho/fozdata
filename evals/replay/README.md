@@ -27,8 +27,11 @@ one PR. Run it before and after a change to any of those and compare.
 
 `scripts/replay.sh grade` records, per case:
 
-- **Acceptance**: the card's command (`scripts/check.sh`) on the developer's
-  commit. This is the pass/fail gate.
+- **Acceptance**: the card's commands on the developer's commit:
+  `scripts/check.sh`, plus the card's own checks. foz-29 also runs the
+  `cgu_sanctions` parity test with `CI=true`, which builds
+  `--target lake --select silver.cgu_sanctions` with `foz transform` on MinIO
+  and fails instead of skipping when MinIO is down. This is the pass/fail gate.
 - **Reference tests**: the tests from the merged PR, run against the
   developer's code. A failure here is a signal, not a verdict: an import or
   name error usually means the developer chose a different interface where
