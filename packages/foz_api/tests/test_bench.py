@@ -133,6 +133,7 @@ async def open_loop(first: Action, second: Action) -> list[Round]:
     return rounds
 
 
+@pytest.mark.bench
 async def test_rate_limiter_adds_less_than_2ms_to_p95(stack: Stack) -> None:
     plan = await stack.plan(requests_per_second=HUGE, burst=HUGE)
     key = (await stack.key(plan)).key

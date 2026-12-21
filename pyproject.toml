@@ -49,8 +49,11 @@ members = ["packages/foz_*", "sources/*"]
 [tool.pytest.ini_options]
 testpaths = ["packages", "sources", "tests"]
 pythonpath = ["tests/fixtures"]
-addopts = "--import-mode=importlib --record-mode=none --block-network --allowed-hosts=127.0.0.1,::1,localhost"
-markers = ["performance: loads large volumes and checks wall-clock limits"]
+addopts = "--import-mode=importlib --record-mode=none --block-network --allowed-hosts=127.0.0.1,::1,localhost -m 'not bench'"
+markers = [
+    "performance: loads large volumes and checks wall-clock limits",
+    "bench: latency benchmarks; run only by `pytest -m bench` in the bench CI job",
+]
 
 [tool.coverage.run]
 source = ["packages", "sources"]
