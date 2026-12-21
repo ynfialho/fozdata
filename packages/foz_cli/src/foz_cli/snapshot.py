@@ -57,6 +57,8 @@ from foz_datasets.registry import (
 )
 from foz_lake import LakeClient
 
+from foz_cli.connections import connect
+
 GIB = 1 << 30
 MAX_FILE_BYTES = GIB
 BATCH_ROWS = 50_000
@@ -477,7 +479,7 @@ async def run_snapshot(
     dsn: str, lake: FileLake, request: SnapshotRequest
 ) -> SnapshotManifest:
     """Connect to the database and take one snapshot."""
-    connection = await asyncpg.connect(dsn)
+    connection = await connect(dsn)
     try:
         return await take_snapshot(connection, lake, request)
     finally:

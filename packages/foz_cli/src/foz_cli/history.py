@@ -34,6 +34,7 @@ import json
 import os
 import tempfile
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Context, Decimal
@@ -474,29 +475,29 @@ def history_command(
                 timezone=settings.timezone,
             )
             exporter = HistoryExporter(spec, stores)
-            try:
-                if backfill:
-                    result = _backfill(exporter, connection_factory)
-                else:
-                    result = exporter.export()
-            except (
-                HistoryError,
-                Error,
-                duckdb.Error,
-                BotoCoreError,
-                ClientError,
-                KeyExistsError,
-                ValueError,
-            ) as error:
-                msg = f"cannot write history of {dataset}: {_reason(error)}"
-                raise click.ClickException(msg) from error
+            with ExitStack() as stack:
+                postgres = (
+                    stack.enter_context(connection_factory()) if backfill else None
+                )
+                result = _write(exporter, postgres, dataset)
         click.echo(json.dumps(result.log_record()))
 
     return history
 
 
-def _backfill(
-    exporter: HistoryExporter, connection_factory: PostgresFactory
+def _write(
+    exporter: HistoryExporter, postgres: Connection[Any] | None, dataset: str
 ) -> HistoryResult:
-    with connection_factory() as postgres:
-        return exporter.backfill(postgres)
+    try:
+        return exporter.export() if postgres is None else exporter.backfill(postgres)
+    except (
+        HistoryError,
+        Error,
+        duckdb.Error,
+        BotoCoreError,
+        ClientError,
+        KeyExistsError,
+        ValueError,
+    ) as error:
+        msg = f"cannot write history of {dataset}: {_reason(error)}"
+        raise click.ClickException(msg) from error

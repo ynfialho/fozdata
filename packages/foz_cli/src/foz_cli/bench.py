@@ -52,6 +52,7 @@ from foz_api.settings import ApiSettings
 from foz_common.errors import FozError
 from foz_datasets.registry import DatasetRegistry, DatasetSpec
 
+from foz_cli.connections import connect, create_pool
 from foz_cli.export_worker import RedisFactory, Worker, WorkerConfig, process
 from foz_cli.snapshot import FileLake, Stores
 
@@ -219,7 +220,7 @@ class Prepared:
 
 async def prepare(dsn: str, spec: DatasetSpec, rows: int) -> Prepared:
     """Seed the dataset and issue the bench key."""
-    connection = await asyncpg.connect(dsn)
+    connection = await connect(dsn)
     try:
         present = await seed(connection, spec, rows)
         return Prepared(await bench_key(connection), present)
@@ -229,7 +230,7 @@ async def prepare(dsn: str, spec: DatasetSpec, rows: int) -> Prepared:
 
 async def revoke(dsn: str, key_id: int) -> None:
     """Revoke the bench key."""
-    connection = await asyncpg.connect(dsn)
+    connection = await connect(dsn)
     try:
         await connection.execute(_REVOKE, key_id)
     finally:
@@ -369,7 +370,7 @@ async def time_export(run: ExportRun, spec: DatasetSpec, key: str) -> dict[str, 
 
     Only this export is claimed and run, whatever else waits in the database.
     """
-    pool = await asyncpg.create_pool(run.dsn, min_size=1, max_size=2)
+    pool = await create_pool(run.dsn, min_size=1, max_size=2)
     redis = run.redis()
     try:
         principal = await PostgresKeyStore(pool).resolve(hash_key(key))

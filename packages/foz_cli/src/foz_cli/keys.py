@@ -11,6 +11,8 @@ from foz_api.core.auth import Environment, IssuedKey, create_key
 from foz_api.migrations import migrate
 from foz_common.settings import Settings
 
+from foz_cli.connections import connect
+
 DsnFactory = Callable[[], str]
 
 
@@ -23,7 +25,7 @@ async def issue(
     dsn: str, account: str, plan: str, environment: Environment
 ) -> IssuedKey:
     """Apply billing migrations, then create a key for ``account``."""
-    connection = await asyncpg.connect(dsn)
+    connection = await connect(dsn)
     try:
         await migrate(connection)
         return await create_key(connection, account, plan, environment)

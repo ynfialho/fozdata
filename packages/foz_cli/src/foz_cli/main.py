@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 import click
 from botocore.exceptions import (
     ClientError,
+    HTTPClientError,
     NoCredentialsError,
     PartialCredentialsError,
 )
@@ -38,6 +39,8 @@ from foz_lake import LakeClient
 from foz_lake.duckdb import LakeConnectionError
 from psycopg import Connection, OperationalError
 from pydantic_core import ValidationError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from foz_cli.bench import bench_command
 from foz_cli.export_worker import export_worker_command, redis_from_settings
@@ -123,9 +126,12 @@ DESCRIBERS: tuple[tuple[Kind, Describer], ...] = (
             "and FOZ_LAKE_SECRET_KEY"
         ),
     ),
-    (BotocoreConnectionError, _lake_unreachable),
+    ((BotocoreConnectionError, HTTPClientError), _lake_unreachable),
     (ClientError, _lake_refused),
-    (ConnectionError, lambda error: f"cannot connect: {_first_line(error)}"),
+    (
+        (RedisConnectionError, RedisTimeoutError),
+        lambda error: f"cannot connect to Valkey: {_first_line(error)}",
+    ),
 )
 
 

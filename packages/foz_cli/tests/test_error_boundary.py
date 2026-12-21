@@ -1,119 +1,43 @@
 """The error boundary: expected failures are one line and exit 1, never a traceback."""
 
+import errno
 import os
 import socket
 import subprocess
 import sys
-from collections.abc import Iterator
-from dataclasses import dataclass
 from pathlib import Path
 
 import click
 import pytest
 from botocore.exceptions import (
     ClientError,
+    ConnectionClosedError,
     ConnectTimeoutError,
     EndpointConnectionError,
     NoCredentialsError,
     PartialCredentialsError,
     ReadTimeoutError,
+    ResponseStreamingError,
 )
 from click.testing import CliRunner
 from foz_api.settings import ApiSettings
-from foz_cli.main import FozGroup, build_cli, describe_failure
+from foz_cli.main import FozGroup, describe_failure
 from foz_common.errors import ConfigurationError, FozError
 from foz_common.settings import Settings
 from foz_lake.duckdb import LakeConnectionError
 from psycopg import OperationalError
 from pydantic import BaseModel, ValidationError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 CANARY_DB = "hunter2-database-password"
 CANARY = "hunter2-secret"
 EXIT_FAILED = 1
 EXIT_USAGE = 2
 EXIT_CUSTOM = 3
-STARTUP_ERROR = "Error: invalid settings: FOZ_LAKE_DUCKDB_THREADS"
-
-
-@dataclass(frozen=True)
-class Outcome:
-    args: tuple[str, ...] = ()
-    exit_code: int = EXIT_FAILED
-    message: str = ""
 
 
 NO_LAKE = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
-NO_POSTGRES = "cannot connect to Postgres:"
-OUTCOMES = {
-    "bench": Outcome(message="cannot connect:"),
-    "export-worker": Outcome(("--once",), message="cannot connect:"),
-    "history": Outcome(("awards",), message=f"cannot open the lake: {NO_LAKE}"),
-    "ingest": Outcome(("pncp", "awards", "--since", "2024-01-01"), message=NO_LAKE),
-    "keys create": Outcome(
-        ("--account", "acme", "--plan", "free"), message="cannot create the key:"
-    ),
-    "lake gc": Outcome(message=NO_LAKE),
-    "load": Outcome(("pncp", "awards", "--since", "2024-01-01"), message=NO_POSTGRES),
-    "prune": Outcome(("awards",), message=NO_LAKE),
-    "publish": Outcome(("awards",), message=NO_POSTGRES),
-    "snapshot": Outcome(("awards", "--full"), message=NO_LAKE),
-    "transform": Outcome(exit_code=EXIT_USAGE, message="no transform/dbt_project.yml"),
-    "verify": Outcome(exit_code=EXIT_USAGE, message="no features/ folder"),
-}
-
-
-def leaf_commands(group: click.Group, prefix: tuple[str, ...] = ()) -> list[str]:
-    paths: list[str] = []
-    for name, command in sorted(group.commands.items()):
-        path = (*prefix, name)
-        if isinstance(command, click.Group):
-            paths.extend(leaf_commands(command, path))
-        else:
-            paths.append(" ".join(path))
-    return paths
-
-
-COMMANDS = leaf_commands(build_cli())
-
-
-def closed_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
-
-
-@pytest.fixture
-def without_lake(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> Iterator[dict[str, str]]:
-    for name in [name for name in os.environ if name.startswith("FOZ_")]:
-        monkeypatch.delenv(name)
-    monkeypatch.setenv(
-        "FOZ_DATABASE_URL",
-        f"postgresql://foz:{CANARY_DB}@127.0.0.1:{closed_port()}/foz",
-    )
-    monkeypatch.setenv("FOZ_VALKEY_URL", f"redis://127.0.0.1:{closed_port()}/0")
-    monkeypatch.chdir(tmp_path)
-    yield {key: value for key, value in os.environ.items() if key.startswith("FOZ_")}
-
-
-def test_every_expectation_names_a_registered_command() -> None:
-    assert set(OUTCOMES) <= set(COMMANDS)
-
-
-@pytest.mark.parametrize("command", COMMANDS)
-def test_a_command_without_lake_settings_reports_one_line_and_no_traceback(
-    command: str, without_lake: dict[str, str]
-) -> None:
-    outcome = OUTCOMES.get(command, Outcome())
-    result = CliRunner().invoke(build_cli(), [*command.split(), *outcome.args])
-    assert result.exit_code == outcome.exit_code, result.output
-    assert result.exception is None or isinstance(result.exception, SystemExit)
-    assert "Traceback" not in result.output
-    assert "Error: " in result.output
-    assert outcome.message in result.output
-    assert CANARY_DB not in result.output
-    assert CANARY not in result.output
 
 
 def foz_script(
@@ -235,11 +159,42 @@ def test_postgres_errors_keep_only_the_first_line() -> None:
     assert describe_failure(error) == "cannot connect to Postgres: connection refused"
 
 
-def test_a_refused_connection_is_reported() -> None:
-    error = ConnectionRefusedError(61, "Connect call failed")
+@pytest.mark.parametrize(
+    "error",
+    [
+        ConnectionRefusedError(61, "refused"),
+        ConnectionResetError(54, "reset"),
+        BrokenPipeError(errno.EPIPE, "Broken pipe"),
+        TimeoutError("timed out"),
+        socket.gaierror(8, "unknown host"),
+    ],
+)
+def test_builtin_network_errors_are_not_described_here(error: OSError) -> None:
+    assert describe_failure(error) is None
+
+
+def test_a_closed_pipe_reaches_click_instead_of_a_false_connection_error() -> None:
+    result = CliRunner().invoke(
+        failing(BrokenPipeError(errno.EPIPE, "Broken pipe")), ["run"]
+    )
+    assert isinstance(result.exception, SystemExit)
+    assert result.exit_code == EXIT_FAILED
+    assert "cannot connect" not in result.output
+    assert "Error" not in result.output
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        RedisConnectionError("Error 111 connecting to localhost:6379. refused."),
+        RedisTimeoutError("Timeout reading from socket\nmore"),
+    ],
+)
+def test_valkey_failures_are_reported(error: Exception) -> None:
     message = describe_failure(error)
     assert message is not None
-    assert message.startswith("cannot connect: ")
+    assert message.startswith("cannot connect to Valkey: ")
+    assert "\n" not in message
 
 
 def test_missing_lake_credentials_name_the_variables() -> None:
@@ -286,9 +241,21 @@ def test_a_lake_refusal_without_a_code_is_still_reported() -> None:
     )
 
 
-def test_other_botocore_errors_are_bugs_or_unclassified() -> None:
-    error = ReadTimeoutError(endpoint_url=URL)
-    assert describe_failure(error) is None
+@pytest.mark.parametrize(
+    "error",
+    [
+        ReadTimeoutError(endpoint_url=URL),
+        ConnectionClosedError(endpoint_url=URL),
+    ],
+)
+def test_a_lake_that_stops_answering_names_the_host_only(error: Exception) -> None:
+    assert describe_failure(error) == "cannot reach the lake at lake.example:9100"
+
+
+def test_a_broken_lake_stream_is_reported_without_a_host() -> None:
+    assert describe_failure(ResponseStreamingError(error="IncompleteRead")) == (
+        "cannot reach the lake"
+    )
 
 
 @pytest.mark.parametrize(

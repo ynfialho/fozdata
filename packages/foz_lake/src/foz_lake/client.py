@@ -13,6 +13,7 @@ import time
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from typing import IO, TYPE_CHECKING, Any, Self
+from urllib.parse import urlsplit
 
 import boto3
 from botocore.config import Config
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
     from mypy_boto3_s3.type_defs import CompletedPartTypeDef
 
+ENDPOINT_SCHEMES = frozenset({"http", "https"})
 PRECONDITION_FAILED = frozenset({"412", "PreconditionFailed"})
 CONFLICT = frozenset({"409", "ConditionalRequestConflict"})
 CONFLICT_ATTEMPTS = 4
@@ -45,6 +47,20 @@ class KeyExistsError(FozError):
 
 class KeyNotFoundError(FozError):
     """Raised when a key does not exist in the lake."""
+
+
+def _require_endpoint(endpoint_url: str | None) -> None:
+    if endpoint_url is None:
+        return
+    try:
+        parts = urlsplit(endpoint_url)
+        valid = parts.scheme in ENDPOINT_SCHEMES and bool(parts.hostname)
+        _ = parts.port
+    except ValueError:
+        valid = False
+    if not valid:
+        msg = "FOZ_LAKE_ENDPOINT_URL must be http(s)://host[:port]"
+        raise ConfigurationError(msg)
 
 
 def _code(error: ClientError) -> str:
@@ -120,6 +136,7 @@ class LakeClient:
         if settings.lake_access_key is None or settings.lake_secret_key is None:
             msg = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
             raise ConfigurationError(msg)
+        _require_endpoint(settings.lake_endpoint_url)
         s3 = boto3.client(
             "s3",
             endpoint_url=settings.lake_endpoint_url,

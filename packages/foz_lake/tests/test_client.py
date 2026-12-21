@@ -9,9 +9,11 @@ import pytest
 from botocore.awsrequest import AWSRequest
 from botocore.exceptions import ClientError
 from botocore.httpsession import URLLib3Session
+from foz_common.errors import ConfigurationError
 from foz_common.settings import Settings
 from foz_lake import KeyExistsError, KeyNotFoundError, LakeClient
 from foz_lake.client import CONFLICT_ATTEMPTS
+from pydantic import SecretStr
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -116,6 +118,45 @@ def test_from_settings_requires_credentials() -> None:
     settings = Settings.load(env_file=None).model_copy(update={"lake_access_key": None})
     with pytest.raises(ValueError, match="FOZ_LAKE_ACCESS_KEY"):
         LakeClient.from_settings(settings)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "localhost:9000",
+        "minio",
+        "ftp://localhost:9000",
+        "http://",
+        "http://localhost:not-a-port",
+        "http://user:hunter2@",
+    ],
+)
+def test_from_settings_rejects_a_malformed_endpoint_without_echoing_it(
+    endpoint: str,
+) -> None:
+    settings = Settings.load(env_file=None).model_copy(
+        update={
+            "lake_access_key": "key",
+            "lake_secret_key": SecretStr("secret"),
+            "lake_endpoint_url": endpoint,
+        }
+    )
+    with pytest.raises(ConfigurationError, match="FOZ_LAKE_ENDPOINT_URL") as caught:
+        LakeClient.from_settings(settings)
+    assert "hunter2" not in str(caught.value)
+    assert endpoint not in str(caught.value)
+
+
+@pytest.mark.parametrize("endpoint", [None, "http://localhost:9000", "https://s3.x"])
+def test_from_settings_accepts_a_good_endpoint(endpoint: str | None) -> None:
+    settings = Settings.load(env_file=None).model_copy(
+        update={
+            "lake_access_key": "key",
+            "lake_secret_key": SecretStr("secret"),
+            "lake_endpoint_url": endpoint,
+        }
+    )
+    assert isinstance(LakeClient.from_settings(settings), LakeClient)
 
 
 def test_retried_put_that_already_landed_is_success() -> None:
