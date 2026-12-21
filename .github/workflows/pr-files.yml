@@ -1,0 +1,28 @@
+name: PR files
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-files-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  files:
+    runs-on: ubuntu-latest
+    env:
+      PR_BODY: ${{ github.event.pull_request.body }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compare the changed files with the PR body
+        run: python3 scripts/check_pr_files.py

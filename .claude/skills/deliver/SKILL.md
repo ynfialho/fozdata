@@ -31,8 +31,11 @@ routes review findings and merges. It never writes task code itself.
 
 Only after the user approves the plan:
 
-- Create one Plane issue per task, body in the `.claude/templates/task-card.md`
-  format.
+- Write each card in the `.claude/templates/task-card.md` format and save it to
+  a temporary file. Run `uv run python scripts/check_card.py <card.md>` and fix
+  the card until it exits 0 (every Files path is real, Python tests sit under
+  the pytest testpaths). Only then create the Plane issue.
+- Create one Plane issue per task, body in that format.
 - Record dependencies as `blocked_by` relations (`workitem_relation`).
 - Write each `FOZ-<n>` back to the plan table.
 
@@ -75,8 +78,11 @@ Only after the user approves the plan:
 ## 5. Merge
 
 - Push the branch and open the PR with `.claude/templates/pr-body.md`. The title
-  starts with `FOZ-<n>:`. A PR that adds or changes an enforced rule also updates
-  its row in the rule table in `.claude/CLAUDE.md`.
+  starts with `FOZ-<n>:`. Fill its Files section from the card and list every
+  changed file outside it under Authorized additions with a reason; the
+  `PR files` check fails otherwise, and reruns when the body is edited. A PR
+  that adds or changes an enforced rule also updates its row in the rule table in
+  `.claude/CLAUDE.md`.
 - Every PR merges when CI is green, strong (`opus`) tasks included.
 - Start the watcher as a Bash command with `run_in_background` (a foreground
   poll blocks sleep and caps at 10 minutes). It waits until

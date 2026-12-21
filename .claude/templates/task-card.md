@@ -1,6 +1,12 @@
 - **Goal:** one sentence on the observable outcome.
 - **Depends on:** issue ids that must be merged first (`FOZ-4, FOZ-5`), or `—`.
 - **Files:** every file or folder this task creates or changes. Nothing else may change.
+  Write each path in backticks, as one comma-separated line or a bullet list. A
+  folder ends in `/`; a glob is allowed. Mark a file the task creates with `(new)`.
+  Every path must exist in `git ls-files` or sit in a folder that does. Python
+  tests go under `packages/`, `sources/` or `tests/` (the pytest `testpaths`);
+  `transform/tests/` holds dbt tests only. `scripts/check_card.py <card.md>`
+  checks this.
 - **Steps:**
   1. Concrete step, naming the file it touches.
   2. Next step.

@@ -74,6 +74,8 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | Every import is declared by the package that uses it: runtime `dependencies`, or the `test` group for test-only imports; each DEP002 entry in `per_rule_ignores` is justified in the PR body | deptry step in `check.sh` (src and tests scanned separately, ignores from `scripts/deptry_ignores.py`); `tests/test_deptry_ignores.py` |
 | Every `hot_window` declares `null_is_hot`; a missing value fails registry loading | `HotWindow` and `DatasetSpec` validation in `foz_datasets/registry.py`; `packages/foz_datasets/tests/test_registry.py` |
 | Every gold registry key column is `not_null`, and `unique` (or `unique_combination` on a composite key) | `tests/test_gold_contracts.py` |
+| A task card's Files names real paths (in `git ls-files`, or a new file in an existing folder) and puts Python tests under the pytest `testpaths` | `scripts/check_card.py`, run by the `deliver` skill before it creates an issue; `tests/test_check_card.py` |
+| A PR changes only files listed in its Files section; any other changed file is under Authorized additions with a reason | `scripts/check_pr_files.py`, job `files` in `.github/workflows/pr-files.yml` (reruns when the PR body is edited); `tests/test_check_pr_files.py`, `tests/test_pr_files_workflow.py` |
 | Tests never touch external networks | `--block-network` in `pyproject.toml` addopts |
 | Rules only get stricter: a new lint, type or semgrep rule lands in the PR that fixes every existing violation | docs only |
 | Never disable a rule to make a check pass; a per-file ignore needs a justification in the PR body | docs only |
