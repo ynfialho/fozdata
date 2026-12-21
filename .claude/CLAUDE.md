@@ -71,6 +71,7 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | No secrets in the repo | gitleaks in `check.sh` |
 | Gates are never piped (`check.sh`, pytest) | `.claude/hooks/no-pipe-exit.py`; `tests/test_no_pipe_exit_hook.py` |
 | Latency benchmarks stay out of the gate | `bench` marker in `pyproject.toml`; `tests/test_rules/test_bench_marker.py` |
+| Every import is declared by the package that uses it: runtime `dependencies`, or the `test` group for test-only imports; each DEP002 entry in `per_rule_ignores` is justified in the PR body | deptry step in `check.sh` (src and tests scanned separately, ignores from `scripts/deptry_ignores.py`); `tests/test_deptry_ignores.py` |
 | Tests never touch external networks | `--block-network` in `pyproject.toml` addopts |
 | Rules only get stricter: a new lint, type or semgrep rule lands in the PR that fixes every existing violation | docs only |
 | Never disable a rule to make a check pass; a per-file ignore needs a justification in the PR body | docs only |
