@@ -1,6 +1,7 @@
 """scripts/check_card.py: a card's Files name real paths and real testpaths."""
 
 import importlib.util
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -9,6 +10,7 @@ from types import ModuleType
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
+GIT = shutil.which("git") or "git"
 SCRIPTS = REPO / "scripts"
 CARDS = REPO / "tests" / "fixtures" / "cards"
 TESTPATHS = ["packages", "sources", "tests"]
@@ -117,13 +119,58 @@ def test_a_new_file_does_not_hide_a_missing_file_next_to_it() -> None:
         "tools/conftest.py",
         "tools/*_test.py",
         "tools/**/test_*.py",
-        "tools/test_*",
     ],
 )
 def test_python_test_files_and_globs_outside_the_testpaths_fail(path: str) -> None:
     found = problems(card_with(f"`{path}` (new)"))
     assert len(found) == 1
     assert found[0].startswith(f"{path}: a Python test must live under")
+
+
+def test_test_globs_of_other_languages_are_not_python_tests() -> None:
+    card = card_with(
+        "`transform/models/test_*.sql`",
+        "`transform/macros/test_*.sql`",
+        "`transform/tests/test_*.ts` (dbt tests)",
+    )
+    tracked = [
+        *TRACKED,
+        "transform/models/test_a.sql",
+        "transform/macros/test_b.sql",
+        "transform/tests/test_c.ts",
+    ]
+    assert problems(card, tracked) == []
+    assert problems(card_with("`tools/test_*`"), [*TRACKED, "tools/test_x"]) == []
+
+
+def test_after_cards_make_their_new_files_and_folders_exist() -> None:
+    earlier = card_with(
+        "`brand/` (new)", "`brand/deep/module.py` (new)", "`scripts/later.py` (new)"
+    )
+    later = card_with(
+        "`brand/deep/module.py`",
+        "`brand/deep/`",
+        "`brand/other.py` (new)",
+        "`scripts/later.py`",
+    )
+    assert problems(later)
+    assert check_card.check_card(later, TRACKED, TESTPATHS, [earlier]) == []
+
+
+def test_after_cards_do_not_make_other_paths_exist() -> None:
+    earlier = card_with("`brand/module.py` (new)")
+    found = check_card.check_card(
+        card_with("`brand/missing.py`"), TRACKED, TESTPATHS, [earlier]
+    )
+    assert len(found) == 1
+
+
+def test_after_ignores_globs_and_files_not_marked_new() -> None:
+    earlier = card_with("`gen/*.py` (new)", "`scripts/check.sh`")
+    found = check_card.check_card(
+        card_with("`gen/a.py`"), TRACKED, TESTPATHS, [earlier]
+    )
+    assert len(found) == 1
 
 
 def test_python_tests_inside_the_testpaths_pass() -> None:
@@ -225,8 +272,67 @@ def run_cli(card: Path, *extra: str) -> subprocess.CompletedProcess[str]:
 
 
 def test_command_line_exit_codes() -> None:
-    wrong = run_cli(CARDS / "foz-20-wrong-path.md")
+    wrong = run_cli(CARDS / "foz-20-wrong-path.md", "--ref", "HEAD")
     assert wrong.returncode == 1
     assert "name a real path" in wrong.stderr
-    assert run_cli(CARDS / "foz-17-outside-testpaths.md").returncode == 1
-    assert run_cli(CARDS / "correct.md").returncode == 0
+    assert (
+        run_cli(CARDS / "foz-17-outside-testpaths.md", "--ref", "HEAD").returncode == 1
+    )
+    assert run_cli(CARDS / "correct.md", "--ref", "HEAD").returncode == 0
+
+
+def git(repo: Path, *args: str) -> None:
+    subprocess.run([GIT, "-C", str(repo), *args], check=True, capture_output=True)
+
+
+def test_the_card_is_checked_against_the_ref_not_the_local_checkout(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.email", "t@example.com")
+    git(repo, "config", "user.name", "t")
+    (repo / "pyproject.toml").write_text(
+        '[tool.pytest.ini_options]\ntestpaths = ["tests"]\n'
+    )
+    (repo / "kept.txt").write_text("x\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "base")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    (repo / "local_only").mkdir()
+    (repo / "local_only" / "ahead.txt").write_text("x\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "local")
+    card = tmp_path / "card.md"
+    card.write_text(card_with("`kept.txt`", "`local_only/ahead.txt`"))
+    default = run_cli(card, "--root", str(repo))
+    assert default.returncode == 1
+    assert "local_only/ahead.txt: name a real path" in default.stderr
+    assert "kept.txt:" not in default.stderr
+    assert run_cli(card, "--root", str(repo), "--ref", "HEAD").returncode == 0
+
+
+def test_an_unknown_ref_tells_the_user_to_fetch(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    card = tmp_path / "card.md"
+    card.write_text(card_with("`kept.txt`"))
+    result = run_cli(card, "--root", str(repo))
+    assert result.returncode != 0
+    assert "run git fetch origin" in result.stderr
+
+
+def test_the_after_option_reads_earlier_cards() -> None:
+    earlier = CARDS / "foz-after-earlier.md"
+    later = CARDS / "foz-after-later.md"
+    assert run_cli(later, "--ref", "HEAD").returncode == 1
+    assert run_cli(later, "--ref", "HEAD", "--after", str(earlier)).returncode == 0
+
+
+def test_the_deliver_skill_fetches_before_checking_and_passes_after() -> None:
+    text = (REPO / ".claude/skills/deliver/SKILL.md").read_text()
+    step = text[text.index("## 2. Issues") : text.index("## 3. Execute")]
+    assert step.index("git fetch origin") < step.index("scripts/check_card.py")
+    assert "--after" in step

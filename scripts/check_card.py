@@ -3,17 +3,23 @@
 The Files field of ``.claude/templates/task-card.md`` is a bullet list in the
 format of ``file_entries.py``: ``- `path` [(new)] [(dbt tests)] [: note]``.
 
-* Every entry must match something in ``git ls-files``. An entry marked
+* Every entry must match a file of the ref. An entry marked
   ``(new)`` is the exception; its parent folder must be tracked or listed
   as ``(new)`` too. Files at the repository root need no parent.
 * A folder ends in ``/``. A tracked folder written without it is an error.
-* A Python test (``test_*``, ``*_test.py`` or ``conftest.py``) must sit under
-  the pytest ``testpaths`` of ``pyproject.toml``.
+* A Python test (``test_*.py``, ``*_test.py`` or ``conftest.py``, file or
+  glob) must sit under the pytest ``testpaths`` of ``pyproject.toml``.
 * A folder outside the testpaths with a ``tests`` or ``test`` segment must be
   marked ``(dbt tests)``.
 
+The paths are matched against the files of ``--ref`` (default ``origin/main``),
+read with ``git ls-tree``, so a stale local checkout cannot hide a file. Run
+``git fetch origin`` first. ``--after CARD.md`` (repeatable) names the cards of
+the blocking tasks: their ``(new)`` entries, folders included, count as
+existing.
+
 Usage:
-    check_card.py [--root DIR] CARD.md
+    check_card.py [--root DIR] [--ref REF] [--after CARD.md ...] CARD.md
 """
 
 import argparse
@@ -38,10 +44,11 @@ from file_entries import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-TEST_FILE_PATTERNS = ("test_*", "*_test.py", "conftest.py")
+TEST_FILE_PATTERNS = ("test_*.py", "*_test.py", "conftest.py")
 TEST_SEGMENTS = frozenset({"tests", "test"})
 SUGGESTIONS = 3
-GIT_MISSING = "git is required to read git ls-files"
+GIT_MISSING = "git is required to read the files of the ref"
+DEFAULT_REF = "origin/main"
 
 
 def close_matches(path: str, tracked: Sequence[str]) -> list[str]:
@@ -106,9 +113,7 @@ def is_python_test(path: str) -> bool:
     if is_folder(path):
         return False
     name = path.rsplit("/", maxsplit=1)[-1]
-    return any(
-        fnmatch.fnmatchcase(name, pattern) for pattern in TEST_FILE_PATTERNS
-    ) and (name.endswith(".py") or is_glob(name))
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in TEST_FILE_PATTERNS)
 
 
 def has_test_segment(path: str) -> bool:
@@ -156,10 +161,26 @@ def validate(
     return errors
 
 
+def created_by(card: str) -> list[str]:
+    field = card_field(card, "files")
+    if field is None:
+        return []
+    entries, _ = parse_entries(field[1])
+    created: list[str] = []
+    for entry in entries:
+        if not entry.is_new or is_glob(entry.path):
+            continue
+        parts = entry.path.rstrip("/").split("/")
+        created.extend("/".join(parts[:end]) + "/" for end in range(1, len(parts)))
+        created.append(entry.path)
+    return created
+
+
 def check_card(
     card: str,
     tracked: Sequence[str],
     testpaths: Sequence[str],
+    after: Sequence[str] = (),
 ) -> list[str]:
     field = card_field(card, "files")
     if field is None:
@@ -173,24 +194,35 @@ def check_card(
     entries, errors = parse_entries(lines)
     if not entries and not errors:
         return ["the Files field has no bullets"]
-    return errors + validate(entries, tracked, testpaths)
+    known = [*tracked, *(path for earlier in after for path in created_by(earlier))]
+    return errors + validate(entries, known, testpaths)
 
 
-def tracked_files(root: Path) -> list[str]:
+def git_output(root: Path, *args: str) -> bytes:
     git = shutil.which("git")
     if git is None:
         raise SystemExit(GIT_MISSING)
     result = subprocess.run(  # noqa: S603
-        [git, "ls-files", "-z"],
+        [git, *args],
         cwd=root,
         capture_output=True,
-        check=True,
+        check=False,
     )
-    return sorted(name for name in result.stdout.decode().split("\0") if name)
+    if result.returncode != 0:
+        detail = result.stderr.decode().strip()
+        failure = f"git {' '.join(args)} failed: {detail}; run git fetch origin"
+        raise SystemExit(failure)
+    return result.stdout
 
 
-def read_testpaths(root: Path) -> list[str]:
-    data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+def tracked_files(root: Path, ref: str) -> list[str]:
+    output = git_output(root, "ls-tree", "-r", "--name-only", "-z", ref)
+    return sorted(name for name in output.decode().split("\0") if name)
+
+
+def read_testpaths(root: Path, ref: str) -> list[str]:
+    text = git_output(root, "show", f"{ref}:pyproject.toml").decode()
+    data = tomllib.loads(text)
     options = data.get("tool", {}).get("pytest", {}).get("ini_options", {})
     return [str(item).rstrip("/") for item in options.get("testpaths", [])]
 
@@ -199,13 +231,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check the Files of a task card.")
     parser.add_argument("card", type=Path)
     parser.add_argument("--root", type=Path, default=REPO_ROOT)
+    parser.add_argument("--ref", default=DEFAULT_REF)
+    parser.add_argument("--after", type=Path, action="append", default=[])
     args = parser.parse_args(argv)
     card_path: Path = args.card
     root: Path = args.root
+    ref: str = args.ref
+    after: list[Path] = args.after
     errors = check_card(
         card_path.read_text(encoding="utf-8"),
-        tracked_files(root),
-        read_testpaths(root),
+        tracked_files(root, ref),
+        read_testpaths(root, ref),
+        [path.read_text(encoding="utf-8") for path in after],
     )
     for error in errors:
         sys.stderr.write(f"{card_path}: {error}\n")

@@ -4,7 +4,7 @@ Task card: Plane issue `FOZ-<n>`
 
 ## Files
 
-The card's Files, one bullet per path (see `.claude/skills/deliver/SKILL.md`).
+<!-- The card's Files, one bullet per path (see `.claude/skills/deliver/SKILL.md`). -->
 
 - `<path>`
 - `<new path>` (new)
@@ -12,8 +12,8 @@ The card's Files, one bullet per path (see `.claude/skills/deliver/SKILL.md`).
 
 ## Authorized additions
 
-Files the PR changes that the card's Files does not list. The reason after the
-colon is mandatory. Leave this section empty when there are none.
+<!-- Files the PR changes that the card's Files does not list. The reason after
+the colon is mandatory. Delete the bullet when there are none. -->
 
 - `<path>`: why the task needed it
 

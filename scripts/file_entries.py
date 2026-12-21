@@ -15,7 +15,7 @@ crosses folders.
 
 import re
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 EXPECTED_FORM = "- `path` [(new)] [(dbt tests)] [: note]"
 BULLET = re.compile(
@@ -26,6 +26,7 @@ BULLET = re.compile(
 MARKER = re.compile(r"\((new|dbt tests)\)")
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
 CARD_FIELD = re.compile(r"^[-*]\s+\*\*(?P<name>[^*:]+):?\*\*:?\s*(?P<rest>.*)$")
+HTML_COMMENT = re.compile(r"<!--.*?(?:-->|\Z)", re.DOTALL)
 WILDCARDS = "*?"
 
 
@@ -41,12 +42,17 @@ def indent_of(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
+def strip_comments(text: str) -> str:
+    return HTML_COMMENT.sub("", text)
+
+
 def parse_entries(lines: Iterable[str]) -> tuple[list[Entry], list[str]]:
     entries: list[Entry] = []
     errors: list[str] = []
     base: int | None = None
     in_bullet = False
-    for line in lines:
+    visible = strip_comments("\n".join(lines)).splitlines()
+    for line in visible:
         if not line.strip():
             continue
         if base is None:
@@ -65,6 +71,15 @@ def parse_entries(lines: Iterable[str]) -> tuple[list[Entry], list[str]]:
             in_bullet = True
             continue
         if in_bullet and indent_of(line) > base:
+            if match is None:
+                last = entries[-1]
+                entries[-1] = replace(last, note=f"{last.note} {line.strip()}".strip())
+                continue
+            errors.append(
+                f"`{line.strip()}` is a nested bullet; nested bullets are not "
+                f"allowed, write one path per bullet at the same indent as "
+                f"{EXPECTED_FORM}"
+            )
             continue
         in_bullet = False
         errors.append(
@@ -77,7 +92,7 @@ def parse_entries(lines: Iterable[str]) -> tuple[list[Entry], list[str]]:
 def pr_section(body: str, title: str) -> list[str] | None:
     collected: list[str] | None = None
     in_fence = False
-    for line in body.splitlines():
+    for line in strip_comments(body).splitlines():
         if line.lstrip().startswith("```"):
             in_fence = not in_fence
         heading = None if in_fence else HEADING.match(line)

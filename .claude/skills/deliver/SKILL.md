@@ -31,14 +31,16 @@ routes review findings and merges. It never writes task code itself.
 
 Only after the user approves the plan:
 
-- Write each card in the `.claude/templates/task-card.md` format and save it to
+- Run `git fetch origin` first, so the check sees the current `origin/main`.
+  Write each card in the `.claude/templates/task-card.md` format and save it to
   a temporary file. Run `uv run python scripts/check_card.py <card.md>` and fix
-  the card until it exits 0. Only then create the Plane issue, body in that
-  format.
+  the card until it exits 0. Pass `--after <blocker card.md>` once for the card
+  of every task that blocks this one, so the files those cards create (`(new)`)
+  count as existing. Only then create the Plane issue, body in that format.
 - The Files field is one bullet per path: ``- `path` (new) (dbt tests): note``.
   Only the first backticked token is the path; markers and the note are
   optional. A folder ends in `/`. A glob uses `*` inside a folder and `**`
-  across folders. Every entry must match `git ls-files` or be marked `(new)`
+  across folders. Every entry must match a file of `origin/main` or be marked `(new)`
   with a tracked parent folder (or a parent folder also listed as `(new)`).
   Python tests (`test_*`, `*_test.py`, `conftest.py`) go under the pytest
   `testpaths` (`packages`, `sources`, `tests`); a `tests/` folder outside them

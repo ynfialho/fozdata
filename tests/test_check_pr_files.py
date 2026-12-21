@@ -49,6 +49,7 @@ def load() -> ModuleType:
 
 
 check_pr_files = load()
+parse_entries = sys.modules["file_entries"].parse_entries
 
 
 def problems(body: str, changed: list[str]) -> list[str]:
@@ -167,6 +168,60 @@ def test_a_hash_line_inside_a_code_fence_does_not_end_the_section() -> None:
 
 def test_a_missing_authorized_additions_section_is_fine() -> None:
     assert problems(body_with("- `a.py`"), ["a.py"]) == []
+
+
+def test_html_comments_are_ignored_including_multi_line_ones() -> None:
+    body = body_with(
+        "<!-- explanation\nspanning lines with `x.py` -->\n- `a.py`\n<!-- one -->"
+    )
+    assert problems(body, ["a.py"]) == []
+    assert problems(body, ["a.py", "x.py"]) == [not_listed("x.py")]
+
+
+def test_an_unterminated_comment_hides_the_rest_of_the_section() -> None:
+    body = "## Files\n\n- `a.py`\n<!-- never closed\n- `b.py`\n"
+    assert problems(body, ["a.py", "b.py"]) == [not_listed("b.py")]
+
+
+def test_the_real_pr_template_filled_in_passes() -> None:
+    template = (REPO / ".claude/templates/pr-body.md").read_text()
+    body = (
+        template.replace("- `<new path>` (new)", "- `new_file.py` (new)")
+        .replace("- `<folder>/`", "- `some/folder/`")
+        .replace("- `<path>`: why the task needed it\n", "")
+        .replace("- `<path>`\n", "- `existing.py`\n", 1)
+    )
+    assert problems(body, ["existing.py", "new_file.py", "some/folder/x.py"]) == []
+    assert problems(body, ["existing.py", "other.py"]) == [not_listed("other.py")]
+
+
+def test_the_unfilled_pr_template_is_not_silently_accepted() -> None:
+    template = (REPO / ".claude/templates/pr-body.md").read_text()
+    found = problems(template, ["existing.py"])
+    assert found == [not_listed("existing.py")]
+
+
+def test_a_reason_on_the_indented_line_after_the_bullet_counts() -> None:
+    body = body_with(
+        "- `a.py`", "- `b.py`\n    the card forgot it\n    and the next line"
+    )
+    assert problems(body, ["a.py", "b.py"]) == []
+    entries, errors = parse_entries(["- `b.py`", "    first", "    second"])
+    assert errors == []
+    assert entries[0].note == "first second"
+
+
+def test_a_nested_bullet_with_a_path_is_an_error() -> None:
+    body = body_with("- `a.py`\n  - `b.py`: nested")
+    found = problems(body, ["a.py", "b.py"])
+    assert any("is a nested bullet" in line for line in found)
+    assert not_listed("b.py") in found
+
+
+def test_a_nested_bullet_in_a_card_is_an_error_too() -> None:
+    entries, errors = parse_entries(["  - `a.py`", "      - `b.py`"])
+    assert [entry.path for entry in entries] == ["a.py"]
+    assert len(errors) == 1
 
 
 def run(
