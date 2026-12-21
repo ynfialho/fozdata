@@ -71,6 +71,8 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | No secrets in the repo | gitleaks in `check.sh` |
 | Gates are never piped (`check.sh`, pytest) | `.claude/hooks/no-pipe-exit.py`; `tests/test_no_pipe_exit_hook.py` |
 | Latency benchmarks stay out of the gate | `bench` marker in `pyproject.toml`; `tests/test_rules/test_bench_marker.py` |
+| MCP `INSTRUCTIONS` list every registered tool | generated from `TOOLS` by `build_instructions`; `packages/foz_api/tests/test_mcp.py` |
+| Every settings field has a line in `.env.example` and a variable, secret or exemption in `deploy/railway/environment.toml` | `tests/test_settings_docs.py` |
 | Tests never touch external networks | `--block-network` in `pyproject.toml` addopts |
 | Rules only get stricter: a new lint, type or semgrep rule lands in the PR that fixes every existing violation | docs only |
 | Never disable a rule to make a check pass; a per-file ignore needs a justification in the PR body | docs only |
