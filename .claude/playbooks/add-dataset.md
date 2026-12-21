@@ -115,6 +115,10 @@ Each step names the file it creates or changes and the command that confirms it.
    natural key), the empty body, a malformed payload, the dedup, the masking
    of a natural person, and for `per_parent` the parent being read only through
    the upstream reader. Do not import `httpx` and do not write the string CPF.
+   If the code adds an import of a third-party package, declare it in the
+   source's `pyproject.toml` first: runtime `dependencies` when `src` imports
+   it, the `test` group when only tests do. Then run `uv lock` and `uv sync`,
+   so `uv.lock` changes too (`scripts/check.sh` runs with `UV_LOCKED=1`).
    Confirm: `uv run pytest sources/<source> -q` exits 0.
 
 7. Add the items to `features/<source>.yaml`: a `source_dataset` item
@@ -142,10 +146,11 @@ Each step names the file it creates or changes and the command that confirms it.
    Confirm: every `source.<source>.*` item is PASS.
 
 9. Run `scripts/check.sh` and commit the dataset alone: its module, tests,
-   cassette, feature map items and the helpers it added.
+   cassette, feature map items, the helpers it added and `uv.lock` when a
+   dependency changed.
    Confirm: `scripts/check.sh` exits 0 and `git diff --stat HEAD~1` lists only
-   files under `sources/<source>/`, `tests/cassettes/<source>/` and
-   `features/<source>.yaml`.
+   files under `sources/<source>/`, `tests/cassettes/<source>/`,
+   `features/<source>.yaml`, and `uv.lock` when it changed.
 
 ## Proof
 
@@ -161,7 +166,9 @@ Add the step 1 findings and, for each cassette, its request count and size.
 
 - [ ] `scripts/check.sh` exits 0.
 - [ ] `uv run lint-imports` exits 0: the source imports only common, http and the ingest contract.
+- [ ] `scripts/check.sh` exits 0, including its deptry step. A new import of a third-party package goes in the source's runtime `dependencies` when `src` uses it, or in its `test` group when only tests use it.
 - [ ] `foz verify --kind source_dataset` exits 0 and its summary is in the PR body.
 - [ ] Only these paths changed (`git diff --stat main...HEAD`):
       `sources/<source>/`, `tests/cassettes/<source>/`, `features/<source>.yaml`,
-      and this playbook when the task also writes it. Nothing under `packages/`.
+      `uv.lock` when a dependency changed, and this playbook when the task also
+      writes it. Nothing under `packages/`.

@@ -3,7 +3,9 @@ name = "foz-source-receita-cnpj"
 version = "0.0.0"
 description = "Receita Federal CNPJ open data (companies, establishments) source for Foz Data"
 requires-python = ">=3.12"
-dependencies = ["foz-common", "foz-http", "foz-ingest"]
+dependencies = [
+    "foz-ingest",
+]
 
 [project.entry-points."fozdata.sources"]
 receita_cnpj = "foz_source_receita_cnpj:source"
@@ -19,3 +21,18 @@ packages = ["src/foz_source_receita_cnpj"]
 foz-common = { workspace = true }
 foz-http = { workspace = true }
 foz-ingest = { workspace = true }
+
+[dependency-groups]
+test = [
+    "foz-common",
+    "foz-http",
+    "pytest>=8.3",
+    "respx>=0.21",
+    "vcrpy>=7.0",
+]
+
+[tool.deptry]
+known_first_party = ["foz_source_receita_cnpj"]
+
+[tool.deptry.per_rule_ignores]
+DEP002 = ["vcrpy"]
