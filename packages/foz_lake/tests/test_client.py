@@ -13,7 +13,6 @@ from foz_common.errors import ConfigurationError
 from foz_common.settings import Settings
 from foz_lake import KeyExistsError, KeyNotFoundError, LakeClient
 from foz_lake.client import CONFLICT_ATTEMPTS
-from pydantic import SecretStr
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -120,6 +119,16 @@ def test_from_settings_requires_credentials() -> None:
         LakeClient.from_settings(settings)
 
 
+def settings_with(monkeypatch: pytest.MonkeyPatch, endpoint: str | None) -> Settings:
+    monkeypatch.setenv("FOZ_LAKE_ACCESS_KEY", "key")
+    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "secret")
+    if endpoint is None:
+        monkeypatch.delenv("FOZ_LAKE_ENDPOINT_URL", raising=False)
+    else:
+        monkeypatch.setenv("FOZ_LAKE_ENDPOINT_URL", endpoint)
+    return Settings.load(env_file=None)
+
+
 @pytest.mark.parametrize(
     "endpoint",
     [
@@ -132,15 +141,9 @@ def test_from_settings_requires_credentials() -> None:
     ],
 )
 def test_from_settings_rejects_a_malformed_endpoint_without_echoing_it(
-    endpoint: str,
+    endpoint: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings = Settings.load(env_file=None).model_copy(
-        update={
-            "lake_access_key": "key",
-            "lake_secret_key": SecretStr("secret"),
-            "lake_endpoint_url": endpoint,
-        }
-    )
+    settings = settings_with(monkeypatch, endpoint)
     with pytest.raises(ConfigurationError, match="FOZ_LAKE_ENDPOINT_URL") as caught:
         LakeClient.from_settings(settings)
     assert "hunter2" not in str(caught.value)
@@ -148,14 +151,10 @@ def test_from_settings_rejects_a_malformed_endpoint_without_echoing_it(
 
 
 @pytest.mark.parametrize("endpoint", [None, "http://localhost:9000", "https://s3.x"])
-def test_from_settings_accepts_a_good_endpoint(endpoint: str | None) -> None:
-    settings = Settings.load(env_file=None).model_copy(
-        update={
-            "lake_access_key": "key",
-            "lake_secret_key": SecretStr("secret"),
-            "lake_endpoint_url": endpoint,
-        }
-    )
+def test_from_settings_accepts_a_good_endpoint(
+    endpoint: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = settings_with(monkeypatch, endpoint)
     assert isinstance(LakeClient.from_settings(settings), LakeClient)
 
 
