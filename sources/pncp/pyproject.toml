@@ -3,7 +3,11 @@ name = "foz-source-pncp"
 version = "0.0.0"
 description = "PNCP (Portal Nacional de Contratacoes Publicas) source for Foz Data"
 requires-python = ">=3.12"
-dependencies = ["foz-common", "foz-http", "foz-ingest"]
+dependencies = [
+    "foz-common",
+    "foz-http",
+    "foz-ingest",
+]
 
 [project.entry-points."fozdata.sources"]
 pncp = "foz_source_pncp:source"
@@ -19,3 +23,17 @@ packages = ["src/foz_source_pncp"]
 foz-common = { workspace = true }
 foz-http = { workspace = true }
 foz-ingest = { workspace = true }
+
+[dependency-groups]
+test = [
+    "pytest>=8.3",
+    "respx>=0.21",
+    "vcrpy>=7.0",
+]
+
+[tool.deptry]
+known_first_party = ["foz_source_pncp"]
+non_dev_dependency_groups = ["test"]
+
+[tool.deptry.per_rule_ignores]
+DEP002 = ["vcrpy"]

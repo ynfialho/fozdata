@@ -36,6 +36,11 @@ uv run pyright
 echo "==> import-linter"
 uv run lint-imports --no-cache --no-logo
 
+echo "==> deptry"
+for pyproject in packages/foz_*/pyproject.toml sources/*/pyproject.toml; do
+  uv run deptry "$(dirname "$pyproject")" --config "$pyproject" --no-ansi
+done
+
 echo "==> semgrep"
 scripts/semgrep.sh --config .semgrep --error --quiet
 

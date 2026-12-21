@@ -10,9 +10,10 @@ dependencies = [
     "foz-datasets",
     "foz-lake",
     "mcp>=2.3.0",
-    "pydantic>=2.9",
     "pydantic-settings>=2.6",
+    "pydantic>=2.9",
     "redis>=5.2",
+    "starlette>=0.40",
     "uvicorn>=0.32",
 ]
 
@@ -27,3 +28,17 @@ packages = ["src/foz_api"]
 foz-common = { workspace = true }
 foz-datasets = { workspace = true }
 foz-lake = { workspace = true }
+
+[dependency-groups]
+test = [
+    "anyio>=4.0",
+    "httpx2>=2.18",
+    "pytest>=8.3",
+]
+
+[tool.deptry]
+known_first_party = ["foz_api", "api_testing"]
+non_dev_dependency_groups = ["test"]
+
+[tool.deptry.per_rule_ignores]
+DEP002 = ["uvicorn"]

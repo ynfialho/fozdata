@@ -3,7 +3,12 @@ name = "foz-lake"
 version = "0.0.0"
 description = "Append-only S3-compatible data lake client for Foz Data"
 requires-python = ">=3.12"
-dependencies = ["foz-common", "boto3>=1.35", "duckdb>=2.0.1"]
+dependencies = [
+    "boto3>=1.35",
+    "botocore>=1.35",
+    "duckdb>=2.0.1",
+    "foz-common",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -14,3 +19,12 @@ packages = ["src/foz_lake"]
 
 [tool.uv.sources]
 foz-common = { workspace = true }
+
+[dependency-groups]
+test = [
+    "pytest>=8.3",
+]
+
+[tool.deptry]
+known_first_party = ["foz_lake"]
+non_dev_dependency_groups = ["test"]
