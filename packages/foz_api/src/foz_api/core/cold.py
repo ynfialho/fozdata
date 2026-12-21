@@ -13,14 +13,22 @@ sync page that starts at a moment skips the batch months that ended before it.
 Those files only hold versions older than the page, and a key whose latest
 version is that old is not on the page.
 
+Every query therefore ranks all versions in the files it opens, whatever its
+filters and limit: the cost grows with the dataset's history, and only
+``updated_since`` or a cursor lowers it. A lookup has neither. An equality
+filter on a primary key column lets DuckDB rank fewer versions, but the files
+are still opened.
+
 Soft-deleted rows are hidden unless a sync page asks for them.
 
 DuckDB runs in worker threads, over one connection whose memory limit all
-requests share, and at most ``max_concurrent`` at a time. A query past its time
-limit, or whose caller went away, is interrupted, and its slot stays taken
-until its thread stops. An interrupt cannot reach a thread waiting for the
-bucket, so the lake client and DuckDB get network timeouts that end the wait
-within about one more time limit. A connection that hits a fatal DuckDB error
+requests share, and at most ``max_concurrent`` at a time. A request that finds
+no slot within ``slot_wait_seconds`` is told to retry; one that does gets the
+whole ``timeout_seconds`` for its query, so it is answered within the sum of
+the two (25 seconds by default). A query past its time limit, or whose caller
+went away, is interrupted, and its slot stays taken until its thread stops. An
+interrupt cannot reach a thread waiting for the bucket, so the lake client and
+DuckDB get network timeouts that end the wait within about one more time limit. A connection that hits a fatal DuckDB error
 is replaced on the next request.
 
 Values the client sent are cast to the column types before the main query, so
@@ -36,6 +44,10 @@ History holds what ``foz publish`` changed. Rows that reached Postgres another
 way are missing here until ``foz history --backfill`` has run for the dataset,
 and a backfilled row keeps its old ``updated_at``, which a cursor may have
 passed. A sync over this reader is complete only when it starts after that run.
+
+A published batch is not visible here until ``foz history`` has exported it.
+Until then this reader answers with the version before, so a changed row looks
+old and a row deleted by that batch still looks alive.
 """
 
 import asyncio
@@ -91,6 +103,11 @@ NETWORK_WAITS = 5
 INVALIDATED = "has been invalidated"
 STAMP_TYPE = "TIMESTAMP WITH TIME ZONE"
 ROW_ID_TYPE = "BIGINT"
+TEXT_TYPE = "VARCHAR"
+CHEAPER = (
+    "Only updated_since or a cursor makes a history query read less; "
+    "without them, export the dataset instead."
+)
 VALUE_ERRORS = (
     duckdb.DataError,
     duckdb.InvalidInputException,
@@ -108,9 +125,15 @@ logger = get_logger(__name__)
 
 @dataclass(frozen=True)
 class ColdLimits:
-    """What one request may use: its seconds, and how many run at once."""
+    """What one request may use, and how many run at once.
+
+    A request waits up to ``slot_wait_seconds`` for a slot and its query then
+    runs for up to ``timeout_seconds``, so the longest answer takes their sum:
+    25 seconds with the defaults.
+    """
 
     timeout_seconds: float = 20.0
+    slot_wait_seconds: float = 5.0
     max_concurrent: int = 2
     retry_after_seconds: int = 5
 
@@ -162,12 +185,12 @@ class _Builder:
         kind = self.types.get(condition.column)
         value = condition.value
         rounded = _on_scale(condition, kind)
-        if rounded is not None and rounded != value:
-            if condition.operator == "=":
+        if rounded is not None:
+            if condition.operator == "=" and rounded != value:
                 return "FALSE"
             value = rounded
         column = quote(condition.column)
-        if condition.operator != "=" and isinstance(value, str):
+        if condition.operator != "=" and kind == TEXT_TYPE:
             column = f"{column} COLLATE {COLLATION}"
         mark = self.client(f"Filter {condition.column}", value, kind)
         return f"{column} {condition.operator} {mark}"
@@ -233,7 +256,7 @@ def cold_sync_query(
 
 def _order_terms(term: Ordering, types: Mapping[str, str]) -> list[str]:
     plain = term.sql()
-    if types.get(term.column) != "VARCHAR":
+    if types.get(term.column) != TEXT_TYPE:
         return [plain]
     column = quote(term.column)
     collated = plain.replace(column, f"{column} COLLATE {COLLATION}", 1)
@@ -427,13 +450,12 @@ class ColdReader:
 
     async def _run(self, read: _Read) -> _Rows:
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + self.limits.timeout_seconds
-        await self._take_slot(deadline)
+        await self._take_slot()
         job = _Job()
         future = loop.run_in_executor(self._threads, self._query, read, job)
         future.add_done_callback(lambda _: self._slots.release())
         try:
-            await asyncio.wait({future}, timeout=max(0.0, deadline - loop.time()))
+            await asyncio.wait({future}, timeout=self.limits.timeout_seconds)
         finally:
             if not future.done():
                 job.interrupt()
@@ -452,9 +474,9 @@ class ColdReader:
         ) as error:
             raise self._failed(read.spec, error) from None
 
-    async def _take_slot(self, deadline: float) -> None:
+    async def _take_slot(self) -> None:
         try:
-            async with asyncio.timeout_at(deadline):
+            async with asyncio.timeout(self.limits.slot_wait_seconds):
                 await self._slots.acquire()
         except TimeoutError:
             detail = "Too many history queries are running; retry shortly."
@@ -466,7 +488,7 @@ class ColdReader:
         logger.warning("history query of %s passed %s seconds", spec.name, seconds)
         detail = (
             f"The history query of {spec.name} took longer than {seconds:g} "
-            "seconds. Narrow it, or export the dataset instead."
+            f"seconds. {CHEAPER}"
         )
         extensions = {"dataset": spec.name, "timeout_seconds": seconds}
         status = HTTPStatus.GATEWAY_TIMEOUT
@@ -481,7 +503,7 @@ class ColdReader:
         if isinstance(error, duckdb.OutOfMemoryException):
             detail = (
                 f"The history query of {spec.name} needs more memory than "
-                "allowed. Narrow it, or export the dataset instead."
+                f"allowed. {CHEAPER}"
             )
             return _unavailable("history-too-large", detail, retry_after)
         detail = f"The history of {spec.name} is not available now; retry shortly."

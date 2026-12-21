@@ -269,6 +269,7 @@ FILTERS = [
     [Condition("amount", ">=", Decimal("8." + "0" * 40 + "1"))],
     [Condition("amount", "<=", Decimal("1234567890123456789012345678.99999999999"))],
     [Condition("amount", ">=", Decimal("1e-9999"))],
+    [Condition("amount", "=", Decimal("12." + "0" * 50))],
     [Condition("is_open", "=", True)],
     [Condition("seen_at", ">=", datetime(2024, 1, 1, 9, 30, 0, 9, tzinfo=BRASILIA))],
 ]
@@ -517,15 +518,37 @@ async def test_requests_over_the_slots_wait_and_then_get_a_503(
         patch.setattr(cold, "history_latest", slow)
         first = asyncio.create_task(reader.sync_page(scene.spec, window()))
         await asyncio.sleep(0.1)
-        reader.limits = ColdLimits(timeout_seconds=SHORT, max_concurrent=1)
+        reader.limits = ColdLimits(PROMPT, slot_wait_seconds=SHORT)
+        started = time.monotonic()
         with pytest.raises(ApiError) as caught:
             await reader.sync_page(scene.spec, window())
+        assert time.monotonic() - started < PROMPT / 2
         first.cancel()
         await asyncio.wait({first})
 
     assert caught.value.problem.slug == "history-busy"
     assert caught.value.problem.status == HTTPStatus.SERVICE_UNAVAILABLE
     assert caught.value.problem.headers == (("Retry-After", "5"),)
+
+
+async def test_a_request_that_waited_for_its_slot_keeps_its_whole_time_limit(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await fill(scene)
+    limits = ColdLimits(timeout_seconds=1.0, max_concurrent=1)
+    reader = scene.reader(limits)
+    expected = await reader.sync_page(scene.spec, window())
+
+    def steady(*args: Any) -> Any:
+        time.sleep(0.7)
+        return history_latest(*args)
+
+    monkeypatch.setattr(cold, "history_latest", steady)
+    pages = await asyncio.gather(
+        reader.sync_page(scene.spec, window()), reader.sync_page(scene.spec, window())
+    )
+
+    assert pages == [expected, expected]
 
 
 LEAKY_URL = "http://user:hunter2@lake.internal/bucket"
@@ -749,3 +772,50 @@ async def test_a_conversion_error_of_stored_data_is_not_the_clients(
     problem = caught.value.problem
     assert problem.slug == "history-unavailable"
     assert problem.headers == (("Retry-After", "5"),)
+
+
+@pytest.mark.parametrize("operator", ["=", "<="])
+async def test_a_long_decimal_keeps_its_digits(scene: Scene, operator: str) -> None:
+    exact = Decimal("1234567890.1000000000")
+    await scene.batch("2026-01", [row(1, JANUARY, amount=exact)])
+    conditions = [Condition("amount", operator, Decimal("1234567890.1" + "0" * 40))]
+
+    page = await scene.reader().sync_page(scene.spec, window(), conditions)
+
+    hot, _ = await scene.hot_sync(window(), conditions)
+    assert page.rows == hot
+    assert [entry["amount"] for entry in page.rows] == [exact]
+
+
+async def test_a_text_value_on_a_date_column_compares_as_a_date(scene: Scene) -> None:
+    await fill(scene)
+    reader = scene.reader()
+    pages = [
+        await reader.sync_page(
+            scene.spec, window(), [Condition("event_date", ">=", value)]
+        )
+        for value in ("2024-01-05", date(2024, 1, 5))
+    ]
+
+    assert pages[0].rows
+    assert pages[0] == pages[1]
+
+
+@pytest.mark.parametrize("too_large", [False, True])
+async def test_cost_errors_name_what_lowers_the_cost(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, *, too_large: bool
+) -> None:
+    def fail(*args: Any) -> Any:
+        if too_large:
+            raise duckdb.OutOfMemoryException
+        return slow(*args)
+
+    monkeypatch.setattr(cold, "history_latest", fail)
+    with pytest.raises(ApiError) as caught:
+        await scene.reader(ColdLimits(SHORT)).sync_page(scene.spec, window())
+
+    problem = caught.value.problem
+    assert problem.slug == ("history-too-large" if too_large else "history-timeout")
+    assert "Only updated_since or a cursor" in problem.detail
+    assert "export" in problem.detail
+    assert "Narrow" not in problem.detail
