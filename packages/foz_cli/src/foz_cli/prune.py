@@ -57,6 +57,7 @@ import click
 import duckdb
 import pyarrow as pa
 from botocore.exceptions import BotoCoreError, ClientError
+from foz_common.errors import FozError
 from foz_common.settings import Settings
 from foz_datasets.registry import (
     DatasetRegistry,
@@ -65,10 +66,10 @@ from foz_datasets.registry import (
     load_registry,
 )
 from foz_lake import LakeClient
-from foz_lake.duckdb import LakeConnectionError, lake_url
 from foz_lake.duckdb import connect as duckdb_connect
+from foz_lake.duckdb import lake_url
 from foz_lake.history import BatchStore, history_keys, history_latest
-from psycopg import Connection, Error, OperationalError, sql
+from psycopg import Connection, Error, sql
 
 from foz_cli.publish import (
     DELETED_AT,
@@ -89,7 +90,7 @@ _COLUMNS = (
 )
 
 
-class PruneError(Exception):
+class PruneError(FozError):
     """Raised when a dataset cannot be pruned; the message says why."""
 
 
@@ -421,20 +422,14 @@ def prune_command(
             click.echo(json.dumps(result.log_record()))
             return
         root = lake_prefix(os.environ.get(PREFIX_VARIABLE, ""))
+        settings = used.settings()
+        lake = used.lake(settings)
         try:
-            settings = used.settings()
-            lake = used.lake(settings)
             duck = used.duck(settings)
-        except (LakeConnectionError, ValueError, duckdb.Error) as error:
+        except duckdb.Error as error:
             msg = f"cannot open the lake: {_reason(error)}"
             raise click.ClickException(msg) from error
-        try:
-            postgres = connection_factory()
-        except OperationalError as error:
-            duck.close()
-            msg = f"cannot connect to Postgres: {_reason(error)}"
-            raise click.ClickException(msg) from error
-        with postgres, duck:
+        with duck, connection_factory() as postgres:
             stores = PruneStores(
                 lake=lake,
                 duck=duck,

@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import IO, Any, Literal, Protocol
 
+from foz_common.errors import FozError
 from foz_common.types import Partition
 from foz_lake import KeyExistsError, paths, spool
 from pydantic import BaseModel, ConfigDict
@@ -107,7 +108,7 @@ def read_files(
                 yield from iter_ndjson(stream)
 
 
-class ManifestConflictError(Exception):
+class ManifestConflictError(FozError):
     """Raised when another writer already appended the same manifest version."""
 
 

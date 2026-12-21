@@ -21,6 +21,7 @@ import pytest
 from click.testing import CliRunner
 from fake_source.database import connect_postgres
 from fake_source.lake import minio_settings
+from foz_cli.main import FozGroup
 from foz_cli.publish import (
     BATCH_LOG,
     ConcurrentPublishError,
@@ -51,7 +52,7 @@ from foz_lake.history import (
     uncommitted_batches,
     write_batch_record,
 )
-from psycopg import Connection, sql
+from psycopg import Connection, OperationalError, sql
 
 FIELDS = ("item_id", "label", "event_date", "source_name", "source_record_id", "run_id")
 EXIT_FAILED = 1
@@ -663,6 +664,31 @@ def test_hot_condition_spells_the_window() -> None:
     assert hot_condition(make_spec("x", hot), on, "b") == (
         '(b."event_date" >= date \'2025-12-01\' or b."event_date" is null)'
     )
+
+
+def test_a_publish_that_cannot_reach_postgres_says_so(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(PREFIX_VARIABLE, scene.root)
+    tools = PublishTools(
+        settings=lambda: scene.settings,
+        lake=lambda _: scene.lake,
+        registry=lambda: DatasetRegistry([scene.spec]),
+    )
+
+    def unreachable() -> Connection[Any]:
+        msg = "connection refused\nsecond line"
+        raise OperationalError(msg)
+
+    result = CliRunner().invoke(
+        FozGroup(commands={"publish": publish_command(unreachable, tools)}),
+        ["publish", scene.spec.name],
+    )
+
+    assert result.exit_code == 1
+    assert result.output.strip().splitlines() == [
+        "Error: cannot connect to Postgres: connection refused"
+    ]
 
 
 def test_the_command_publishes_and_prints_the_result(

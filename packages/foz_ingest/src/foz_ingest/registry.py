@@ -9,13 +9,15 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, entry_points
 
+from foz_common.errors import FozError
+
 from foz_ingest.contract import Dataset, Source
 
 ENTRY_POINT_GROUP = "fozdata.sources"
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 
-class RegistryError(Exception):
+class RegistryError(FozError):
     """Raised when a registered source breaks the contract."""
 
 

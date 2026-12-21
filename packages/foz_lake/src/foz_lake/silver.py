@@ -38,6 +38,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from foz_common.errors import FozError
 from foz_common.logging import get_logger
 
 from foz_lake.client import KeyExistsError, KeyNotFoundError
@@ -57,7 +58,7 @@ PUBLISH_ATTEMPTS = 5
 logger = get_logger(__name__)
 
 
-class PublishConflictError(Exception):
+class PublishConflictError(FozError):
     """Raised when concurrent publishes keep racing past the retry budget."""
 
 

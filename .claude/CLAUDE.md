@@ -62,6 +62,7 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | English for code, identifiers, CLI messages, skills and READMEs; Portuguese only in public SEO pages | docs only |
 | No comments in `.py` files outside `tests/`; pragmas (`# noqa`, `# type: ignore`) are allowed | `scripts/check_no_comments.py` in `check.sh`; `tests/test_rules/test_rules.py` |
 | Import boundaries: sources never import the lake, bronze or API | `.importlinter`, `lint-imports` in `check.sh` |
+| An expected failure inherits `FozError` and reaches the user as one line with exit 1, never a traceback; a bug does not inherit it | `FozGroup` in `packages/foz_cli/src/foz_cli/main.py`; `packages/foz_cli/tests/test_error_boundary.py` runs every command found in the click group without `FOZ_LAKE_*` |
 | No CPF columns or fields anywhere | semgrep `cpf-identifier`, `cpf-column` in `.semgrep/fozdata.yml` |
 | Only `foz_http` uses an HTTP client library | semgrep `http-client-outside-foz-http` |
 | Only `foz_lake/retention.py` deletes lake objects | semgrep `delete-in-foz-lake` |

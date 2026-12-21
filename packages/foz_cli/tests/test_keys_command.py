@@ -91,4 +91,4 @@ def test_create_reports_an_unreachable_database() -> None:
         "postgresql://nobody@127.0.0.1:1/none", "--account", "a", "--plan", "free"
     )
     assert result.exit_code == EXIT_ERROR
-    assert "cannot create the key" in result.output
+    assert "cannot connect to Postgres:" in result.output

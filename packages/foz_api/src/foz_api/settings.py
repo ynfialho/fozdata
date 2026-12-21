@@ -20,7 +20,10 @@ class ApiSettings(BaseSettings):
     """Knobs of the API process; connections come from ``foz_common``."""
 
     model_config = SettingsConfigDict(
-        env_prefix="FOZ_API_", extra="ignore", frozen=True
+        env_prefix="FOZ_API_",
+        extra="ignore",
+        frozen=True,
+        hide_input_in_errors=True,
     )
 
     redis_prefix: str = "foz:"

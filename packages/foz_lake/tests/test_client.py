@@ -9,6 +9,7 @@ import pytest
 from botocore.awsrequest import AWSRequest
 from botocore.exceptions import ClientError
 from botocore.httpsession import URLLib3Session
+from foz_common.errors import ConfigurationError
 from foz_common.settings import Settings
 from foz_lake import KeyExistsError, KeyNotFoundError, LakeClient
 from foz_lake.client import CONFLICT_ATTEMPTS
@@ -116,6 +117,67 @@ def test_from_settings_requires_credentials() -> None:
     settings = Settings.load(env_file=None).model_copy(update={"lake_access_key": None})
     with pytest.raises(ValueError, match="FOZ_LAKE_ACCESS_KEY"):
         LakeClient.from_settings(settings)
+
+
+def settings_with(monkeypatch: pytest.MonkeyPatch, endpoint: str | None) -> Settings:
+    monkeypatch.setenv("FOZ_LAKE_ACCESS_KEY", "key")
+    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "secret")
+    if endpoint is None:
+        monkeypatch.delenv("FOZ_LAKE_ENDPOINT_URL", raising=False)
+    else:
+        monkeypatch.setenv("FOZ_LAKE_ENDPOINT_URL", endpoint)
+    return Settings.load(env_file=None)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "localhost:9000",
+        "minio",
+        "ftp://localhost:9000",
+        "http://",
+        "http://localhost:not-a-port",
+        "http://user:hunter2@",
+    ],
+)
+def test_from_settings_rejects_a_malformed_endpoint_without_echoing_it(
+    endpoint: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = settings_with(monkeypatch, endpoint)
+    with pytest.raises(ConfigurationError, match="FOZ_LAKE_ENDPOINT_URL") as caught:
+        LakeClient.from_settings(settings)
+    assert "hunter2" not in str(caught.value)
+    assert endpoint not in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("FOZ_LAKE_REGION", "us east 1"),
+        ("FOZ_LAKE_ENDPOINT_URL", "http://my_minio:9000"),
+        ("FOZ_LAKE_ENDPOINT_URL", "http://u:hunter2@my_minio"),
+    ],
+)
+def test_from_settings_turns_what_boto_rejects_into_a_configuration_error(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    settings_with(monkeypatch, None)
+    monkeypatch.setenv(variable, value)
+    settings = Settings.load(env_file=None)
+    with pytest.raises(ConfigurationError, match=variable) as caught:
+        LakeClient.from_settings(settings)
+    assert value not in str(caught.value)
+    assert "hunter2" not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__
+
+
+@pytest.mark.parametrize("endpoint", [None, "http://localhost:9000", "https://s3.x"])
+def test_from_settings_accepts_a_good_endpoint(
+    endpoint: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = settings_with(monkeypatch, endpoint)
+    assert isinstance(LakeClient.from_settings(settings), LakeClient)
 
 
 def test_retried_put_that_already_landed_is_success() -> None:
