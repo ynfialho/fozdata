@@ -1,6 +1,7 @@
 """Tests for Settings and logging."""
 
 import logging
+import traceback
 
 import pytest
 from foz_common.errors import ConfigurationError
@@ -141,3 +142,26 @@ def test_require_url_names_only_the_variable(
 
 def test_require_url_returns_a_good_url() -> None:
     assert require_url("FOZ_DATABASE_URL", DATABASE, POSTGRES_SCHEMES) == DATABASE
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("FOZ_DATABASE_URL", "postgresql://foz:hunter2@x@h/foz"),
+        ("FOZ_DATABASE_URL", "postgresql://foz:hun/ter2@127.0.0.1/foz"),
+        ("FOZ_DATABASE_URL", "postgres//foz:hunter2@db/foz"),
+        ("FOZ_VALKEY_URL", "redis://:hun@ter2@cache:6379/0"),
+        ("FOZ_VALKEY_URL", "redis//:hunter2@cache"),
+    ],
+)
+def test_a_rejected_url_is_in_neither_the_error_nor_its_traceback(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    monkeypatch.setenv(variable, value)
+    with pytest.raises(ValidationError) as caught:
+        Settings.load(env_file=None)
+    error = caught.value
+    lines = traceback.format_exception(type(error), error, error.__traceback__)
+    printed = "".join([str(error), repr(error), *lines])
+    for part in ("hunter2", "hun", "ter2", value):
+        assert part not in printed

@@ -49,7 +49,9 @@ def require_url(name: str, value: str, schemes: frozenset[str]) -> str:
 class Settings(BaseSettings):
     """Configuration read from FOZ_* environment variables or a local .env."""
 
-    model_config = SettingsConfigDict(env_prefix="FOZ_", extra="ignore", frozen=True)
+    model_config = SettingsConfigDict(
+        env_prefix="FOZ_", extra="ignore", frozen=True, hide_input_in_errors=True
+    )
 
     log_level: str = "INFO"
     timezone: str = "America/Sao_Paulo"

@@ -108,6 +108,13 @@ def test_every_settings_class_is_discovered() -> None:
     assert {"Settings", "ApiSettings", "CguSettings"} <= found
 
 
+@pytest.mark.parametrize("settings", SETTINGS_CLASSES, ids=lambda cls: cls.__qualname__)
+def test_no_settings_class_echoes_a_rejected_value(
+    settings: type[BaseSettings],
+) -> None:
+    assert settings.model_config.get("hide_input_in_errors") is True
+
+
 def test_a_new_settings_class_is_picked_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
