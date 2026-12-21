@@ -72,7 +72,9 @@
     case
         when
             {{ value }} ~ '{{ timestamp_naive_pattern() }}'
-            then ({{ value }})::timestamp at time zone '{{ var("source_timezone") }}'
+            then
+                ({{ value }})::timestamp
+                at time zone {{ sql_string(var("source_timezone")) }}
         when
             {{ value }} ~ '{{ timestamp_time_zone_pattern() }}'
             or {{ value }} ~ '{{ timestamp_date_zone_pattern() }}'
@@ -133,7 +135,7 @@
                         )
                         then
                             clean_text::timestamp
-                            at time zone '{{ var("source_timezone") }}'
+                            at time zone {{ sql_string(var("source_timezone")) }}
                     when
                         naive_text <> clean_text
                         and regexp_full_match({{ zone }}, '{{ utc }}')
@@ -299,9 +301,9 @@
 {%- endmacro %}
 
 {% macro quoted_list(values) -%}
-    {%- set quoted = ["''"] -%}
+    {%- set quoted = [sql_string('')] -%}
     {%- for value in values -%}
-        {%- do quoted.append("'" ~ (value | replace("'", "''")) ~ "'") -%}
+        {%- do quoted.append(sql_string(value)) -%}
     {%- endfor -%}
     {{ quoted | join(', ') }}
 {%- endmacro %}
