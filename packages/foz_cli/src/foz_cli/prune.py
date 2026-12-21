@@ -30,6 +30,15 @@ again in every batch, and read again when the list changed.
 ``--dry-run`` reads the same rows without the lock and deletes nothing: it
 counts the cold rows and how many of them are in history.
 
+Run it only for a dataset whose Postgres gold is fed by ``foz publish`` alone:
+a Postgres-target ``foz transform`` after a prune re-inserts the pruned rows
+with new row_ids.
+
+After a row is pruned, a later upstream deletion or correction of it reaches
+history but not Postgres, so sync clients that already hold the row never
+receive it. Rows of datasets without a hot_window that reference a pruned
+row, such as procurement_items, stay in Postgres.
+
 A publish after a prune brings nothing back: the lake still holds the latest
 version of every pruned key, so an unchanged candidate is not a change, a
 changed one keeps its ``row_id``, and a cold row is written to Postgres only
@@ -392,7 +401,8 @@ def prune_command(
     def prune(dataset: str, batch_size: int, *, dry_run: bool) -> None:
         """Delete DATASET's Postgres rows older than the hot window.
 
-        Real deletion is the default. A row goes only when its latest version
+        Use it only where `foz publish` alone feeds Postgres: a Postgres-target
+        `foz transform` brings pruned rows back. Real deletion is the default. A row goes only when its latest version
         is in the history store; run `foz history DATASET` first.
         FOZ_DBT_LAKE_PREFIX, the test-isolation knob of `foz transform`, is
         read here too.
