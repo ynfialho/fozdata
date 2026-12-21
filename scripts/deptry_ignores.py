@@ -19,7 +19,7 @@ def ignores_for(pyproject: Path, scan: str) -> str:
         unused = [requirement_name(spec) for spec in group if isinstance(spec, str)]
     else:
         unused = [requirement_name(spec) for spec in data["project"]["dependencies"]]
-    ignores["DEP002"] = ignores.get("DEP002", []) + unused
+    ignores["DEP002"] = list(dict.fromkeys(ignores.get("DEP002", []) + unused))
     pairs = [f"{rule}={'|'.join(names)}" for rule, names in ignores.items() if names]
     return ",".join(pairs)
 

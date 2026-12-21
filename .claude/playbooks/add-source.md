@@ -272,7 +272,7 @@ Each step names the file it creates or changes and the command that confirms it.
      string CPF: semgrep scans tests too.
 
    Confirm: `uv run pytest sources/<source> -q` exits 0 and
-   `uv run python scripts/check_deptry.py` exits 0.
+   `scripts/check.sh` exits 0 (its deptry step covers the source).
 
 10. Create `features/<source>.yaml` with, per dataset, a `source_dataset`
     item `source.<source>.<dataset>` running

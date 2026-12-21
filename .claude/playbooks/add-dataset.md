@@ -161,7 +161,7 @@ Add the step 1 findings and, for each cassette, its request count and size.
 
 - [ ] `scripts/check.sh` exits 0.
 - [ ] `uv run lint-imports` exits 0: the source imports only common, http and the ingest contract.
-- [ ] `uv run python scripts/check_deptry.py` exits 0. A new import of a third-party package goes in the source's runtime `dependencies` when `src` uses it, or in its `test` group when only tests use it.
+- [ ] `scripts/check.sh` exits 0, including its deptry step. A new import of a third-party package goes in the source's runtime `dependencies` when `src` uses it, or in its `test` group when only tests use it.
 - [ ] `foz verify --kind source_dataset` exits 0 and its summary is in the PR body.
 - [ ] Only these paths changed (`git diff --stat main...HEAD`):
       `sources/<source>/`, `tests/cassettes/<source>/`, `features/<source>.yaml`,
