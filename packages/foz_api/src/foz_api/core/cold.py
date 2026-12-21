@@ -28,8 +28,8 @@ whole ``timeout_seconds`` for its query, so it is answered within the sum of
 the two (25 seconds by default). A query past its time limit, or whose caller
 went away, is interrupted, and its slot stays taken until its thread stops. An
 interrupt cannot reach a thread waiting for the bucket, so the lake client and
-DuckDB get network timeouts that end the wait within about one more time limit. A connection that hits a fatal DuckDB error
-is replaced on the next request.
+DuckDB get network timeouts that end the wait within about one more time limit.
+A connection that hits a fatal DuckDB error is replaced on the next request.
 
 Values the client sent are cast to the column types before the main query, so
 one that does not fit is a 422, and an error of the main query is the store's.
