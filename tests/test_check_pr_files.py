@@ -41,7 +41,8 @@ BODY_FOR_PR57 = """## FOZ-23: dbt lake target reads bronze Parquet
 def load() -> ModuleType:
     sys.path.insert(0, str(SCRIPTS))
     spec = importlib.util.spec_from_file_location("check_pr_files", SCRIPT)
-    assert spec is not None and spec.loader is not None
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules["check_pr_files"] = module
     spec.loader.exec_module(module)

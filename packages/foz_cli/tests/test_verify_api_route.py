@@ -42,6 +42,10 @@ HTTP_OK = 200
 FIELDS = list(load_registry().get("awards").fields)
 SYNC = {"updated_at": "x", "row_id": 1, "deleted_at": None}
 ROW = {**dict.fromkeys(FIELDS), **SYNC}
+POOL_REFUSED = "the pool refused the revoke"
+START_FAILED = "lifespan failed to start"
+STOP_FAILED = "lifespan failed to stop"
+STARTUP_FAILED = "lifespan failed on startup"
 
 
 class Canned:
@@ -246,7 +250,7 @@ def test_one_api_serves_every_item_and_is_closed_once() -> None:
 
 class BrokenPool:
     async def execute(self, *args: object) -> None:
-        raise OSError
+        raise OSError(POOL_REFUSED)
 
 
 @pytest.mark.anyio
@@ -271,7 +275,7 @@ async def test_closing_the_local_api_always_closes_its_connections(
         prefix="p",
         loop=asyncio.get_running_loop(),
     )
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match=POOL_REFUSED):
         await api.close()
     assert closed == [True]
 
@@ -311,14 +315,14 @@ async def test_the_lifespan_runs_in_one_task_until_the_api_closes() -> None:
 async def test_a_lifespan_that_fails_to_start_fails_theopen_local_api() -> None:
     @asynccontextmanager
     async def broken(app: FastAPI) -> AsyncGenerator[None]:
-        raise OSError
+        raise OSError(START_FAILED)
         yield
 
     ready: asyncio.Future[None] = asyncio.get_running_loop().create_future()
     task = asyncio.create_task(
         hold_lifespan(FastAPI(lifespan=broken), ready, asyncio.Event())
     )
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match=START_FAILED):
         await ready
     await task
 
@@ -423,12 +427,12 @@ async def test_a_lifespan_that_fails_on_shutdown_still_revokes_the_key(
     @asynccontextmanager
     async def failing_shutdown(app: FastAPI) -> AsyncGenerator[None]:
         yield
-        raise OSError
+        raise OSError(STOP_FAILED)
 
     world = OpenWorld(failing_shutdown)
     world.install(monkeypatch)
     api = await local_api_module.open_local_api(asyncio.get_running_loop())
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match=STOP_FAILED):
         await api.close()
     assert world.pool.revoked == [7]
     assert world.redis.script.cleared
@@ -441,12 +445,12 @@ async def test_a_lifespan_that_fails_on_startup_leaves_no_key(
 ) -> None:
     @asynccontextmanager
     async def broken(app: FastAPI) -> AsyncGenerator[None]:
-        raise OSError
+        raise OSError(STARTUP_FAILED)
         yield
 
     world = OpenWorld(broken)
     world.install(monkeypatch)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match=STARTUP_FAILED):
         await local_api_module.open_local_api(asyncio.get_running_loop())
     assert not world.key_issued
     assert world.closed == 1

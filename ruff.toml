@@ -6,11 +6,14 @@ extend-exclude = ["tests/test_rules/examples"]
 [lint]
 select = [
     "E", "F", "W", "I", "N", "UP", "B", "S", "ERA", "PL",
-    "C4", "SIM", "RET", "PERF", "TRY", "RUF", "C90",
+    "C4", "SIM", "RET", "PERF", "TRY", "RUF", "C90", "PT",
 ]
 
 [lint.mccabe]
 max-complexity = 10
+
+[lint.flake8-pytest-style]
+raises-extend-require-match-for = ["psycopg.Error", "duckdb.Error", "Exception"]
 
 [lint.per-file-ignores]
 # Tests run the repository's own tools (semgrep, lint-imports, scripts) in
