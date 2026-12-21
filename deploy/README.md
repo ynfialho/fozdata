@@ -149,6 +149,9 @@ manifest:
 - It stops the services listed under `retired`: it removes their latest
   deployment and their cron schedule, and keeps the service. Deleting a
   retired service needs a human decision.
+- It never removes a variable, so an environment provisioned before the
+  `LUME_*` to `FOZ_*` rename must have its leftover `LUME_*` variables deleted
+  by hand before a deploy: `Settings` refuses to start while one is set.
 - It never deletes anything, in Railway or in the lake bucket. The only
   deleting command is `foz lake gc`, which deletes superseded silver and gold
   run folders older than the minimum age and nothing else.

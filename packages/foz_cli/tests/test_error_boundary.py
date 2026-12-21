@@ -82,6 +82,25 @@ def test_an_invalid_setting_is_reported_before_any_command_runs(
     assert "Traceback" not in completed.stderr
 
 
+def test_a_leftover_lume_variable_is_one_line_without_its_value(
+    tmp_path: Path,
+) -> None:
+    completed = foz_script(
+        tmp_path,
+        "--help",
+        LUME_DATABASE_URL=f"postgresql://u:{CANARY_DB}@db/x",
+        FOZ_LAKE_SECRET_KEY=CANARY,
+    )
+    assert completed.returncode == EXIT_FAILED
+    assert completed.stderr.count("\n") == 1
+    assert completed.stderr.startswith("Error: LUME_DATABASE_URL")
+    assert "FOZ_DATABASE_URL" in completed.stderr
+    assert "Traceback" not in completed.stderr
+    for value in (CANARY_DB, CANARY):
+        assert value not in completed.stderr
+        assert value not in completed.stdout
+
+
 class UnexpectedError(Exception):
     pass
 

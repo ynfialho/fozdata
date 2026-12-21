@@ -183,3 +183,17 @@ rules:
             - pattern: psycopg.Error
             - pattern: duckdb.Error
             - pattern: Exception
+
+  - id: pytest-skip-outside-services
+    languages: [python]
+    severity: ERROR
+    message: Use tests.fixtures.services.require(...)
+    paths:
+      exclude:
+        - "**/tests/fixtures/services.py"
+    pattern-either:
+      - pattern: pytest.skip(...)
+      - pattern: pytest.mark.skip(...)
+      - pattern: pytest.mark.skipif(...)
+      - pattern: pytest.mark.skip
+      - pattern: from pytest import skip

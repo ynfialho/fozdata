@@ -1,41 +1,26 @@
 """Test lake helpers: MinIO connection and a key-prefixing wrapper."""
 
-import os
 import uuid
 from collections.abc import Callable, Iterable, Sequence
 from typing import IO
-from urllib.parse import urlparse
 
 import pytest
-from botocore.exceptions import BotoCoreError
 from foz_bronze.parquet import BronzeParquet
 from foz_common.settings import Settings
 from foz_lake import LakeClient
-
-LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
+from services import check_lake, lake_environment
 
 
 def minio_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
-    endpoint = os.environ.get("FOZ_LAKE_ENDPOINT_URL") or "http://localhost:9000"
-    if urlparse(endpoint).hostname not in LOCAL_HOSTS:
-        pytest.fail(f"lake tests only run against a local MinIO, not {endpoint}")
-    monkeypatch.setenv("FOZ_LAKE_ENDPOINT_URL", endpoint)
-    monkeypatch.setenv("FOZ_LAKE_BUCKET", "fozdata-lake")
-    monkeypatch.setenv("FOZ_LAKE_ACCESS_KEY", "fozdata-dev")
-    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "fozdata-dev-secret")
+    for name, value in lake_environment().items():
+        monkeypatch.setenv(name, value)
     return Settings.load(env_file=None)
 
 
 def connect_minio(settings: Settings) -> LakeClient:
-    """Return a client for the local MinIO; skip, or fail in CI, if it is down."""
+    """Return a client for the local MinIO; fail with the cause if it is unusable."""
     client = LakeClient.from_settings(settings)
-    try:
-        client.exists("healthcheck")
-    except BotoCoreError as error:
-        message = f"MinIO is unreachable (run docker compose up -d): {error}"
-        if os.environ.get("CI") == "true":
-            pytest.fail(message)
-        pytest.skip(message)
+    check_lake(client)
     return client
 
 

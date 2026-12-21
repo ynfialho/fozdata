@@ -26,4 +26,4 @@ test = [
 ]
 
 [tool.deptry]
-known_first_party = ["foz_lake"]
+known_first_party = ["foz_lake", "services"]

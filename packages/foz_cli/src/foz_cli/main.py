@@ -478,7 +478,7 @@ def main() -> None:
     """Entry point of the ``foz`` console script."""
     try:
         settings = Settings.load()
-    except ValidationError as error:
+    except (ValidationError, FozError) as error:
         failure = boundary(error)
         if failure is None:
             raise
