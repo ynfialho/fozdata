@@ -26,13 +26,16 @@ service, the host, the port and the variable, never a credential or a DSN.
 import os
 import re
 import socket
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
-from typing import Protocol
+from typing import NoReturn, Protocol
 from urllib.parse import quote, urlsplit
 
+import psycopg
 import pytest
+import redis
 from botocore.exceptions import BotoCoreError, ClientError
 from dotenv import dotenv_values
 from playwright.sync_api import Error as PlaywrightError
@@ -49,7 +52,7 @@ SKEW_CODES = frozenset({"RequestTimeTooSkewed", "RequestExpired"})
 
 
 class Lake(Protocol):
-    def exists(self, key: str) -> bool: ...
+    def list(self, prefix: str) -> Sequence[str]: ...
 
 
 @dataclass(frozen=True)
@@ -86,6 +89,8 @@ SERVICES = {
     "minio": Service("MinIO", "FOZ_LAKE_ENDPOINT_URL", "FOZ_MINIO_PORT", 80),
 }
 
+MAX_PORT = 65535
+
 _probed: dict[tuple[str, int], str | None] = {}
 _lake_checked: dict[str, tuple[str, bool] | None] = {}
 _chromium: list[str | None] = []
@@ -104,11 +109,26 @@ def compose_value(name: str) -> str:
     return variable(name) or compose_defaults()[name]
 
 
-def refuse(message: str) -> None:
+def refuse(message: str) -> NoReturn:
     pytest.fail(message, pytrace=False)
 
 
-def unavailable(message: str) -> None:
+def reject(variable_name: str, expected: str) -> NoReturn:
+    message = f"{variable_name} is not {expected}"
+    raise pytest.fail.Exception(message, pytrace=False) from None
+
+
+def parse_port(text: str, variable_name: str) -> int:
+    try:
+        port = int(text)
+    except ValueError:
+        reject(variable_name, "a port number")
+    if not 0 < port <= MAX_PORT:
+        reject(variable_name, "a port number")
+    return port
+
+
+def unavailable(message: str) -> NoReturn:
     if os.environ.get("CI") != "true" and os.environ.get(ALLOW_SKIP) == "1":
         pytest.skip(message)
     refuse(message)
@@ -128,10 +148,12 @@ def default_url(service: str, port: int) -> str:
 def endpoint(service: str) -> Endpoint:
     spec = SERVICES[service]
     port_value = variable(spec.port_variable)
-    configured = port_value or compose_defaults()[spec.port_variable]
+    configured = parse_port(
+        port_value or compose_defaults()[spec.port_variable], spec.port_variable
+    )
     url = variable(spec.url_variable)
     if url is None:
-        port = int(configured)
+        port = configured
         return Endpoint(
             service,
             spec.label,
@@ -141,15 +163,18 @@ def endpoint(service: str) -> Endpoint:
             spec.port_variable,
             from_url=False,
         )
-    parts = urlsplit(url)
-    host = parts.hostname or ""
-    port = parts.port or spec.scheme_port
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        port = parts.port or spec.scheme_port
+    except ValueError:
+        reject(spec.url_variable, "a valid URL")
     if host not in LOCAL_HOSTS:
         refuse(
             f"{spec.label} tests only run against a local service, not {host} "
             f"({spec.url_variable})"
         )
-    if port_value is not None and int(port_value) != port:
+    if port_value is not None and configured != port:
         refuse(
             f"{spec.url_variable} points at {host}:{port} but "
             f"{spec.port_variable} is {port_value}, the port docker compose "
@@ -160,19 +185,53 @@ def endpoint(service: str) -> Endpoint:
     )
 
 
+def probe_postgres(url: str) -> None:
+    psycopg.connect(url, connect_timeout=2).close()
+
+
+def probe_valkey(url: str) -> None:
+    client = redis.from_url(url, socket_connect_timeout=2, socket_timeout=2, protocol=2)
+    try:
+        client.get("foz:ping")
+    finally:
+        client.close()
+
+
+PROTOCOL_PROBES: dict[str, Callable[[str], None]] = {
+    "postgres": probe_postgres,
+    "valkey": probe_valkey,
+}
+
+
 def reachable(target: Endpoint) -> str | None:
     key = (target.host, target.port)
     if key not in _probed:
-        try:
-            socket.create_connection(key, timeout=PROBE_TIMEOUT_SECONDS).close()
-        except OSError:
-            _probed[key] = (
-                f"{target.label} unreachable at {target.address} "
-                f"({target.variable}); {target.fix()}"
-            )
-        else:
-            _probed[key] = None
+        _probed[key] = unusable(target)
     return _probed[key]
+
+
+def unusable(target: Endpoint) -> str | None:
+    try:
+        socket.create_connection(
+            (target.host, target.port), timeout=PROBE_TIMEOUT_SECONDS
+        ).close()
+    except OSError:
+        return (
+            f"{target.label} unreachable at {target.address} "
+            f"({target.variable}); {target.fix()}"
+        )
+    probe = PROTOCOL_PROBES.get(target.service)
+    if probe is None:
+        return None
+    try:
+        probe(target.url)
+    except (psycopg.Error, redis.RedisError, ValueError, OSError) as error:
+        return (
+            f"{target.label} at {target.address} accepts connections but is not "
+            f"usable ({type(error).__name__}, {target.variable}); it may still be "
+            f"starting, or another process holds the port; {target.fix()}"
+        )
+    return None
 
 
 def chromium_missing() -> str | None:
@@ -202,6 +261,16 @@ def require(service: str) -> str:
     if reason:
         unavailable(reason)
     return target.url
+
+
+def lake_environment() -> dict[str, str]:
+    """Return the FOZ_LAKE_* variables that reach the compose MinIO."""
+    return {
+        "FOZ_LAKE_ENDPOINT_URL": require("minio"),
+        "FOZ_LAKE_BUCKET": compose_value("FOZ_LAKE_BUCKET"),
+        "FOZ_LAKE_ACCESS_KEY": compose_value("FOZ_LAKE_ACCESS_KEY"),
+        "FOZ_LAKE_SECRET_KEY": compose_value("FOZ_LAKE_SECRET_KEY"),
+    }
 
 
 def lake_problem(error: Exception, target: Endpoint) -> str:
@@ -234,7 +303,7 @@ def check_lake(client: Lake) -> None:
     target = endpoint("minio")
     if target.url not in _lake_checked:
         try:
-            client.exists("healthcheck")
+            client.list("healthcheck")
         except ClientError as error:
             _lake_checked[target.url] = (lake_problem(error, target), False)
         except BotoCoreError as error:

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from foz_common.logging import configure_logging, get_logger
 from foz_common.settings import Settings
+from pydantic import ValidationError
 
 
 def test_settings_read_foz_prefixed_env(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -115,3 +116,29 @@ def test_no_lume_variable_is_not_an_error(monkeypatch: pytest.MonkeyPatch) -> No
         if name.upper().startswith("LUME_"):
             monkeypatch.delenv(name)
     assert Settings.load(env_file=None).log_level
+
+
+def test_a_validation_error_never_prints_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "hunter2-secret")
+    monkeypatch.setenv("FOZ_LAKE_DUCKDB_THREADS", "leaked-value")
+    with pytest.raises(ValidationError) as caught:
+        Settings.load(env_file=None)
+    message = str(caught.value)
+    assert "lake_duckdb_threads" in message
+    assert "leaked-value" not in message
+    assert "hunter2-secret" not in message
+
+
+def test_leftover_lume_variables_never_print_any_value(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "hunter2-secret")
+    monkeypatch.setenv("FOZ_LAKE_DUCKDB_THREADS", "leaked-value")
+    monkeypatch.setenv("LUME_DATABASE_URL", "postgresql://u:old-password@db/x")
+    with pytest.raises(ValueError, match="LUME_DATABASE_URL") as caught:
+        Settings.load(env_file=None)
+    message = str(caught.value)
+    for value in ("hunter2-secret", "leaked-value", "old-password"):
+        assert value not in message

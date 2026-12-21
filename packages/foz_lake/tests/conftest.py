@@ -6,7 +6,7 @@ from collections.abc import Iterator
 import pytest
 from foz_common.settings import Settings
 from foz_lake import LakeClient
-from services import check_lake, require
+from services import check_lake, lake_environment
 
 RUN_PREFIX = f"tests/{uuid.uuid4().hex}/"
 
@@ -14,10 +14,8 @@ RUN_PREFIX = f"tests/{uuid.uuid4().hex}/"
 @pytest.fixture(scope="session")
 def lake_settings() -> Iterator[Settings]:
     with pytest.MonkeyPatch.context() as patch:
-        patch.setenv("FOZ_LAKE_ENDPOINT_URL", require("minio"))
-        patch.setenv("FOZ_LAKE_BUCKET", "fozdata-lake")
-        patch.setenv("FOZ_LAKE_ACCESS_KEY", "fozdata-dev")
-        patch.setenv("FOZ_LAKE_SECRET_KEY", "fozdata-dev-secret")
+        for name, value in lake_environment().items():
+            patch.setenv(name, value)
         yield Settings.load(env_file=None)
 
 

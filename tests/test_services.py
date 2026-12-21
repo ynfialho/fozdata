@@ -1,12 +1,20 @@
 """The service helper fails with a named cause instead of skipping."""
 
+import re
 import socket
-from collections.abc import Iterator
+import socketserver
+import threading
+from collections.abc import Generator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import Any
 
 import pytest
 import services
 from botocore.exceptions import ClientError, EndpointConnectionError
+from foz_common.settings import Settings
+from foz_lake import LakeClient
 
 VARIABLES = (
     "CI",
@@ -42,11 +50,84 @@ def free_port() -> int:
 
 
 @pytest.fixture
-def listening() -> Iterator[int]:
+def listening() -> Generator[int]:
     with socket.socket() as server:
         server.bind(("127.0.0.1", 0))
         server.listen()
         yield int(server.getsockname()[1])
+
+
+class Hangup(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        return
+
+
+class Pong(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        while data := self.request.recv(1024):
+            for command in re.findall(rb"\*\d+\r\n\$\d+\r\n(\w+)", data):
+                self.request.sendall(b"$-1\r\n" if command == b"GET" else b"+OK\r\n")
+
+
+@contextmanager
+def serving(handler: type[socketserver.BaseRequestHandler]) -> Generator[int]:
+    with socketserver.ThreadingTCPServer(("127.0.0.1", 0), handler) as server:
+        server.daemon_threads = True
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield int(server.server_address[1])
+        finally:
+            server.shutdown()
+
+
+def s3_error(code: str) -> bytes:
+    return (
+        f"<?xml version='1.0'?><Error><Code>{code}</Code>"
+        f"<Message>secret-detail</Message></Error>"
+    ).encode()
+
+
+def refusing(status: int, code: str) -> type[BaseHTTPRequestHandler]:
+    class Refusing(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            body = s3_error(code)
+            self.send_response(status)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_HEAD(self) -> None:
+            self.send_response(status)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+    return Refusing
+
+
+@contextmanager
+def stub_lake(
+    monkeypatch: pytest.MonkeyPatch, status: int, code: str
+) -> Generator[LakeClient]:
+    with HTTPServer(("127.0.0.1", 0), refusing(status, code)) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+        monkeypatch.setenv("FOZ_LAKE_ENDPOINT_URL", url)
+        settings = Settings.model_validate(
+            {
+                "lake_endpoint_url": url,
+                "lake_access_key": "stale-key",
+                "lake_secret_key": "stale-secret",
+            }
+        )
+        try:
+            yield LakeClient.from_settings(settings)
+        finally:
+            server.shutdown()
 
 
 def write_env(text: str) -> None:
@@ -177,11 +258,168 @@ def test_an_unreachable_url_names_its_variable_and_hides_the_dsn(
     assert "postgresql://" not in message
 
 
-def test_a_reachable_service_returns_its_url(
+def test_a_valkey_that_answers_ping_returns_its_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with serving(Pong) as port:
+        monkeypatch.setenv("FOZ_VALKEY_PORT", str(port))
+        assert services.require("valkey") == f"redis://localhost:{port}/0"
+
+
+def test_a_port_that_only_accepts_tcp_is_not_a_valkey(
     monkeypatch: pytest.MonkeyPatch, listening: int
 ) -> None:
     monkeypatch.setenv("FOZ_VALKEY_PORT", str(listening))
-    assert services.require("valkey") == f"redis://localhost:{listening}/0"
+    with pytest.raises(FAILED) as caught:
+        services.require("valkey")
+    message = str(caught.value)
+    assert f"Valkey at localhost:{listening} accepts connections" in message
+    assert "FOZ_VALKEY_PORT" in message
+
+
+def test_a_port_that_hangs_up_on_postgres_is_named_not_a_traceback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with serving(Hangup) as port:
+        monkeypatch.setenv(
+            "FOZ_DATABASE_URL", f"postgresql://fozdata:secret@localhost:{port}/d"
+        )
+        with pytest.raises(FAILED) as caught:
+            services.require("postgres")
+    message = str(caught.value)
+    assert f"Postgres at localhost:{port} accepts connections but is not usable" in (
+        message
+    )
+    assert "FOZ_DATABASE_URL" in message
+    assert "secret" not in message
+    assert "postgresql://" not in message
+
+
+def test_an_unusable_service_skips_only_when_skipping_is_allowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(services.ALLOW_SKIP, "1")
+    with serving(Hangup) as port:
+        monkeypatch.setenv("FOZ_POSTGRES_PORT", str(port))
+        with pytest.raises(SKIPPED, match="accepts connections but is not usable"):
+            services.require("postgres")
+
+
+def test_an_unusable_service_is_probed_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    def failing(url: str) -> None:
+        calls.append(url)
+        raise OSError
+
+    monkeypatch.setitem(services.PROTOCOL_PROBES, "valkey", failing)
+    with serving(Hangup) as port:
+        monkeypatch.setenv("FOZ_VALKEY_PORT", str(port))
+        for _ in range(20):
+            with pytest.raises(FAILED):
+                services.require("valkey")
+    assert len(calls) == 1
+
+
+def test_a_usable_service_is_cached_after_the_protocol_probe(
+    monkeypatch: pytest.MonkeyPatch, listening: int
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setitem(services.PROTOCOL_PROBES, "valkey", calls.append)
+    monkeypatch.setenv("FOZ_VALKEY_PORT", str(listening))
+    for _ in range(20):
+        services.require("valkey")
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("FOZ_DATABASE_URL", "postgresql://u:secret@localhost:12x4/d"),
+        ("FOZ_DATABASE_URL", "postgresql://u:secret@[::1/d"),
+        ("FOZ_DATABASE_URL", "postgresql://u:secret@localhost:99999/d"),
+        ("FOZ_POSTGRES_PORT", "5433secret"),
+        ("FOZ_POSTGRES_PORT", "99999"),
+        ("FOZ_POSTGRES_PORT", "0"),
+    ],
+)
+def test_a_malformed_url_or_port_names_only_the_variable(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    with pytest.raises(FAILED) as caught:
+        services.require("postgres")
+    message = str(caught.value)
+    assert message.startswith(f"{name} is not ")
+    assert "secret" not in message
+    assert "99999" not in message
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__
+
+
+def test_a_malformed_port_in_the_dotenv_file_names_the_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    write_env("FOZ_MINIO_PORT=nine-thousand\n")
+    with pytest.raises(FAILED, match="FOZ_MINIO_PORT is not a port number"):
+        services.require("minio")
+
+
+def test_the_lake_environment_takes_credentials_like_docker_compose(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    write_env("FOZ_LAKE_ACCESS_KEY=from-dotenv\nFOZ_LAKE_BUCKET=dotenv-bucket\n")
+    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "from-environment")
+    with serving(Hangup) as port:
+        monkeypatch.setenv("FOZ_MINIO_PORT", str(port))
+        found = services.lake_environment()
+    assert found == {
+        "FOZ_LAKE_ENDPOINT_URL": f"http://localhost:{port}",
+        "FOZ_LAKE_BUCKET": "dotenv-bucket",
+        "FOZ_LAKE_ACCESS_KEY": "from-dotenv",
+        "FOZ_LAKE_SECRET_KEY": "from-environment",
+    }
+
+
+def test_the_lake_environment_defaults_to_the_compose_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with serving(Hangup) as port:
+        monkeypatch.setenv("FOZ_MINIO_PORT", str(port))
+        found = services.lake_environment()
+    defaults = services.compose_defaults()
+    assert found["FOZ_LAKE_ACCESS_KEY"] == defaults["FOZ_LAKE_ACCESS_KEY"]
+    assert found["FOZ_LAKE_SECRET_KEY"] == defaults["FOZ_LAKE_SECRET_KEY"]
+    assert found["FOZ_LAKE_BUCKET"] == defaults["FOZ_LAKE_BUCKET"]
+
+
+def test_a_real_403_from_the_lake_names_the_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with (
+        stub_lake(monkeypatch, 403, "InvalidAccessKeyId") as client,
+        pytest.raises(FAILED) as caught,
+    ):
+        services.check_lake(client)
+    message = str(caught.value)
+    assert "answered 403 (InvalidAccessKeyId)" in message
+    assert "FOZ_LAKE_ACCESS_KEY" in message
+    assert "clock" not in message
+    assert "secret-detail" not in message
+
+
+def test_a_real_clock_skew_from_the_lake_names_the_clock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with (
+        stub_lake(monkeypatch, 403, "RequestTimeTooSkewed") as client,
+        pytest.raises(FAILED) as caught,
+    ):
+        services.check_lake(client)
+    message = str(caught.value)
+    assert "clock skew" in message
+    assert "RequestTimeTooSkewed" in message
+    assert "FOZ_LAKE_ACCESS_KEY" not in message
 
 
 @pytest.mark.parametrize("value", [None, "", "0", "true", "yes"])
@@ -251,11 +489,11 @@ class FakeLake:
         self.error = error
         self.calls = 0
 
-    def exists(self, key: str) -> bool:
+    def list(self, prefix: str) -> list[str]:
         self.calls += 1
         if self.error is not None:
             raise self.error
-        return False
+        return []
 
 
 def test_a_403_fails_naming_the_credentials_and_the_port() -> None:

@@ -8,14 +8,12 @@ import pytest
 from foz_bronze.parquet import BronzeParquet
 from foz_common.settings import Settings
 from foz_lake import LakeClient
-from services import check_lake, require
+from services import check_lake, lake_environment
 
 
 def minio_settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
-    monkeypatch.setenv("FOZ_LAKE_ENDPOINT_URL", require("minio"))
-    monkeypatch.setenv("FOZ_LAKE_BUCKET", "fozdata-lake")
-    monkeypatch.setenv("FOZ_LAKE_ACCESS_KEY", "fozdata-dev")
-    monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "fozdata-dev-secret")
+    for name, value in lake_environment().items():
+        monkeypatch.setenv(name, value)
     return Settings.load(env_file=None)
 
 
