@@ -10,6 +10,9 @@ load time instead of a check that silently never runs.
   field names, unique together.
 - ``not_null``: fields that must be present and not null in every record.
 
+``gold_table`` uses the same schema on the live rows (``deleted_at`` null)
+of a registry dataset's Postgres table; its fields are column names.
+
 A ``source_dataset`` item may set ``live: false`` with a ``live_reason`` to be
 skipped by ``foz verify --live`` (for example a dump too big to download
 nightly).
@@ -35,11 +38,15 @@ Name = Annotated[str, StringConstraints(min_length=1)]
 KeySpec = Name | tuple[Name, ...]
 INGEST = "ingest"
 LOAD = "load"
+TRANSFORM = "transform"
+PUBLISH = "publish"
+GOLD_COMMANDS = frozenset({INGEST, LOAD, TRANSFORM, PUBLISH})
 SOURCE_DATASET = "source_dataset"
 BRONZE_TABLE = "bronze_table"
+GOLD_TABLE = "gold_table"
 API_ROUTE = "api_route"
 PAGE = "page"
-KINDS = (SOURCE_DATASET, BRONZE_TABLE, API_ROUTE, PAGE)
+KINDS = (SOURCE_DATASET, BRONZE_TABLE, GOLD_TABLE, API_ROUTE, PAGE)
 _ID = r"^[a-z0-9_]+(\.[a-z0-9_]+)*$"
 _REQUEST = re.compile(r"^(GET|POST|PUT|PATCH|DELETE|HEAD) /\S*$")
 _SNAKE = r"^[a-z][a-z0-9_]*$"
@@ -155,6 +162,38 @@ class BronzeTableItem(_Item):
         return [foz_argv(command, frozenset({INGEST, LOAD})) for command in self.run]
 
 
+class GoldTableItem(_Item):
+    """Run ``foz`` commands, then audit the Postgres table of a gold dataset.
+
+    ``run`` may hold ``foz ingest``, ``load``, ``transform`` and ``publish``
+    commands. ``dataset`` names a dataset of the registry. Besides ``expect``,
+    the sync contract is always checked: ``row_id`` is unique and not null and
+    ``updated_at`` is not null on every row.
+    """
+
+    kind: Literal["gold_table"]
+    dataset: Annotated[str, StringConstraints(pattern=_SNAKE)]
+    run: tuple[str, ...] = ()
+    expect: RecordExpect = RecordExpect()
+
+    @field_validator("run", mode="before")
+    @classmethod
+    def _one_or_many(cls, value: object) -> object:
+        return (value,) if isinstance(value, str) else value
+
+    @field_validator("run")
+    @classmethod
+    def _foz_commands(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        for command in value:
+            foz_argv(command, GOLD_COMMANDS)
+        return value
+
+    @property
+    def commands(self) -> list[tuple[str, ...]]:
+        """Return the ``foz`` arguments of each command in ``run``."""
+        return [foz_argv(command, GOLD_COMMANDS) for command in self.run]
+
+
 class ApiRouteExpect(_Strict):
     """What an API response must satisfy."""
 
@@ -238,6 +277,6 @@ class PageItem(_Item):
 
 
 Item = Annotated[
-    SourceDatasetItem | BronzeTableItem | ApiRouteItem | PageItem,
+    SourceDatasetItem | BronzeTableItem | GoldTableItem | ApiRouteItem | PageItem,
     Field(discriminator="kind"),
 ]

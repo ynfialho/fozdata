@@ -35,6 +35,7 @@ from foz_cli.export_worker import export_worker_command, redis_from_settings
 from foz_cli.ingest_options import CASSETTE_DIR, IngestOptions, cassette_path
 from foz_cli.keys import DsnFactory, dsn_from_settings, keys_command
 from foz_cli.lake_gc import lake_command
+from foz_cli.publish import publish_command
 from foz_cli.snapshot import Stores, snapshot_command
 from foz_cli.transform import transform_command
 from foz_cli.verify.command import verify_command
@@ -265,6 +266,7 @@ def build_cli(
     )
     cli.add_command(verify_command(context))
     cli.add_command(transform_command())
+    cli.add_command(publish_command(connection_factory))
     cli.add_command(keys_command(provided.dsn))
     cli.add_command(lake_command())
     stores = Stores(provided.dsn)
