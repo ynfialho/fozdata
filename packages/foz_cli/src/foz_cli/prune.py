@@ -402,8 +402,9 @@ def prune_command(
         """Delete DATASET's Postgres rows older than the hot window.
 
         Use it only where `foz publish` alone feeds Postgres: a Postgres-target
-        `foz transform` brings pruned rows back. Real deletion is the default. A row goes only when its latest version
-        is in the history store; run `foz history DATASET` first.
+        `foz transform` brings pruned rows back. Real deletion is the default,
+        and a row goes only when its latest version is in the history store;
+        run `foz history DATASET` first.
         FOZ_DBT_LAKE_PREFIX, the test-isolation knob of `foz transform`, is
         read here too.
         """
