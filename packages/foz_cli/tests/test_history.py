@@ -113,7 +113,7 @@ class Scene:
     def table(self) -> sql.Identifier:
         return sql.Identifier("gold", self.spec.name)
 
-    def candidates(self, rows: Sequence[Row]) -> None:
+    def candidates(self, rows: Sequence[Row], *, extra: bool = False) -> None:
         run_id = new_lake_id()
         path = self.tmp / f"candidates-{uuid.uuid4().hex[:6]}.parquet"
         con = duckdb.connect()
@@ -123,14 +123,15 @@ class Scene:
         )
         if rows:
             con.executemany("insert into rows values (?, ?, ?)", rows)
-        con.execute(CANDIDATES, [str(path)])
+        query = CANDIDATES.replace("as row_hash", "as row_hash, 'xv' as x")
+        con.execute(query if extra else CANDIDATES, [str(path)])
         con.close()
         key = f"{self.root}gold/_runs/{run_id}/{self.spec.name}.parquet"
         self.lake.put_bytes(key, path.read_bytes())
         publish_silver(self.lake, run_id, new_lake_id, self.root)
 
-    def publish(self, rows: Sequence[Row]) -> str | None:
-        self.candidates(rows)
+    def publish(self, rows: Sequence[Row], *, extra: bool = False) -> str | None:
+        self.candidates(rows, extra=extra)
         with connect(self.settings) as duck:
             stores = Stores(
                 lake=self.lake,
@@ -163,7 +164,7 @@ class Scene:
     def history(self) -> list[str]:
         return history_keys(self.lake, self.spec.name, self.root)
 
-    def read(self, keys: Sequence[str]) -> list[tuple[Any, ...]]:
+    def read(self, keys: Sequence[str], column: str = "label") -> list[tuple[Any, ...]]:
         with connect(self.settings) as duck:
             relation = history_latest(
                 duck,
@@ -174,7 +175,7 @@ class Scene:
             assert relation is not None
             return (
                 relation.order("item_id")
-                .select("item_id, label, row_id, deleted_at is not null as deleted")
+                .select(f"item_id, {column}, row_id, deleted_at is not null as deleted")
                 .fetchall()
             )
 
@@ -216,14 +217,27 @@ class Scene:
             write_batch_record(self.lake, record, self.root)
         return batch_id
 
-    def seed(self, item_id: str, row_id: int, label: str) -> None:
+    def seed(
+        self, item_id: str, row_id: int, label: str, day: date | None = None
+    ) -> None:
         self.db.execute(
             sql.SQL(
                 "insert into {} (item_id, label, event_date, source_name, "
                 "source_record_id, run_id, row_hash, row_id, updated_at) values "
-                "(%s, %s, current_date, 'fake', %s, 'r0', 'h', %s, now())"
+                "(%s, %s, %s, 'fake', %s, 'r0', "
+                "md5(coalesce(%s::text, '~') || coalesce(%s::text, '~')), %s, now())"
             ).format(self.table),
-            (item_id, label, item_id, row_id),
+            (item_id, label, day or recent(), item_id, label, day or recent(), row_id),
+        )
+
+    def rewrite(self, item_id: str, label: str) -> None:
+        self.db.execute(
+            sql.SQL(
+                "update {} set label = %s, updated_at = now(), "
+                "row_hash = md5(coalesce(%s::text, '~') || "
+                "coalesce(event_date::text, '~')) where item_id = %s"
+            ).format(self.table),
+            (label, label, item_id),
         )
 
 
@@ -274,7 +288,7 @@ def build_scene(
             db=db,
             root=f"tests/history/{uuid.uuid4().hex}/",
             tmp=request.getfixturevalue("tmp_path"),
-            label_sql="decimal(18,3)" if label_type == "numeric" else "varchar",
+            label_sql="decimal(38,10)" if label_type == "numeric" else "varchar",
         )
     finally:
         drop_table(db, name)
@@ -420,37 +434,93 @@ def test_backfill_writes_the_whole_table_as_one_file(scene: Scene) -> None:
     assert batch_records(scene.lake, scene.spec.name, scene.root) == []
 
 
-def test_backfill_runs_once_even_after_exports(scene: Scene) -> None:
-    scene.publish([("a", "one", recent())])
+def test_backfill_writes_only_versions_missing_from_the_lake(scene: Scene) -> None:
+    scene.publish([("a", "one", recent()), ("b", "two", recent())])
     scene.export()
     scene.seed("old", 50, "before the lake")
 
     result = scene.backfill()
 
-    assert result.rows == TWO
-    with pytest.raises(HistoryError, match="one-time step"):
-        scene.backfill()
-    fresh = scene.publish([("a", "two", recent())])
-    assert scene.export().exported == (fresh,)
-    with pytest.raises(HistoryError, match="one-time step"):
-        scene.backfill()
-    assert len(scene.history()) == THREE
-
-
-def test_backfill_copies_of_exported_versions_resolve_to_one_row(
-    scene: Scene,
-) -> None:
-    scene.publish([("a", "one", recent()), ("b", "two", recent())])
-    scene.export()
-    scene.seed("old", 50, "before the lake")
-
-    scene.backfill()
-
+    assert result.rows == 1
+    (key,) = [k for k in scene.history() if k.split("/")[-1][:-8] in result.exported]
+    assert scene.read([key]) == [("old", "before the lake", 50, False)]
     assert scene.read(scene.history()) == [
         ("a", "one", 1, False),
         ("b", "two", TWO, False),
         ("old", "before the lake", 50, False),
     ]
+
+
+def test_a_second_backfill_with_nothing_missing_writes_nothing(scene: Scene) -> None:
+    scene.publish([("a", "one", recent())])
+    scene.seed("old", 50, "before the lake")
+    scene.backfill()
+    before = scene.history()
+
+    again = scene.backfill()
+    assert scene.history() == before
+    scene.publish([("a", "two", recent())])
+    scene.export()
+    exported = scene.history()
+    after_export = scene.backfill()
+
+    assert (again.exported, again.rows) == ((), 0)
+    assert (after_export.exported, after_export.rows) == ((), 0)
+    assert scene.history() == exported
+
+
+def test_a_committed_batch_not_exported_yet_is_left_to_the_export(
+    scene: Scene,
+) -> None:
+    batch_id = scene.publish([("a", "one", recent())])
+    scene.seed("old", 50, "before the lake")
+
+    result = scene.backfill()
+
+    assert result.rows == 1
+    assert scene.export().exported == (batch_id,)
+    assert [row[0] for row in scene.read(scene.history())] == ["a", "old"]
+
+
+def test_backfill_catches_up_rows_a_postgres_build_wrote_later(scene: Scene) -> None:
+    scene.candidates([("a", "one", recent())])
+    scene.seed("a", 1, "one")
+    assert scene.backfill().rows == 1
+    scene.rewrite("a", "ONE")
+
+    assert scene.publish([("a", "ONE", recent())]) is None
+    assert scene.export().exported == ()
+    caught_up = scene.backfill()
+
+    assert caught_up.rows == 1
+    assert scene.read(scene.history()) == [("a", "ONE", 1, False)]
+    assert scene.backfill().rows == 0
+
+
+def test_backfill_leaves_candidate_columns_postgres_lacks_untouched(
+    scene: Scene,
+) -> None:
+    scene.publish([("a", "one", recent())], extra=True)
+    scene.export()
+    scene.seed("old", 50, "before the lake")
+
+    scene.backfill()
+
+    assert scene.read(scene.history(), "x") == [
+        ("a", "xv", 1, False),
+        ("old", None, 50, False),
+    ]
+
+
+def test_backfill_refuses_while_a_staging_batch_has_no_record(scene: Scene) -> None:
+    pending = scene.put_staged(datetime(2026, 12, 15, tzinfo=UTC), status=None)
+    scene.candidates([])
+    scene.seed("a", 1, "one")
+
+    with pytest.raises(HistoryError, match=f"--resolve {pending}"):
+        scene.backfill()
+
+    assert scene.history() == []
 
 
 def test_backfill_keeps_the_candidate_column_types(numeric: Scene) -> None:
@@ -462,11 +532,34 @@ def test_backfill_keeps_the_candidate_column_types(numeric: Scene) -> None:
     numeric.backfill()
 
     assert numeric.types(numeric.history()) == published
-    assert published["label"] == "DECIMAL(18,3)"
+    assert published["label"] == "DECIMAL(38,10)"
     assert numeric.read(numeric.history()) == [
-        ("a", Decimal("1.500"), 1, False),
-        ("old", Decimal("2.250"), 50, False),
+        ("a", Decimal("1.5000000000"), 1, False),
+        ("old", Decimal("2.2500000000"), 50, False),
     ]
+
+
+def test_backfill_rounds_numbers_with_more_decimals_like_duckdb(
+    numeric: Scene,
+) -> None:
+    numeric.candidates([])
+    numeric.seed("up", 1, "1.00000000005")
+    numeric.seed("down", TWO, "-2.00000000004")
+    numeric.seed("neg", THREE, "-3.00000000005")
+
+    numeric.backfill()
+
+    assert numeric.read(numeric.history()) == [
+        ("down", Decimal("-2.0000000000"), TWO, False),
+        ("neg", Decimal("-3.0000000001"), THREE, False),
+        ("up", Decimal("1.0000000001"), 1, False),
+    ]
+    with connect(numeric.settings) as duck:
+        cast = duck.execute(
+            "select 1.00000000005::decimal(38,11)::decimal(38,10), "
+            "(-3.00000000005)::decimal(38,11)::decimal(38,10)"
+        ).fetchone()
+    assert cast == (Decimal("1.0000000001"), Decimal("-3.0000000001"))
 
 
 def test_a_backfill_before_any_export_keeps_the_candidate_types(
@@ -477,7 +570,7 @@ def test_a_backfill_before_any_export_keeps_the_candidate_types(
 
     numeric.backfill()
 
-    assert numeric.types(numeric.history())["label"] == "DECIMAL(18,3)"
+    assert numeric.types(numeric.history())["label"] == "DECIMAL(38,10)"
 
 
 def test_backfill_needs_gold_candidates_for_the_column_types(scene: Scene) -> None:
@@ -564,8 +657,8 @@ def test_the_command_exports_backfills_and_reports(
     document = json.loads(backfilled.output.strip().splitlines()[-1])
     assert (document["rows"], document["backfill"]) == (1, True)
     again = runner.invoke(command, [scene.spec.name, "--backfill"])
-    assert again.exit_code == EXIT_FAILED
-    assert "one-time step" in again.output
+    assert again.exit_code == 0, again.output
+    assert json.loads(again.output.strip().splitlines()[-1])["rows"] == 0
     exported = runner.invoke(command, [scene.spec.name])
     assert exported.exit_code == 0, exported.output
     assert json.loads(exported.output.strip().splitlines()[-1])["exported"] == []
