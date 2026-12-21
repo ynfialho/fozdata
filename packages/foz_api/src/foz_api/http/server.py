@@ -12,9 +12,9 @@ import json
 import sys
 from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
+from foz_common.clock import zone_of
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetRegistry, load_registry
 from foz_lake import LakeClient
@@ -49,7 +49,7 @@ def install_routes(app: FastAPI, registry: DatasetRegistry) -> None:
         app_catalog(app, registry),
         registry,
         app_column_types(app),
-        ZoneInfo(Settings.load().timezone),
+        zone_of(Settings.load().timezone),
     )
 
 

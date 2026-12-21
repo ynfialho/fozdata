@@ -9,7 +9,6 @@ routes will.
 import uuid
 from dataclasses import dataclass
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import FastAPI, Request
@@ -17,12 +16,13 @@ from foz_api.core.auth import Authenticator, IssuedKey, PostgresKeyStore, create
 from foz_api.core.limits import Limiter, RedisLimiter
 from foz_api.core.metering import Meter, MeterConfig
 from foz_api.http.app import Services, charge, create_app
+from foz_common.clock import zone_of
 from redis.asyncio import Redis
 
 RECORDS_ROUTE = "/v1/test/records"
 BROKEN_ROUTE = "/v1/test/broken"
 UPGRADE_URL = "https://example.test/upgrade"
-TIMEZONE = ZoneInfo("America/Sao_Paulo")
+TIMEZONE = zone_of("America/Sao_Paulo")
 
 
 @dataclass

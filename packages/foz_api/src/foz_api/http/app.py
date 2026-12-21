@@ -17,12 +17,12 @@ import logging
 from collections.abc import Awaitable, Callable, MutableMapping
 from dataclasses import dataclass
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import asyncpg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import Response
+from foz_common.clock import zone_of
 from foz_common.settings import Settings
 from redis.asyncio import Redis, from_url
 from starlette.exceptions import HTTPException
@@ -321,7 +321,7 @@ def build_services(
         meter=Meter(
             connections.redis,
             connections.pool,
-            MeterConfig(api.redis_prefix, ZoneInfo(settings.timezone), api.upgrade_url),
+            MeterConfig(api.redis_prefix, zone_of(settings.timezone), api.upgrade_url),
         ),
         problem_base=api.problem_base,
     )

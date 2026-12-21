@@ -36,8 +36,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from itertools import islice
 from typing import Any, Literal
-from zoneinfo import ZoneInfo
 
+from foz_common.clock import local_date, zone_of
 from foz_common.errors import FozError
 from foz_common.logging import get_logger
 from foz_common.types import Partition
@@ -165,7 +165,7 @@ class RunnerConfig:
         _no_context
     )
     on_result: Callable[[PartitionResult], None] = log_result
-    timezone: tzinfo = field(default_factory=lambda: ZoneInfo(DEFAULT_TIMEZONE))
+    timezone: tzinfo = field(default_factory=lambda: zone_of(DEFAULT_TIMEZONE))
     today: TodayFor | None = None
     replayable: Callable[[Partition], bool] = _always
     max_records: int | None = None
@@ -182,8 +182,8 @@ class RunnerConfig:
 
 def wall_today(config: RunnerConfig, source: Source) -> date:
     """Return the system date in the source's timezone, else the config's."""
-    zone = config.timezone if source.timezone is None else ZoneInfo(source.timezone)
-    return config.now().astimezone(zone).date()
+    zone = config.timezone if source.timezone is None else zone_of(source.timezone)
+    return local_date(config.now(), zone)
 
 
 def config_today(

@@ -43,16 +43,16 @@ import os
 import tempfile
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass, replace
-from datetime import date, datetime
+from datetime import datetime, tzinfo
 from pathlib import Path
 from string import Template
 from typing import IO, Any, Protocol
-from zoneinfo import ZoneInfo
 
 import click
 import duckdb
 import pyarrow as pa
 from botocore.exceptions import BotoCoreError, ClientError
+from foz_common.clock import zone_of
 from foz_common.errors import FozError
 from foz_common.logging import get_logger
 from foz_common.settings import Settings
@@ -191,18 +191,13 @@ def _chunks(stream: IO[bytes]) -> Iterator[bytes]:
         yield chunk
 
 
-def local_date(stamp: datetime, timezone: str) -> date:
-    """Return the date of ``stamp`` in ``timezone``, the day the hot window uses."""
-    return stamp.astimezone(ZoneInfo(timezone)).date()
-
-
-def hot_condition(spec: DatasetSpec, today: date, alias: str) -> str:
-    """Return the DuckDB condition that a batch row is in the hot window."""
+def hot_condition(spec: DatasetSpec, at: datetime, zone: tzinfo, alias: str) -> str:
+    """Return the DuckDB condition that a batch row is in the hot window at ``at``."""
     window = spec.hot_window
     if window is None:
         return "true"
     column = f"{alias}.{_ident(window.column)}"
-    start = window.window_start(today).isoformat()
+    start = window.window_start(at, zone).isoformat()
     condition = f"{column} >= date {_literal(start)}"
     if window.null_is_hot:
         condition = f"({condition} or {column} is null)"
@@ -601,7 +596,7 @@ class Publisher:
 
     def _upsert(self, columns: Sequence[str], stamp: datetime) -> int:
         selected = ", ".join(f"b.{_ident(c)}" for c in columns)
-        hot = hot_condition(self.spec, local_date(stamp, self.stores.timezone), "b")
+        hot = hot_condition(self.spec, stamp, zone_of(self.stores.timezone), "b")
         rows = self.duck.execute(
             _sql(
                 "select $selected from batch b where $hot or exists "

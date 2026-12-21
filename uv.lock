@@ -1196,6 +1196,7 @@ name = "foz-datasets"
 version = "0.0.0"
 source = { editable = "packages/foz_datasets" }
 dependencies = [
+    { name = "foz-common" },
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
@@ -1207,6 +1208,7 @@ test = [
 
 [package.metadata]
 requires-dist = [
+    { name = "foz-common", editable = "packages/foz_common" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]

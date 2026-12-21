@@ -2,11 +2,10 @@
 
 from collections.abc import AsyncGenerator, Mapping
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from http import HTTPStatus
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import anyio
 import httpx2
@@ -37,10 +36,12 @@ from foz_api.mcp.tools import (
     get_company,
 )
 from foz_api.mcp.tools.describe_dataset import (
+    describe_dataset_tool,
     example_path,
     sample_value,
 )
 from foz_api.mcp.tools.search_catalog import NAME, search
+from foz_common.clock import zone_of
 from foz_datasets.registry import DatasetRegistry, load_registry
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
@@ -52,8 +53,9 @@ pytestmark = pytest.mark.anyio
 BASE = "http://testserver"
 LIST_TOOLS = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
 BAD_KEY = "foz_test_" + "x" * 40
-ZONE = "America/Sao_Paulo"
-TODAY = date(2026, 12, 17)
+ZONE = zone_of("America/Sao_Paulo")
+AT = datetime(2026, 12, 17, 15, tzinfo=UTC)
+NEW_YEAR_UTC = datetime(2026, 1, 1, 1, 30, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -66,7 +68,7 @@ async def gold(stack: Stack) -> AsyncGenerator[Gold]:
         app_catalog(stack.app, made.registry),
         made.registry,
         app_column_types(stack.app),
-        ZoneInfo(ZONE),
+        ZONE,
     )
     async with stack.app.router.lifespan_context(stack.app):
         yield made
@@ -196,27 +198,26 @@ async def test_a_spent_quota_still_lists_tools_and_searches(gold: Gold) -> None:
     assert found_names(found) == ["awards"]
 
 
-def test_search_with_an_empty_query_keeps_every_dataset() -> None:
-    catalog = Catalog(
-        data=[
-            CatalogDataset(
-                name=name,
-                primary_key=[],
-                entity_keys=[],
-                filters=[],
-                available=True,
-                fields=[],
-                sync_fields=[],
-                min_plan="free",
-                sources=["src"],
-                license="CC-BY",
-                attribution="",
-                redistributable=False,
-                routes=[],
-            )
-            for name in ("one", "two")
-        ]
+def dataset_of(name: str) -> CatalogDataset:
+    return CatalogDataset(
+        name=name,
+        primary_key=[],
+        entity_keys=[],
+        filters=[],
+        available=True,
+        fields=[],
+        sync_fields=[],
+        min_plan="free",
+        sources=["src"],
+        license="CC-BY",
+        attribution="",
+        redistributable=False,
+        routes=[],
     )
+
+
+def test_search_with_an_empty_query_keeps_every_dataset() -> None:
+    catalog = Catalog(data=[dataset_of(name) for name in ("one", "two")])
     assert search(catalog, "  ") == catalog
     assert [item.name for item in search(catalog, "TWO cc-by").data] == ["two"]
 
@@ -279,7 +280,7 @@ async def test_describe_dataset_unknown_name_lists_the_valid_names(gold: Gold) -
 
 def test_a_temporal_filter_starts_at_the_hot_window() -> None:
     spec = load_registry().get("procurements")
-    path = example_path(spec, {"buyer_cnpj": "timestamp with time zone"}, TODAY)
+    path = example_path(spec, {"buyer_cnpj": "timestamp with time zone"}, AT, ZONE)
     assert (
         path
         == f"/v1/datasets/procurements?buyer_cnpj__gte=2025-12-01&limit={DEFAULT_LIMIT}"
@@ -288,15 +289,59 @@ def test_a_temporal_filter_starts_at_the_hot_window() -> None:
 
 def test_a_temporal_filter_without_a_window_starts_30_days_back() -> None:
     spec = load_registry().get("company")
-    path = example_path(spec, {"uf": "date"}, TODAY)
+    path = example_path(spec, {"uf": "date"}, AT, ZONE)
     assert path == f"/v1/datasets/company?uf__gte=2026-11-17&limit={DEFAULT_LIMIT}"
+
+
+def test_the_hot_window_start_is_the_local_month_at_the_edge_of_the_day() -> None:
+    spec = load_registry().get("procurements")
+    types = {"buyer_cnpj": "timestamp with time zone"}
+    local = example_path(spec, types, NEW_YEAR_UTC, ZONE)
+    utc = example_path(spec, types, NEW_YEAR_UTC, UTC)
+    assert (
+        local
+        == f"/v1/datasets/procurements?buyer_cnpj__gte=2024-12-01&limit={DEFAULT_LIMIT}"
+    )
+    assert (
+        utc
+        == f"/v1/datasets/procurements?buyer_cnpj__gte=2025-01-01&limit={DEFAULT_LIMIT}"
+    )
+
+
+def test_the_recent_days_fallback_counts_from_the_local_date() -> None:
+    spec = load_registry().get("company")
+    path = example_path(spec, {"uf": "date"}, NEW_YEAR_UTC, ZONE)
+    assert path == f"/v1/datasets/company?uf__gte=2025-12-01&limit={DEFAULT_LIMIT}"
+
+
+def test_a_naive_instant_has_no_local_date() -> None:
+    spec = load_registry().get("procurements")
+    with pytest.raises(ValueError, match="naive"):
+        example_path(spec, {"buyer_cnpj": "date"}, datetime(2026, 1, 1, 1, 30), ZONE)
+
+
+async def test_the_describe_tool_reads_the_clock_in_the_local_zone() -> None:
+    registry = load_registry()
+    spec = registry.get("procurements")
+
+    async def read() -> Catalog:
+        return Catalog(data=[dataset_of(spec.name)])
+
+    async def read_types() -> Mapping[str, Mapping[str, str]]:
+        return {spec.name: {"buyer_cnpj": "timestamp with time zone"}}
+
+    tool = describe_dataset_tool(read, read_types, registry, lambda: NEW_YEAR_UTC, ZONE)
+    described = await tool(spec.name)
+    assert described.example_path.endswith(
+        f"buyer_cnpj__gte=2024-12-01&limit={DEFAULT_LIMIT}"
+    )
 
 
 def test_an_unknown_or_missing_type_gives_no_filter() -> None:
     spec = load_registry().get("procurements")
     base = f"/v1/datasets/procurements?limit={DEFAULT_LIMIT}"
-    assert example_path(spec, {}, TODAY) == base
-    assert example_path(spec, {"buyer_cnpj": "jsonb"}, TODAY) == base
+    assert example_path(spec, {}, AT, ZONE) == base
+    assert example_path(spec, {"buyer_cnpj": "jsonb"}, AT, ZONE) == base
 
 
 @pytest.mark.parametrize(
@@ -527,7 +572,7 @@ def server_for(registry: DatasetRegistry) -> MCPServer:
         catalog=lambda: pytest.fail("not read"),
         column_types=readers,
         registry=registry,
-        zone=ZoneInfo(ZONE),
+        zone=ZONE,
         caller=lambda ctx: pytest.fail("not called"),
     )
     return build_server(deps)
