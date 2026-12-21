@@ -16,9 +16,11 @@ staging. A staging file without a record has an unknown outcome and is
 reported as pending, not exported, until ``foz publish --resolve`` records it.
 
 ``--backfill`` writes the current Postgres gold table, every column of every
-row, as one history file with a new batch id. It is for rows published before
-the lake held batches, and refuses to run once history holds any file of the
-dataset. Nothing in the lake is deleted or replaced.
+row, as one history file with a new batch id, typed like the gold candidates.
+It is for rows published before the lake held batches. A history file whose
+batch id has no staging file is a backfill, so it needs no marker of its own,
+and a second backfill is refused; it may run before or after normal exports.
+Nothing in the lake is deleted or replaced.
 """
 
 import json
@@ -40,7 +42,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from foz_common.logging import get_logger
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetRegistry, DatasetSpec, load_registry
-from foz_lake import KeyExistsError, LakeClient
+from foz_lake import KeyExistsError, KeyNotFoundError, LakeClient, gold_key
 from foz_lake.duckdb import LakeConnectionError, lake_url
 from foz_lake.duckdb import connect as duckdb_connect
 from foz_lake.history import (
@@ -49,13 +51,13 @@ from foz_lake.history import (
     batch_records,
     history_keys,
     history_prefix,
+    staging_batches,
     staging_key,
     uncommitted_batches,
 )
 from psycopg import Connection, Error, OperationalError, sql
 
 from foz_cli.publish import DELETED_AT, ROW_HASH, ROW_ID, UPDATED_AT
-from foz_cli.snapshot import arrow_type
 from foz_cli.transform import PREFIX_VARIABLE, lake_prefix, new_lake_id
 
 CHUNK_BYTES = 8 * 1024 * 1024
@@ -64,10 +66,14 @@ COMPRESSION = "zstd"
 MONTH_FORMAT = "%Y-%m"
 DEFAULT_TIMEZONE: str = Settings.model_fields["timezone"].default
 _COLUMNS = (
-    "select column_name, data_type, numeric_precision, numeric_scale, udt_name "
-    "from information_schema.columns where table_schema = %s and table_name = %s "
-    "order by ordinal_position"
+    "select column_name from information_schema.columns "
+    "where table_schema = %s and table_name = %s order by ordinal_position"
 )
+SYNC_TYPES = {
+    ROW_ID: pa.int64(),
+    UPDATED_AT: pa.timestamp("us", tz="UTC"),
+    DELETED_AT: pa.timestamp("us", tz="UTC"),
+}
 
 logger = get_logger(__name__)
 
@@ -158,7 +164,7 @@ def _finite(value: object) -> object:
 
 
 def _cell(kind: pa.DataType) -> Callable[[object], object] | None:
-    if pa.types.is_string(kind):
+    if pa.types.is_string(kind) or pa.types.is_large_string(kind):
         return _text
     if pa.types.is_decimal(kind):
         return _finite
@@ -246,6 +252,35 @@ class HistoryExporter:
             backfill=False,
         )
 
+    def _reference(self) -> pa.Schema:
+        stores = self.stores
+        try:
+            key = gold_key(stores.lake, self.spec.name, stores.root)
+        except KeyNotFoundError as error:
+            msg = (
+                f"{error}; run `foz transform --target lake` and `foz publish "
+                f"{self.spec.name}` first, the backfill takes its column types "
+                "from the gold candidates"
+            )
+            raise HistoryError(msg) from error
+        known = (
+            stores.duck.sql(
+                "select * from read_parquet(?) limit 0", params=[stores.url(key)]
+            )
+            .to_arrow_table()
+            .schema
+        )
+        return pa.schema(
+            [
+                *known,
+                *(
+                    pa.field(name, kind)
+                    for name, kind in SYNC_TYPES.items()
+                    if name not in known.names
+                ),
+            ]
+        )
+
     def _schema(self, postgres: Connection[Any]) -> pa.Schema:
         found = postgres.execute(
             _COLUMNS, (self.spec.schema_name, self.spec.table_name)
@@ -265,34 +300,46 @@ class HistoryExporter:
         if lacking:
             msg = f"table {self.spec.table} lacks the columns {lacking}"
             raise HistoryError(msg)
-        return pa.schema(
-            [
-                pa.field(
-                    str(name),
-                    arrow_type(
-                        str(kind),
-                        None if precision is None else int(precision),
-                        None if scale is None else int(scale),
-                        str(udt),
-                    ),
-                )
-                for name, kind, precision, scale, udt in found
-            ]
-        )
-
-    def backfill(self, postgres: Connection[Any]) -> HistoryResult:
-        """Write the whole Postgres table as one history file.
-
-        Refuses when history already holds a file of the dataset.
-        """
-        stores = self.stores
-        held = history_keys(stores.lake, self.spec.name, stores.root)
-        if held:
+        reference = self._reference()
+        unknown = [c for c in names if c not in reference.names]
+        if unknown:
             msg = (
-                f"history of {self.spec.name} already holds {len(held)} file(s); "
-                "--backfill only runs on an empty history"
+                f"table {self.spec.table} has columns the gold candidates of "
+                f"{self.spec.name} lack: {unknown}"
             )
             raise HistoryError(msg)
+        types = dict(zip(reference.names, reference.types, strict=True))
+        return pa.schema([pa.field(name, types[name]) for name in names])
+
+    def _backfills(self) -> list[str]:
+        stores = self.stores
+        staged = set(staging_batches(stores.lake, self.spec.name, stores.root))
+        return [
+            key
+            for key in history_keys(stores.lake, self.spec.name, stores.root)
+            if key.rsplit("/", 1)[-1].removesuffix(PARQUET_SUFFIX) not in staged
+        ]
+
+    def backfill(self, postgres: Connection[Any]) -> HistoryResult:
+        """Write the whole Postgres table as one history file, once.
+
+        A history file whose batch id has no staging file is a backfill: every
+        exported batch has one. Refuses when the dataset already has one. The
+        column types are those of the gold candidates, so reading history with
+        ``union_by_name`` keeps them. Rows that repeat a version already in
+        history are harmless: ``history_latest`` orders by ``updated_at``, then
+        by batch id, and the backfill's id is newer than every batch before it,
+        so identical versions resolve to the backfill's identical copy.
+        """
+        stores = self.stores
+        held = self._backfills()
+        if held:
+            msg = (
+                f"history of {self.spec.name} already holds a backfill "
+                f"({held[0]}); --backfill is a one-time step"
+            )
+            raise HistoryError(msg)
+        stores.duck.execute("set timezone = 'UTC'")
         schema = self._schema(postgres)
         batch_id = stores.new_id()
         key = history_key(self.spec.name, self._month(stores.clock()), batch_id)
@@ -363,8 +410,10 @@ def history_command(
     @click.option(
         "--backfill",
         is_flag=True,
-        help="Write the whole current Postgres table as one history file. "
-        "Refused when history already holds files of the dataset.",
+        help="Write the whole current Postgres table as one history file, with "
+        "the column types of the gold candidates. A one-time step for rows "
+        "published before the lake held batches: refused once a backfill "
+        "exists. Run it after `foz transform --target lake`.",
     )
     def history(dataset: str, *, backfill: bool) -> None:
         """Append DATASET's committed publish batches to the history store.
