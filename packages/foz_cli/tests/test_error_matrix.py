@@ -11,6 +11,7 @@ import pytest
 from click.testing import CliRunner
 from foz_cli.main import build_cli
 
+KEPT_VARIABLE = "FOZ_LAKE_DUCKDB_EXTENSION_DIRECTORY"
 CANARY_DB = "hunter2-database-password"
 CANARY_LAKE = "hunter2-lake-secret"
 EXIT_FAILED = 1
@@ -140,7 +141,8 @@ def configure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, scenario: str, scratch: str | None
 ) -> None:
     for name in [name for name in os.environ if name.startswith("FOZ_")]:
-        monkeypatch.delenv(name)
+        if name != KEPT_VARIABLE:
+            monkeypatch.delenv(name)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("FOZ_VALKEY_URL", f"redis://localhost:{closed_port()}/0")
     database = f"postgresql://foz:{CANARY_DB}@localhost:{closed_port()}/foz"

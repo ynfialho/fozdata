@@ -30,6 +30,7 @@ from pydantic import BaseModel, ValidationError
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
+KEPT_VARIABLE = "FOZ_LAKE_DUCKDB_EXTENSION_DIRECTORY"
 CANARY_DB = "hunter2-database-password"
 CANARY = "hunter2-secret"
 EXIT_FAILED = 1
@@ -45,7 +46,8 @@ def foz_script(
 ) -> subprocess.CompletedProcess[str]:
     env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
     for name in [name for name in env if name.startswith("FOZ_")]:
-        del env[name]
+        if name != KEPT_VARIABLE:
+            del env[name]
     env.update(extra)
     return subprocess.run(
         [sys.executable, "-c", "from foz_cli.main import main; main()", *args],

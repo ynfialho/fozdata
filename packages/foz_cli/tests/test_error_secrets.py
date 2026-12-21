@@ -13,6 +13,7 @@ from foz_cli.connections import connect, create_pool
 from foz_cli.main import build_cli
 from foz_common.errors import ConfigurationError
 
+KEPT_VARIABLE = "FOZ_LAKE_DUCKDB_EXTENSION_DIRECTORY"
 PARTS = ("hunter2", "hun", "ter2")
 BAD_DATABASES = [
     "postgres//foz:hunter2@db/foz",
@@ -47,7 +48,8 @@ def assert_no_secret(text: str) -> None:
 @pytest.fixture
 def clean_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     for name in [name for name in os.environ if name.startswith("FOZ_")]:
-        monkeypatch.delenv(name)
+        if name != KEPT_VARIABLE:
+            monkeypatch.delenv(name)
     monkeypatch.setenv("FOZ_LAKE_ACCESS_KEY", "lake-key")
     monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "lake-secret")
     monkeypatch.chdir(tmp_path)
@@ -103,7 +105,7 @@ def test_the_script_reports_a_malformed_url_before_any_command(
     env = {
         key: value
         for key, value in os.environ.items()
-        if key != "PYTHONPATH" and not key.startswith("FOZ_")
+        if key != "PYTHONPATH" and (key == KEPT_VARIABLE or not key.startswith("FOZ_"))
     }
     env["FOZ_DATABASE_URL"] = database
     completed = subprocess.run(
