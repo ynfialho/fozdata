@@ -75,7 +75,8 @@ Only after the user approves the plan:
 ## 5. Merge
 
 - Push the branch and open the PR with `.claude/templates/pr-body.md`. The title
-  starts with `FOZ-<n>:`.
+  starts with `FOZ-<n>:`. A PR that adds or changes an enforced rule also updates
+  its row in the rule table in `.claude/CLAUDE.md`.
 - Every PR merges when CI is green, strong (`opus`) tasks included.
 - Start the watcher as a Bash command with `run_in_background` (a foreground
   poll blocks sleep and caps at 10 minutes). It waits until

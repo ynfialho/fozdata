@@ -36,6 +36,7 @@ from foz_cli.history import history_command
 from foz_cli.ingest_options import CASSETTE_DIR, IngestOptions, cassette_path
 from foz_cli.keys import DsnFactory, dsn_from_settings, keys_command
 from foz_cli.lake_gc import lake_command
+from foz_cli.prune import prune_command
 from foz_cli.publish import publish_command
 from foz_cli.snapshot import Stores, snapshot_command
 from foz_cli.transform import transform_command
@@ -269,6 +270,7 @@ def build_cli(
     cli.add_command(transform_command())
     cli.add_command(publish_command(connection_factory))
     cli.add_command(history_command(connection_factory))
+    cli.add_command(prune_command(connection_factory))
     cli.add_command(keys_command(provided.dsn))
     cli.add_command(lake_command())
     stores = Stores(provided.dsn)
