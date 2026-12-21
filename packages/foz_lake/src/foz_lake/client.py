@@ -34,6 +34,8 @@ PART_SIZE = 8 * MIB
 MIN_PART_SIZE = 5 * MIB
 READ_BUFFER = MIB
 SPOOL_MEMORY = 32 * MIB
+DEFAULT_TIMEOUT_S = 60.0
+DEFAULT_ATTEMPTS = 6
 
 logger = get_logger(__name__)
 
@@ -114,8 +116,18 @@ class LakeClient:
         self.__part_size = part_size
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> Self:
-        """Build a client from FOZ_LAKE_* settings, which must carry credentials."""
+    def from_settings(
+        cls,
+        settings: Settings,
+        *,
+        timeout_s: float = DEFAULT_TIMEOUT_S,
+        max_attempts: int = DEFAULT_ATTEMPTS,
+    ) -> Self:
+        """Build a client from FOZ_LAKE_* settings, which must carry credentials.
+
+        ``timeout_s`` bounds each connect and each read of a request, which is
+        sent at most ``max_attempts`` times.
+        """
         if settings.lake_access_key is None or settings.lake_secret_key is None:
             msg = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
             raise ValueError(msg)
@@ -128,7 +140,9 @@ class LakeClient:
             config=Config(
                 signature_version="s3v4",
                 s3={"addressing_style": "path"},
-                retries={"max_attempts": 5, "mode": "standard"},
+                connect_timeout=timeout_s,
+                read_timeout=timeout_s,
+                retries={"total_max_attempts": max_attempts, "mode": "standard"},
             ),
         )
         return cls(settings.lake_bucket, s3)

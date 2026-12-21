@@ -18,18 +18,42 @@ Soft-deleted rows are hidden unless a sync page asks for them.
 DuckDB runs in worker threads, over one connection whose memory limit all
 requests share, and at most ``max_concurrent`` at a time. A query past its time
 limit, or whose caller went away, is interrupted, and its slot stays taken
-until its thread stops. Text ranges and text order use the ``en_US`` collation,
-as the Postgres database does.
+until its thread stops. An interrupt cannot reach a thread waiting for the
+bucket, so the lake client and DuckDB get network timeouts that end the wait
+within about one more time limit. A connection that hits a fatal DuckDB error
+is replaced on the next request.
+
+Values the client sent are cast to the column types before the main query, so
+one that does not fit is a 422, and an error of the main query is the store's.
+
+Text ranges and text order use DuckDB's ``en_US`` collation, which is not the
+one Postgres uses. Both agree on plain letters and digits; for values with
+spaces, punctuation or accents, a text range can select other rows and a text
+order can differ from the hot path. Equality filters and the
+``(updated_at, row_id)`` order are not affected.
+
+History holds what ``foz publish`` changed. Rows that reached Postgres another
+way are missing here until ``foz history --backfill`` has run for the dataset,
+and a backfilled row keeps its old ``updated_at``, which a cursor may have
+passed. A sync over this reader is complete only when it starts after that run.
 """
 
 import asyncio
 import contextlib
-import math
+import re
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from decimal import (
+    MAX_EMAX,
+    ROUND_CEILING,
+    ROUND_FLOOR,
+    Context,
+    Decimal,
+    InvalidOperation,
+)
 from http import HTTPStatus
 from string import Template
 from typing import Any
@@ -50,26 +74,34 @@ from foz_api.core.query import (
     Cursor,
     Match,
     Ordering,
-    Query,
     SyncWindow,
     check_fields,
+    invalid,
     quote,
     select_columns,
 )
 
-LATEST = "latest"
 COLLATION = "en_US"
 MONTH_FORMAT = "%Y-%m"
 EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 MONTH_MARGIN = timedelta(days=1)
 INTERRUPT_EVERY_SECONDS = 0.05
-SESSION_STATEMENTS = (
-    "SET timezone = 'UTC'",
-    "SET default_null_order = 'nulls_last_on_asc_first_on_desc'",
+LAKE_ATTEMPTS = 2
+NETWORK_WAITS = 5
+INVALIDATED = "has been invalidated"
+STAMP_TYPE = "TIMESTAMP WITH TIME ZONE"
+ROW_ID_TYPE = "BIGINT"
+VALUE_ERRORS = (
+    duckdb.DataError,
+    duckdb.InvalidInputException,
+    ValueError,
+    OverflowError,
 )
+_DECIMAL = re.compile(r"DECIMAL\(\d+,\s*(\d+)\)")
 _SELECT = Template(
-    "SELECT ${columns} FROM ${table} WHERE ${where} ORDER BY ${order} LIMIT ${size}"
+    "SELECT ${columns} FROM latest WHERE ${where} ORDER BY ${order} LIMIT ${size}"
 )
+_OVER_LATEST = Template("WITH latest AS (${latest}) ${query}")
 
 logger = get_logger(__name__)
 
@@ -91,19 +123,71 @@ class ColdPage:
     position: Cursor | None
 
 
+@dataclass(frozen=True)
+class ClientValue:
+    """A value the client sent, what it is, and the type it must fit."""
+
+    label: str
+    value: Any
+    kind: str
+
+
+@dataclass(frozen=True)
+class ColdQuery:
+    """SQL over ``latest``, its parameters, and those the client sent."""
+
+    sql: str
+    args: tuple[Any, ...]
+    client_values: tuple[ClientValue, ...]
+
+
 class _Builder:
-    def __init__(self) -> None:
+    def __init__(self, types: Mapping[str, str]) -> None:
+        self.types = types
         self.args: list[Any] = []
+        self.client_values: list[ClientValue] = []
 
     def add(self, value: Any) -> str:
         self.args.append(value)
         return f"${len(self.args)}"
 
+    def client(self, label: str, value: Any, kind: str | None) -> str:
+        mark = self.add(value)
+        if kind is None:
+            return mark
+        self.client_values.append(ClientValue(label, value, kind))
+        return f"CAST({mark} AS {kind})"
+
     def condition(self, condition: Condition) -> str:
+        kind = self.types.get(condition.column)
+        value = condition.value
+        rounded = _on_scale(condition, kind)
+        if rounded is not None and rounded != value:
+            if condition.operator == "=":
+                return "FALSE"
+            value = rounded
         column = quote(condition.column)
-        if condition.operator != "=" and isinstance(condition.value, str):
+        if condition.operator != "=" and isinstance(value, str):
             column = f"{column} COLLATE {COLLATION}"
-        return f"{column} {condition.operator} {self.add(condition.value)}"
+        mark = self.client(f"Filter {condition.column}", value, kind)
+        return f"{column} {condition.operator} {mark}"
+
+    def query(self, sql: str) -> ColdQuery:
+        return ColdQuery(sql, tuple(self.args), tuple(self.client_values))
+
+
+def _on_scale(condition: Condition, kind: str | None) -> Decimal | None:
+    value = condition.value
+    scale = _DECIMAL.fullmatch(kind or "")
+    if scale is None or not isinstance(value, Decimal) or not value.is_finite():
+        return None
+    places = int(scale[1])
+    rounding = ROUND_FLOOR if condition.operator == "<=" else ROUND_CEILING
+    room = Context(prec=len(value.as_tuple().digits) + places + 1, Emax=MAX_EMAX)
+    try:
+        return value.quantize(Decimal((0, (1,), -places)), rounding, room)
+    except InvalidOperation:
+        return None
 
 
 def _live() -> str:
@@ -111,21 +195,26 @@ def _live() -> str:
 
 
 def cold_sync_query(
-    spec: DatasetSpec,
     window: SyncWindow,
-    conditions: Sequence[Condition] = (),
+    conditions: Sequence[Condition],
+    types: Mapping[str, str],
     *,
-    include_deleted: bool = False,
-) -> Query:
-    """Return the DuckDB query of one sync page over the latest versions."""
-    build = _Builder()
+    columns: str,
+    include_deleted: bool,
+) -> ColdQuery:
+    """Return the query of one sync page of ``columns`` over the latest versions.
+
+    ``types`` are the DuckDB types of the history columns.
+    """
+    build = _Builder(types)
     lag = build.add(float(window.lag_seconds))
     where = [f"updated_at <= now() - to_seconds({lag}::DOUBLE)"]
     if window.updated_since is not None:
-        where.append(f"updated_at >= {build.add(window.updated_since)}")
+        since = build.client("updated_since", window.updated_since, STAMP_TYPE)
+        where.append(f"updated_at >= {since}")
     if window.cursor is not None:
-        stamp = build.add(window.cursor.updated_at)
-        row = build.add(window.cursor.row_id)
+        stamp = build.client("The cursor", window.cursor.updated_at, STAMP_TYPE)
+        row = build.client("The cursor", window.cursor.row_id, ROW_ID_TYPE)
         where.append(
             f"(updated_at > {stamp} OR (updated_at = {stamp} AND row_id > {row}))"
         )
@@ -134,13 +223,12 @@ def cold_sync_query(
     where += [build.condition(condition) for condition in conditions]
     size = build.add(window.limit)
     sql = _SELECT.substitute(
-        columns=select_columns(spec, sync=True),
-        table=LATEST,
+        columns=columns,
         where=" AND ".join(where),
         order="updated_at, row_id",
         size=size,
     )
-    return Query(sql, tuple(build.args))
+    return build.query(sql)
 
 
 def _order_terms(term: Ordering, types: Mapping[str, str]) -> list[str]:
@@ -164,15 +252,16 @@ class Lookup:
 
 def cold_lookup_query(
     spec: DatasetSpec, lookup: Lookup, types: Mapping[str, str]
-) -> Query:
+) -> ColdQuery:
     """Return the DuckDB query of the live latest versions a lookup selects.
 
     Like the hot lookup it asks for ``limit + 1`` rows, in ``ordering`` and
     then primary key order. ``types`` are the DuckDB types of the columns.
     """
     match = lookup.match
-    build = _Builder()
-    key = build.add(match.value)
+    build = _Builder(types)
+    kind = next((types[name] for name in match.columns if name in types), None)
+    key = build.client("The lookup value", match.value, kind)
     any_column = " OR ".join(f"{quote(column)} = {key}" for column in match.columns)
     where = [f"({any_column})", _live()]
     where += [f"{quote(column)} IS NULL" for column in match.null_columns]
@@ -188,12 +277,11 @@ def cold_lookup_query(
     ]
     sql = _SELECT.substitute(
         columns=select_columns(spec, sync=False),
-        table=LATEST,
         where=" AND ".join(where),
         order=", ".join(order),
         size=size,
     )
-    return Query(sql, tuple(build.args))
+    return build.query(sql)
 
 
 def reachable_keys(keys: Sequence[str], window: SyncWindow) -> list[str]:
@@ -246,7 +334,7 @@ class _Job:
 
 
 _Rows = list[tuple[Any, ...]]
-_Build = Callable[[Mapping[str, str]], Query]
+_Build = Callable[[Mapping[str, str]], ColdQuery]
 _Select = Callable[[Sequence[str]], Sequence[str]]
 
 
@@ -294,10 +382,18 @@ class ColdReader:
 
         ``include_deleted`` keeps tombstones, as the hot sync route does.
         """
-        query = cold_sync_query(
-            spec, window, conditions, include_deleted=include_deleted
-        )
-        read = _Read(spec, lambda _: query, lambda keys: reachable_keys(keys, window))
+        columns = select_columns(spec, sync=True)
+
+        def build(types: Mapping[str, str]) -> ColdQuery:
+            return cold_sync_query(
+                window,
+                conditions,
+                types,
+                columns=columns,
+                include_deleted=include_deleted,
+            )
+
+        read = _Read(spec, build, lambda keys: reachable_keys(keys, window))
         names = (*spec.fields, *SYNC_COLUMNS)
         rows = [dict(zip(names, row, strict=True)) for row in await self._run(read)]
         if not rows:
@@ -393,40 +489,83 @@ class ColdReader:
 
     def _open(self) -> tuple[duckdb.DuckDBPyConnection, BatchStore]:
         with self._opening:
+            wait = self.limits.timeout_seconds / NETWORK_WAITS
             if self._connection is None:
                 connection = connect(self.settings)
-                seconds = math.ceil(self.limits.timeout_seconds)
-                connection.execute(f"SET GLOBAL http_timeout = {seconds}")
+                for statement in (
+                    "SET GLOBAL timezone = 'UTC'",
+                    "SET GLOBAL default_null_order = 'nulls_last_on_asc_first_on_desc'",
+                    f"SET GLOBAL http_timeout = {max(1, int(wait))}",
+                    "SET GLOBAL http_retries = 1",
+                ):
+                    connection.execute(statement)
                 self._connection = connection
             if self.lake is None:
-                self.lake = LakeClient.from_settings(self.settings)
+                self.lake = LakeClient.from_settings(
+                    self.settings, timeout_s=wait, max_attempts=LAKE_ATTEMPTS
+                )
             return self._connection, self.lake
+
+    def _discard(self, broken: duckdb.DuckDBPyConnection) -> None:
+        with self._opening:
+            if self._connection is broken:
+                self._connection = None
 
     def _query(self, read: _Read, job: _Job) -> _Rows:
         shared, lake = self._open()
-        spec = read.spec
-        keys = read.select(history_keys(lake, spec.name, self.root))
-        with shared.cursor() as connection:
-            job.attach(connection)
-            for statement in SESSION_STATEMENTS:
-                connection.execute(statement)
-            latest = history_latest(
-                connection,
-                [f"{self.root}{key}" for key in keys],
-                spec.primary_key,
-                lambda key: lake_url(self.settings, key),
-            )
-            if latest is None:
-                return []
+        job.check()
+        keys = read.select(history_keys(lake, read.spec.name, self.root))
+        job.check()
+        try:
+            with shared.cursor() as connection:
+                job.attach(connection)
+                return self._rows(connection, read, keys, job)
+        except duckdb.Error as error:
+            if _is_fatal(error):
+                self._discard(shared)
+            raise
+
+    def _rows(
+        self,
+        connection: duckdb.DuckDBPyConnection,
+        read: _Read,
+        keys: Sequence[str],
+        job: _Job,
+    ) -> _Rows:
+        latest = history_latest(
+            connection,
+            [f"{self.root}{key}" for key in keys],
+            read.spec.primary_key,
+            lambda key: lake_url(self.settings, key),
+        )
+        if latest is None:
+            return []
+        types = {
+            name: str(kind)
+            for name, kind in zip(latest.columns, latest.types, strict=True)
+        }
+        query = read.build(types)
+        for sent in query.client_values:
             job.check()
-            types = {
-                name: str(kind)
-                for name, kind in zip(latest.columns, latest.types, strict=True)
-            }
-            latest.create_view(LATEST)
-            query = read.build(types)
-            job.check()
-            return connection.execute(query.sql, list(query.args)).fetchall()
+            _check_value(connection, sent)
+        job.check()
+        sql = _OVER_LATEST.substitute(latest=latest.sql_query(), query=query.sql)
+        return connection.execute(sql, list(query.args)).fetchall()
+
+
+def _is_fatal(error: duckdb.Error) -> bool:
+    fatal = isinstance(error, duckdb.FatalException | duckdb.InternalException)
+    return fatal or INVALIDATED in str(error)
+
+
+def _check_value(connection: duckdb.DuckDBPyConnection, sent: ClientValue) -> None:
+    try:
+        connection.execute(f"SELECT CAST($1 AS {sent.kind})", [sent.value])
+    except VALUE_ERRORS as error:
+        if isinstance(error, duckdb.Error) and _is_fatal(error):
+            raise
+        msg = f"{sent.label} is out of range for a {sent.kind.lower()} value."
+        raise invalid(msg) from None
 
 
 async def _interrupt(future: asyncio.Future[_Rows], job: _Job) -> None:

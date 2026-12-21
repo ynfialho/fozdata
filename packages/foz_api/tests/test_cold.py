@@ -2,9 +2,11 @@
 
 import asyncio
 import logging
+import socket
+import threading
 import time
 import uuid
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Iterator, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -38,6 +40,8 @@ from foz_api.core.query import (
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetSpec
 from foz_lake import LakeClient
+from foz_lake.duckdb import connect
+from foz_lake.history import history_latest
 
 pytestmark = pytest.mark.anyio
 
@@ -257,6 +261,14 @@ FILTERS = [
     [Condition("item_id", ">=", "I005")],
     [Condition("part_no", "=", 2)],
     [Condition("amount", ">=", Decimal("8.5"))],
+    [Condition("amount", ">=", Decimal("8.00000000001"))],
+    [Condition("amount", "<=", Decimal("7.99999999999"))],
+    [Condition("amount", "=", Decimal("8.00000000001"))],
+    [Condition("amount", "=", Decimal("8.00000000000"))],
+    [Condition("amount", ">=", Decimal("-1.50000000001"))],
+    [Condition("amount", ">=", Decimal("8." + "0" * 40 + "1"))],
+    [Condition("amount", "<=", Decimal("1234567890123456789012345678.99999999999"))],
+    [Condition("amount", ">=", Decimal("1e-9999"))],
     [Condition("is_open", "=", True)],
     [Condition("seen_at", ">=", datetime(2024, 1, 1, 9, 30, 0, 9, tzinfo=BRASILIA))],
 ]
@@ -583,3 +595,157 @@ async def test_a_query_over_the_memory_limit_is_a_clear_error(
     await reader.close()
 
     assert caught.value.problem.slug == "history-too-large"
+
+
+async def test_concurrent_queries_do_not_share_their_rows(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two datasets, and one dataset over two file sets, really at once."""
+    await fill(scene)
+    other = scene.spec.model_copy(update={"name": f"{scene.spec.name}b"})
+    mine = scene.lake.get_bytes(
+        f"{scene.root}history/{scene.spec.name}/batch_month=2026-03/{3:026d}.parquet"
+    )
+    scene.lake.put_bytes(
+        f"{scene.root}history/{other.name}/batch_month=2026-03/{3:026d}.parquet", mine
+    )
+    reader = scene.reader()
+    pairs = [
+        ((scene.spec, window()), (other, window())),
+        ((scene.spec, window()), (scene.spec, window(since=MARCH))),
+    ]
+    for first, second in pairs:
+        alone = [await reader.sync_page(*first), await reader.sync_page(*second)]
+        assert alone[0].rows != alone[1].rows
+        for _ in range(10):
+            barrier = threading.Barrier(2, timeout=PROMPT)
+
+            def meet(*args: Any, at: threading.Barrier = barrier) -> Any:
+                latest = history_latest(*args)
+                at.wait()
+                return latest
+
+            with monkeypatch.context() as patch:
+                patch.setattr(cold, "history_latest", meet)
+                both = await asyncio.gather(
+                    reader.sync_page(*first), reader.sync_page(*second)
+                )
+            assert both == alone
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        duckdb.FatalException("broken"),
+        duckdb.InternalException("broken"),
+        duckdb.Error("database has been invalidated because of a previous error"),
+    ],
+)
+async def test_a_fatal_error_replaces_the_connection_but_not_under_a_query(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch, error: duckdb.Error
+) -> None:
+    await fill(scene)
+    opened: list[duckdb.DuckDBPyConnection] = []
+
+    def counted(settings: Settings) -> duckdb.DuckDBPyConnection:
+        opened.append(connect(settings))
+        return opened[-1]
+
+    running, resume = threading.Event(), threading.Event()
+
+    def held(*args: Any) -> Any:
+        running.set()
+        assert resume.wait(PROMPT)
+        return history_latest(*args)
+
+    def fail(*_: object) -> None:
+        raise error
+
+    monkeypatch.setattr(cold, "connect", counted)
+    reader = scene.reader()
+    expected = await reader.sync_page(scene.spec, window())
+    with monkeypatch.context() as patch:
+        patch.setattr(cold, "history_latest", held)
+        survivor = asyncio.create_task(reader.sync_page(scene.spec, window()))
+        await asyncio.to_thread(running.wait, PROMPT)
+        patch.setattr(cold, "history_latest", fail)
+        with pytest.raises(ApiError) as caught:
+            await reader.sync_page(scene.spec, window())
+    assert caught.value.problem.slug == "history-unavailable"
+
+    assert await reader.sync_page(scene.spec, window()) == expected
+    resume.set()
+    assert await survivor == expected
+    assert len(opened) == len({id(connection) for connection in opened}) == 1 + 1
+
+
+@pytest.fixture
+def silent_endpoint() -> Iterator[str]:
+    """A server that accepts connections and never answers."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        yield f"http://127.0.0.1:{server.getsockname()[1]}"
+
+
+@pytest.mark.parametrize("listed", [False, True])
+async def test_a_silent_bucket_frees_the_slot_in_bounded_time(
+    scene: Scene, silent_endpoint: str, *, listed: bool
+) -> None:
+    """The listing hangs, or it works and the file reads hang."""
+    await fill(scene)
+    broken = scene.settings.model_copy(update={"lake_endpoint_url": silent_endpoint})
+    limits = ColdLimits(timeout_seconds=1.0, max_concurrent=1)
+    lake = scene.lake if listed else None
+    reader = ColdReader(broken, limits, scene.root, lake)
+    started = time.monotonic()
+
+    with pytest.raises(ApiError) as caught:
+        await reader.sync_page(scene.spec, window())
+    await reader.close()
+
+    assert caught.value.problem.slug in {"history-timeout", "history-unavailable"}
+    assert time.monotonic() - started < PROMPT
+
+
+OUT_OF_RANGE: list[tuple[SyncWindow, list[Condition]]] = [
+    (window(cursor=Cursor(JANUARY, 2**63)), []),
+    (window(cursor=Cursor(JANUARY, 10**60)), []),
+    (window(), [Condition("part_no", "=", 2**40)]),
+    (window(), [Condition("part_no", ">=", -(10**60))]),
+    (window(), [Condition("amount", ">=", Decimal("1e30"))]),
+    (window(), [Condition("amount", "<=", Decimal("1e999999"))]),
+    (window(), [Condition("amount", "=", Decimal("Infinity"))]),
+]
+
+
+@pytest.mark.parametrize(("at", "conditions"), OUT_OF_RANGE)
+async def test_a_value_that_does_not_fit_its_column_is_a_422(
+    scene: Scene, at: SyncWindow, conditions: list[Condition]
+) -> None:
+    await fill(scene)
+
+    with pytest.raises(ApiError) as caught:
+        await scene.reader().sync_page(scene.spec, at, conditions)
+
+    problem = caught.value.problem
+    assert problem.status == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert problem.headers == ()
+
+
+async def test_a_conversion_error_of_stored_data_is_not_the_clients(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await fill(scene)
+
+    def corrupt(con: duckdb.DuckDBPyConnection, *args: Any) -> Any:
+        latest = history_latest(con, *args)
+        assert latest is not None
+        return latest.select("* replace (item_id::integer::varchar as item_id)")
+
+    monkeypatch.setattr(cold, "history_latest", corrupt)
+    conditions = [Condition("part_no", "=", 1)]
+    with pytest.raises(ApiError) as caught:
+        await scene.reader().sync_page(scene.spec, window(), conditions)
+
+    problem = caught.value.problem
+    assert problem.slug == "history-unavailable"
+    assert problem.headers == (("Retry-After", "5"),)
