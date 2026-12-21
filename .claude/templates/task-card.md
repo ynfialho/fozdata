@@ -1,6 +1,10 @@
 - **Goal:** one sentence on the observable outcome.
 - **Depends on:** issue ids that must be merged first (`FOZ-4, FOZ-5`), or `—`.
-- **Files:** every file or folder this task creates or changes. Nothing else may change.
+- **Files:**
+  - `path/to/existing_file.py`: what changes in it.
+  - `path/to/new_file.py` (new): why it is needed.
+  - `path/to/folder/`
+  - `transform/tests/` (dbt tests)
 - **Steps:**
   1. Concrete step, naming the file it touches.
   2. Next step.
