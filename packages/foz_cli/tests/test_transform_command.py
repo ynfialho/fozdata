@@ -194,7 +194,7 @@ def test_command_exits_with_the_dbt_code() -> None:
 
 def test_command_refuses_a_bad_url() -> None:
     command = transform_command(
-        FakeDbt(), lambda: settings_for("mysql://x@y/z"), nothing_registered
+        FakeDbt(), lambda: settings_for("postgresql://y"), nothing_registered
     )
     result = CliRunner().invoke(command, ["--project-dir", str(PROJECT)])
     assert result.exit_code == EXIT_USAGE
