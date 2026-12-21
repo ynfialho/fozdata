@@ -56,3 +56,33 @@
     min_records: 1
     unique: [sanction_id]
     not_null: [sanction_id, supplier_cnpj, row_hash]
+- id: cli.prune.procurements
+  kind: gold_table
+  dataset: procurements
+  run:
+    - foz ingest pncp procurements --since 2026-12-06 --cassette
+    - foz ingest pncp procurement_items --since 2026-12-06 --cassette
+    - foz ingest pncp awards --since 2026-12-06 --cassette
+    - foz ingest pncp contracts --since 2026-12-06 --cassette
+    - foz ingest receita_cnpj companies --since 2026-11-01 --cassette
+    - foz ingest receita_cnpj establishments --since 2026-11-01 --cassette
+    - foz ingest cgu_sanctions ceis --since 2026-12-10 --cassette
+    - foz ingest cgu_sanctions cnep --since 2026-12-10 --cassette
+    - foz load pncp procurements --since 2026-12-06
+    - foz load pncp procurement_items --since 2026-12-06
+    - foz load pncp awards --since 2026-12-06
+    - foz load pncp contracts --since 2026-12-06
+    - foz load receita_cnpj companies --since 2026-11-01
+    - foz load receita_cnpj establishments --since 2026-11-01
+    - foz load cgu_sanctions ceis --since 2026-12-10
+    - foz load cgu_sanctions cnep --since 2026-12-10
+    - foz transform
+    - foz transform --target lake
+    - foz publish procurements
+    - foz history procurements --backfill
+    - foz prune procurements --dry-run
+    - foz prune procurements
+  expect:
+    min_records: 1
+    unique: [procurement_id]
+    not_null: [procurement_id, row_hash]
