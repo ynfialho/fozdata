@@ -95,7 +95,8 @@ def _settings_problems(error: ValidationError) -> str | None:
     problems: list[str] = []
     for item in error.errors(include_url=False, include_input=False):
         name = "_".join(str(part) for part in item["loc"]).upper()
-        problems.append(f"{prefix}{name}: {item['msg']}" if name else item["msg"])
+        message = item["msg"].removeprefix("Value error, ")
+        problems.append(f"{prefix}{name}: {message}" if name else message)
     return "invalid settings: " + "; ".join(problems)
 
 
@@ -166,7 +167,7 @@ class FozGroup(click.Group):
             failure = boundary(error)
             if failure is None:
                 raise
-            raise failure from error
+            raise failure from None
 
 
 def lake_from_settings() -> Lake:
@@ -482,7 +483,7 @@ def main() -> None:
         if failure is None:
             raise
         failure.show()
-        raise SystemExit(failure.exit_code) from error
+        raise SystemExit(failure.exit_code) from None
     configure_logging(settings.log_level)
     config = RunnerConfig(timezone=ZoneInfo(settings.timezone))
     build_cli(config=config)()

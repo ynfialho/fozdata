@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, InvalidRegionError
 from foz_common.errors import ConfigurationError, FozError
 from foz_common.logging import get_logger
 from foz_common.settings import Settings
@@ -137,18 +137,25 @@ class LakeClient:
             msg = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
             raise ConfigurationError(msg)
         _require_endpoint(settings.lake_endpoint_url)
-        s3 = boto3.client(
-            "s3",
-            endpoint_url=settings.lake_endpoint_url,
-            region_name=settings.lake_region,
-            aws_access_key_id=settings.lake_access_key,
-            aws_secret_access_key=settings.lake_secret_key.get_secret_value(),
-            config=Config(
-                signature_version="s3v4",
-                s3={"addressing_style": "path"},
-                retries={"max_attempts": 5, "mode": "standard"},
-            ),
-        )
+        try:
+            s3 = boto3.client(
+                "s3",
+                endpoint_url=settings.lake_endpoint_url,
+                region_name=settings.lake_region,
+                aws_access_key_id=settings.lake_access_key,
+                aws_secret_access_key=settings.lake_secret_key.get_secret_value(),
+                config=Config(
+                    signature_version="s3v4",
+                    s3={"addressing_style": "path"},
+                    retries={"max_attempts": 5, "mode": "standard"},
+                ),
+            )
+        except InvalidRegionError:
+            msg = "FOZ_LAKE_REGION is not a region name the S3 client accepts"
+            raise ConfigurationError(msg) from None
+        except ValueError:
+            msg = "FOZ_LAKE_ENDPOINT_URL is not an endpoint the S3 client accepts"
+            raise ConfigurationError(msg) from None
         return cls(settings.lake_bucket, s3)
 
     def put_bytes(self, key: str, data: bytes) -> None:

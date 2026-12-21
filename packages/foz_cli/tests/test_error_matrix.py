@@ -43,6 +43,27 @@ class Scenario:
 
 NO_PROJECT = Outcome(exit_code=EXIT_USAGE, message="no transform/dbt_project.yml")
 NO_FEATURES = Outcome(exit_code=EXIT_USAGE, message="no features/ folder")
+
+
+def broken_lake(message: str) -> Scenario:
+    return Scenario(
+        Outcome(message=NO_POSTGRES),
+        {
+            "export-worker": Outcome(("--once",), message=NO_POSTGRES),
+            "history": Outcome(("awards",), message=message),
+            "ingest": Outcome(SINCE, message=message),
+            "keys create": Outcome(KEY, message=NO_POSTGRES),
+            "lake gc": Outcome(message=message),
+            "load": Outcome(SINCE, message=NO_POSTGRES),
+            "prune": Outcome(("awards",), message=message),
+            "publish": Outcome(("awards",), message=NO_POSTGRES),
+            "snapshot": Outcome(("awards", "--full"), message=message),
+            "transform": NO_PROJECT,
+            "verify": NO_FEATURES,
+        },
+    )
+
+
 SCENARIOS = {
     "no_lake": Scenario(
         Outcome(),
@@ -77,22 +98,9 @@ SCENARIOS = {
             "verify": NO_FEATURES,
         },
     ),
-    "bad_endpoint": Scenario(
-        Outcome(message=NO_POSTGRES),
-        {
-            "export-worker": Outcome(("--once",), message=NO_POSTGRES),
-            "history": Outcome(("awards",), message=BAD_ENDPOINT),
-            "ingest": Outcome(SINCE, message=BAD_ENDPOINT),
-            "keys create": Outcome(KEY, message=NO_POSTGRES),
-            "lake gc": Outcome(message=BAD_ENDPOINT),
-            "load": Outcome(SINCE, message=NO_POSTGRES),
-            "prune": Outcome(("awards",), message=BAD_ENDPOINT),
-            "publish": Outcome(("awards",), message=NO_POSTGRES),
-            "snapshot": Outcome(("awards", "--full"), message=BAD_ENDPOINT),
-            "transform": NO_PROJECT,
-            "verify": NO_FEATURES,
-        },
-    ),
+    "bad_endpoint": broken_lake(BAD_ENDPOINT),
+    "rejected_endpoint": broken_lake("FOZ_LAKE_ENDPOINT_URL"),
+    "bad_region": broken_lake("FOZ_LAKE_REGION"),
     "valkey_down": Scenario(
         None,
         {
@@ -142,6 +150,10 @@ def configure(
         monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", CANARY_LAKE)
     if scenario == "bad_endpoint":
         monkeypatch.setenv("FOZ_LAKE_ENDPOINT_URL", "localhost:9000")
+    if scenario == "rejected_endpoint":
+        monkeypatch.setenv("FOZ_LAKE_ENDPOINT_URL", "http://my_minio:9000")
+    if scenario == "bad_region":
+        monkeypatch.setenv("FOZ_LAKE_REGION", "us east 1")
 
 
 def test_every_expectation_names_a_registered_command() -> None:

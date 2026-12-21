@@ -150,6 +150,28 @@ def test_from_settings_rejects_a_malformed_endpoint_without_echoing_it(
     assert endpoint not in str(caught.value)
 
 
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("FOZ_LAKE_REGION", "us east 1"),
+        ("FOZ_LAKE_ENDPOINT_URL", "http://my_minio:9000"),
+        ("FOZ_LAKE_ENDPOINT_URL", "http://u:hunter2@my_minio"),
+    ],
+)
+def test_from_settings_turns_what_boto_rejects_into_a_configuration_error(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    settings_with(monkeypatch, None)
+    monkeypatch.setenv(variable, value)
+    settings = Settings.load(env_file=None)
+    with pytest.raises(ConfigurationError, match=variable) as caught:
+        LakeClient.from_settings(settings)
+    assert value not in str(caught.value)
+    assert "hunter2" not in str(caught.value)
+    assert caught.value.__cause__ is None
+    assert caught.value.__suppress_context__
+
+
 @pytest.mark.parametrize("endpoint", [None, "http://localhost:9000", "https://s3.x"])
 def test_from_settings_accepts_a_good_endpoint(
     endpoint: str | None, monkeypatch: pytest.MonkeyPatch

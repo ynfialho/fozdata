@@ -4,10 +4,46 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Self, cast
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from foz_common.errors import ConfigurationError
+
+POSTGRES_SCHEMES = frozenset({"postgresql", "postgres"})
+VALKEY_SCHEMES = frozenset({"redis", "rediss", "unix"})
+
+
+def url_problem(value: str, schemes: frozenset[str]) -> str | None:
+    """Return what is wrong with a connection URL, or None when it can be used.
+
+    The answer never quotes ``value``: a malformed URL often holds a password,
+    and driver errors about it repeat part of it. A user or password with an
+    ``@``, ``/``, ``:`` or ``#`` in it must be percent-encoded.
+    """
+    try:
+        parts = urlsplit(value)
+        _ = parts.port
+    except ValueError:
+        return "is not a URL with a valid port"
+    if parts.scheme not in schemes:
+        return "must start with " + " or ".join(
+            sorted(f"{name}://" for name in schemes)
+        )
+    if parts.netloc.count("@") > 1:
+        return "has a user or password with an unescaped @; percent-encode it"
+    return None
+
+
+def require_url(name: str, value: str, schemes: frozenset[str]) -> str:
+    """Return ``value`` if it is a usable URL, else raise naming only ``name``."""
+    problem = url_problem(value, schemes)
+    if problem is not None:
+        msg = f"{name} {problem}"
+        raise ConfigurationError(msg)
+    return value
 
 
 class Settings(BaseSettings):
@@ -42,6 +78,22 @@ class Settings(BaseSettings):
     @classmethod
     def _blank_is_none(cls, value: str | None) -> str | None:
         return value or None
+
+    @field_validator("database_url", mode="after")
+    @classmethod
+    def _usable_database_url(cls, value: str) -> str:
+        problem = url_problem(value, POSTGRES_SCHEMES)
+        if problem is not None:
+            raise ValueError(problem)
+        return value
+
+    @field_validator("valkey_url", mode="after")
+    @classmethod
+    def _usable_valkey_url(cls, value: str) -> str:
+        problem = url_problem(value, VALKEY_SCHEMES)
+        if problem is not None:
+            raise ValueError(problem)
+        return value
 
     @field_validator("timezone", mode="after")
     @classmethod
