@@ -17,7 +17,7 @@ the connections close and a failing shutdown raises its own error.
 """
 
 import contextlib
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Mapping, Sequence
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -31,18 +31,36 @@ from foz_api.core.catalog import Catalog, build_catalog
 from foz_api.core.query import DatasetAccess
 from foz_api.http.app import MCP_PATH, principal_of, services_of
 from foz_api.http.routes.catalog import routes_of
-from foz_api.mcp.tools import ToolDeps, register_tools
+from foz_api.mcp.tools import (
+    ToolDeps,
+    ToolSpec,
+    register_tools,
+    registered_tools,
+    search_catalog,
+)
 from foz_api.mcp.tools.describe_dataset import ColumnTypesReader
 from foz_api.mcp.tools.get_company import Caller, CallerReader
 from foz_api.mcp.tools.search_catalog import CatalogReader
 
 SERVER_NAME = "foz-data"
 SERVER_TITLE = "Foz Data"
-INSTRUCTIONS = (
-    "Foz Data serves Brazilian public procurement data. Use search_catalog to "
-    "find a dataset and read its fields, filters and REST routes."
+INTRODUCTION = (
+    "Foz Data serves Brazilian public procurement data. "
+    f"Start with {search_catalog.NAME} to find a dataset, then read its fields, "
+    "filters and REST routes."
 )
 STATE_KEY = "mcp"
+
+
+def summary_of(spec: ToolSpec) -> str:
+    """Return the first sentence of the description of ``spec``."""
+    return spec.description.split(". ", maxsplit=1)[0].rstrip(".") + "."
+
+
+def build_instructions(specs: Sequence[ToolSpec]) -> str:
+    """Return the server instructions: the introduction and one line per tool."""
+    lines = [f"- {spec.name}: {summary_of(spec)}" for spec in specs]
+    return "\n".join([INTRODUCTION, "", "Tools:", *lines])
 
 
 def app_catalog(app: FastAPI, registry: DatasetRegistry) -> CatalogReader:
@@ -84,7 +102,9 @@ def app_caller(app: FastAPI) -> CallerReader:
 def build_server(deps: ToolDeps) -> MCPServer:
     """Return the MCP server with every tool registered."""
     server: MCPServer = MCPServer(
-        name=SERVER_NAME, title=SERVER_TITLE, instructions=INSTRUCTIONS
+        name=SERVER_NAME,
+        title=SERVER_TITLE,
+        instructions=build_instructions(registered_tools(deps.registry)),
     )
     register_tools(server, deps)
     return server
