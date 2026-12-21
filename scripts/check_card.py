@@ -1,19 +1,16 @@
-"""Fail when a task card's Files section names paths that cannot be right.
+"""Fail when a task card's Files field names paths that cannot be right.
 
-Reads a task card in the ``.claude/templates/task-card.md`` format. The Files
-entry may be one comma-separated line or a bullet list; paths are written in
-backticks. An entry may be a file, a folder ending in ``/`` or a glob, and may
-be followed by ``(new)`` when the task creates it.
+The Files field of ``.claude/templates/task-card.md`` is a bullet list in the
+format of ``file_entries.py``: ``- `path` [(new)] [(dbt tests)] [: note]``.
 
-Two problems fail the card:
-
-* an entry that does not exist in ``git ls-files`` and whose parent folder does
-  not exist either, unless it is marked ``(new)``;
-* a Python test path outside the pytest ``testpaths`` of ``pyproject.toml``.
-  Python test paths are ``test_*.py``, ``*_test.py`` and ``conftest.py`` files
-  and globs, and a ``tests/`` folder that the card calls the place for pytest
-  or Python tests or that already holds tracked ``.py`` files. A ``tests/``
-  folder of dbt tests (``.sql``, ``.yml``, fixtures) is accepted anywhere.
+* Every entry must match something in ``git ls-files``. An entry marked
+  ``(new)`` is the exception; its parent folder must be tracked or listed
+  as ``(new)`` too. Files at the repository root need no parent.
+* A folder ends in ``/``. A tracked folder written without it is an error.
+* A Python test (``test_*``, ``*_test.py`` or ``conftest.py``) must sit under
+  the pytest ``testpaths`` of ``pyproject.toml``.
+* A folder outside the testpaths with a ``tests`` or ``test`` segment must be
+  marked ``(dbt tests)``.
 
 Usage:
     check_card.py [--root DIR] CARD.md
@@ -22,171 +19,126 @@ Usage:
 import argparse
 import difflib
 import fnmatch
-import re
 import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from collections.abc import Sequence
+from pathlib import Path
+
+from file_entries import (
+    EXPECTED_FORM,
+    Entry,
+    card_field,
+    covers,
+    is_folder,
+    is_glob,
+    parse_entries,
+    static_folder,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-FILES_FIELD = re.compile(r"^[-*]?\s*\*\*Files:?\*\*:?\s*(.*)$")
-NEXT_FIELD = re.compile(r"^[-*]?\s*\*\*[^*]+\*\*|^#")
-BACKTICKED = re.compile(r"`([^`\n]+)`")
-NEW_MARKER = re.compile(r"^\s*\(\s*new\b", re.IGNORECASE)
-PATH_WORD = re.compile(
-    r"^[\w.*?\[\]{}-]+(?:\.(?:py|sql|ya?ml|md|toml|lock|json|sh|csv|ndjson|ts|tsx"
-    r"|js|cfg|ini|txt|env))$"
-)
-TEST_FILE = re.compile(r"^(?:test_.*|.*_test|conftest)\.py$")
-TEST_DIRS = frozenset({"tests", "test"})
-PYTHON_TEST_HINT = re.compile(r"\bpytest\b|\bpython\b|\.py\b", re.IGNORECASE)
-CLAUSE_SPLIT = re.compile(r"[;,\n]")
+TEST_FILE_PATTERNS = ("test_*", "*_test.py", "conftest.py")
+TEST_SEGMENTS = frozenset({"tests", "test"})
 SUGGESTIONS = 3
 GIT_MISSING = "git is required to read git ls-files"
 
 
-@dataclass(frozen=True)
-class Entry:
-    path: str
-    is_new: bool
-    clause: str
-
-
-def files_section(card: str) -> str | None:
-    lines = card.splitlines()
-    for index, line in enumerate(lines):
-        match = FILES_FIELD.match(line.strip())
-        if match is None:
-            continue
-        body = [match.group(1)]
-        for following in lines[index + 1 :]:
-            if NEXT_FIELD.match(following.strip()):
-                break
-            body.append(following)
-        return "\n".join(body)
-    return None
-
-
-def looks_like_path(token: str) -> bool:
-    if " " in token or token.startswith(("http:", "https:")):
-        return False
-    return "/" in token or PATH_WORD.fullmatch(token) is not None
-
-
-def clause_around(text: str, start: int, end: int) -> str:
-    left = max(
-        (m.end() for m in CLAUSE_SPLIT.finditer(text, 0, start)),
-        default=0,
-    )
-    right = next(
-        (m.start() for m in CLAUSE_SPLIT.finditer(text, end)),
-        len(text),
-    )
-    return text[left:right]
-
-
-def parse_entries(section: str) -> list[Entry]:
-    entries: list[Entry] = []
-    for match in BACKTICKED.finditer(section):
-        token = match.group(1).strip()
-        if not looks_like_path(token):
-            continue
-        entries.append(
-            Entry(
-                path=token,
-                is_new=NEW_MARKER.match(section[match.end() :]) is not None,
-                clause=clause_around(section, match.start(), match.end()),
-            )
-        )
-    if entries:
-        return entries
-    for raw in re.split(r"[,\n]", section):
-        word = raw.strip().lstrip("-* ").split(" ")[0].strip(".:")
-        if word and looks_like_path(word):
-            entries.append(
-                Entry(
-                    path=word,
-                    is_new="(new" in raw.lower(),
-                    clause=raw,
-                )
-            )
-    return entries
-
-
-def is_glob(path: str) -> bool:
-    return any(char in path for char in "*?[")
-
-
-def is_folder(path: str) -> bool:
-    return path.endswith("/")
-
-
-def under(path: str, folder: str) -> bool:
-    return path == folder or path.startswith(folder.rstrip("/") + "/")
-
-
-def static_prefix(path: str) -> str:
-    parts: list[str] = []
-    for part in PurePosixPath(path).parts:
-        if is_glob(part):
-            break
-        parts.append(part)
-    return "/".join(parts)
-
-
-def exists(path: str, tracked: Sequence[str]) -> bool:
-    if is_glob(path):
-        return any(fnmatch.fnmatchcase(name, path) for name in tracked)
-    if is_folder(path):
-        return any(under(name, path) for name in tracked)
-    return path in tracked or any(under(name, path) for name in tracked)
-
-
-def parent_exists(path: str, tracked: Sequence[str]) -> bool:
-    if is_glob(path):
-        folder = static_prefix(path)
-    else:
-        folder = str(PurePosixPath(path.rstrip("/")).parent)
-    if folder in {"", "."}:
-        return True
-    return any(under(name, folder) for name in tracked)
-
-
 def close_matches(path: str, tracked: Sequence[str]) -> list[str]:
-    wanted = PurePosixPath(path.rstrip("/")).name
+    wanted = path.rstrip("/").rsplit("/", maxsplit=1)[-1]
     same_name = sorted(
-        name for name in tracked if PurePosixPath(name).name == wanted and wanted
+        name for name in tracked if name.rsplit("/", maxsplit=1)[-1] == wanted
     )
     similar = difflib.get_close_matches(path, tracked, n=SUGGESTIONS, cutoff=0.6)
-    found = list(dict.fromkeys(same_name + similar))
-    return found[:SUGGESTIONS]
+    return list(dict.fromkeys(same_name + similar))[:SUGGESTIONS]
 
 
-def is_test_directory(path: str) -> bool:
-    last = PurePosixPath(path.rstrip("/")).name
-    return last in TEST_DIRS
+def parent_folder(path: str) -> str:
+    if is_glob(path):
+        return static_folder(path)
+    stripped = path.rstrip("/")
+    head, _, _ = stripped.rpartition("/")
+    return f"{head}/" if head else ""
 
 
-def is_python_test(entry: Entry, tracked: Sequence[str]) -> bool:
+def parent_is_known(
+    entry: Entry, entries: Sequence[Entry], tracked: Sequence[str]
+) -> bool:
+    parent = parent_folder(entry.path)
+    if not parent:
+        return True
+    if any(name.startswith(parent) for name in tracked):
+        return True
+    return any(
+        other.is_new and is_folder(other.path) and parent.startswith(other.path)
+        for other in entries
+        if other is not entry
+    )
+
+
+def is_tracked_folder(path: str, tracked: Sequence[str]) -> bool:
+    return not is_glob(path) and any(name.startswith(f"{path}/") for name in tracked)
+
+
+def existence_error(
+    entry: Entry, entries: Sequence[Entry], tracked: Sequence[str]
+) -> str | None:
     path = entry.path
-    name = PurePosixPath(path.rstrip("/")).name
-    if not is_folder(path) and name.endswith(".py"):
-        if is_glob(name):
-            parents = PurePosixPath(path).parent.parts
-            return name.startswith("test_") or bool(TEST_DIRS.intersection(parents))
-        return TEST_FILE.fullmatch(name) is not None
-    if is_folder(path) and is_test_directory(path):
-        if PYTHON_TEST_HINT.search(entry.clause):
-            return True
-        return any(under(n, path) and n.endswith(".py") for n in tracked)
-    return False
+    if not is_folder(path) and is_tracked_folder(path, tracked):
+        return f"{path}: a folder ends in `/`; write `{path}/`"
+    if any(covers(path, name) for name in tracked):
+        return None
+    if entry.is_new:
+        if parent_is_known(entry, entries, tracked):
+            return None
+        return (
+            f"{path}: marked (new) but its parent folder `{parent_folder(path)}` "
+            "is not tracked; list that folder as (new) too"
+        )
+    message = f"{path}: name a real path (git ls-files) or mark it (new)"
+    matches = close_matches(path, tracked)
+    if matches:
+        message += "; close matches: " + ", ".join(matches)
+    return message
 
 
-def in_testpaths(path: str, testpaths: Iterable[str]) -> bool:
-    return any(under(path, testpath) for testpath in testpaths)
+def is_python_test(path: str) -> bool:
+    if is_folder(path):
+        return False
+    name = path.rsplit("/", maxsplit=1)[-1]
+    return any(
+        fnmatch.fnmatchcase(name, pattern) for pattern in TEST_FILE_PATTERNS
+    ) and (name.endswith(".py") or is_glob(name))
+
+
+def has_test_segment(path: str) -> bool:
+    return bool(TEST_SEGMENTS.intersection(path.rstrip("/").split("/")))
+
+
+def in_testpaths(path: str, testpaths: Sequence[str]) -> bool:
+    return any(path.startswith(f"{testpath}/") for testpath in testpaths)
+
+
+def test_location_error(entry: Entry, testpaths: Sequence[str]) -> str | None:
+    path = entry.path
+    outside = not in_testpaths(path, testpaths)
+    places = ", ".join(testpaths)
+    if outside and is_python_test(path):
+        return (
+            f"{path}: a Python test must live under the pytest testpaths "
+            f"({places}); pytest never collects it here"
+        )
+    if (
+        outside
+        and is_folder(path)
+        and has_test_segment(path)
+        and not entry.is_dbt_tests
+    ):
+        return (
+            f"{path}: a tests folder outside the pytest testpaths ({places}) "
+            "must be marked (dbt tests)"
+        )
+    return None
 
 
 def validate(
@@ -196,25 +148,32 @@ def validate(
 ) -> list[str]:
     errors: list[str] = []
     for entry in entries:
-        path = entry.path
-        missing = (
-            not entry.is_new
-            and not exists(path, tracked)
-            and not parent_exists(path, tracked)
+        error = existence_error(entry, entries, tracked) or test_location_error(
+            entry, testpaths
         )
-        if missing:
-            message = f"{path}: name a real path (git ls-files)"
-            matches = close_matches(path, tracked)
-            if matches:
-                message += "; close matches: " + ", ".join(matches)
-            errors.append(message)
-            continue
-        if is_python_test(entry, tracked) and not in_testpaths(path, testpaths):
-            errors.append(
-                f"{path}: Python tests must live under the pytest testpaths "
-                f"({', '.join(testpaths)}); pytest never collects this path"
-            )
+        if error:
+            errors.append(error)
     return errors
+
+
+def check_card(
+    card: str,
+    tracked: Sequence[str],
+    testpaths: Sequence[str],
+) -> list[str]:
+    field = card_field(card, "files")
+    if field is None:
+        return ["the card has no Files field"]
+    inline, lines = field
+    if inline:
+        return [
+            f"the Files field must be a bullet list, one path per bullet as "
+            f"{EXPECTED_FORM}; found `{inline}` on the Files line"
+        ]
+    entries, errors = parse_entries(lines)
+    if not entries and not errors:
+        return ["the Files field has no bullets"]
+    return errors + validate(entries, tracked, testpaths)
 
 
 def tracked_files(root: Path) -> list[str]:
@@ -234,20 +193,6 @@ def read_testpaths(root: Path) -> list[str]:
     data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
     options = data.get("tool", {}).get("pytest", {}).get("ini_options", {})
     return [str(item).rstrip("/") for item in options.get("testpaths", [])]
-
-
-def check_card(
-    card: str,
-    tracked: Sequence[str],
-    testpaths: Sequence[str],
-) -> list[str]:
-    section = files_section(card)
-    if section is None:
-        return ["the card has no Files field"]
-    entries = parse_entries(section)
-    if not entries:
-        return ["the Files field names no path; list every file or folder in backticks"]
-    return validate(entries, tracked, testpaths)
 
 
 def main(argv: list[str] | None = None) -> int:

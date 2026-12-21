@@ -4,17 +4,16 @@ Task card: Plane issue `FOZ-<n>`
 
 ## Files
 
-One bullet per path, the path in backticks. A folder ends in `/` and a glob is
-allowed; either covers what is under it. Copy the card's Files.
+The card's Files, one bullet per path (see `.claude/skills/deliver/SKILL.md`).
 
 - `<path>`
+- `<new path>` (new)
 - `<folder>/`
 
 ## Authorized additions
 
-A file the PR changes that the card's Files does not list: `path`: reason. A
-bullet without a reason fails the `PR files` check. Write "None." if there are
-none.
+Files the PR changes that the card's Files does not list. The reason after the
+colon is mandatory. Leave this section empty when there are none.
 
 - `<path>`: why the task needed it
 

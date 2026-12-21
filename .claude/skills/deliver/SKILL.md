@@ -33,9 +33,16 @@ Only after the user approves the plan:
 
 - Write each card in the `.claude/templates/task-card.md` format and save it to
   a temporary file. Run `uv run python scripts/check_card.py <card.md>` and fix
-  the card until it exits 0 (every Files path is real, Python tests sit under
-  the pytest testpaths). Only then create the Plane issue.
-- Create one Plane issue per task, body in that format.
+  the card until it exits 0. Only then create the Plane issue, body in that
+  format.
+- The Files field is one bullet per path: ``- `path` (new) (dbt tests): note``.
+  Only the first backticked token is the path; markers and the note are
+  optional. A folder ends in `/`. A glob uses `*` inside a folder and `**`
+  across folders. Every entry must match `git ls-files` or be marked `(new)`
+  with a tracked parent folder (or a parent folder also listed as `(new)`).
+  Python tests (`test_*`, `*_test.py`, `conftest.py`) go under the pytest
+  `testpaths` (`packages`, `sources`, `tests`); a `tests/` folder outside them
+  holds dbt tests and is marked `(dbt tests)`.
 - Record dependencies as `blocked_by` relations (`workitem_relation`).
 - Write each `FOZ-<n>` back to the plan table.
 
@@ -84,11 +91,12 @@ Only after the user approves the plan:
   that adds or changes an enforced rule also updates its row in the rule table in
   `.claude/CLAUDE.md`.
 - Every PR merges when CI is green, strong (`opus`) tasks included.
-- Start the watcher as a Bash command with `run_in_background` (a foreground
-  poll blocks sleep and caps at 10 minutes). It waits until
-  `gh pr checks <n>` lists at least one check (a "no checks reported" state is
-  not a failure), then runs
-  `gh pr checks <n> --watch && gh pr merge <n> --squash`. No `--delete-branch`.
+- Read the head commit with `gh pr view <n> --json headRefOid`. Start the
+  watcher as a Bash command with `run_in_background` (a foreground poll blocks
+  sleep and caps at 10 minutes). It waits until `gh pr checks <n>` lists all of
+  `check`, `bench` and `files` (one listed job alone can look green), then runs
+  `gh pr checks <n> --watch && gh pr merge <n> --squash --match-head-commit <sha>`
+  with the sha it read. No `--delete-branch`.
 - Judge the merge by `gh pr view <n> --json state` being `MERGED`. Route ANY
   failure back to the developer: a red check, or a refused merge such as a
   branch behind main. Count red CI runs and refused merges in the tally.

@@ -8,7 +8,8 @@ from pathlib import Path
 from types import ModuleType
 
 REPO = Path(__file__).resolve().parents[1]
-SCRIPT = REPO / "scripts" / "check_pr_files.py"
+SCRIPTS = REPO / "scripts"
+SCRIPT = SCRIPTS / "check_pr_files.py"
 PR57 = (REPO / "tests/fixtures/pr_files/pr57_changed.txt").read_text().split()
 GIT = shutil.which("git") or "git"
 PR57_FILES = 8
@@ -38,6 +39,7 @@ BODY_FOR_PR57 = """## FOZ-23: dbt lake target reads bronze Parquet
 
 
 def load() -> ModuleType:
+    sys.path.insert(0, str(SCRIPTS))
     spec = importlib.util.spec_from_file_location("check_pr_files", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -60,6 +62,13 @@ def body_with(files: str, additions: str | None = None) -> str:
     return text + "\n## Acceptance commands\n"
 
 
+def not_listed(path: str) -> str:
+    return (
+        f"`{path}` changed but is not in Files; list it under "
+        "Authorized additions with a reason"
+    )
+
+
 def test_the_fixture_is_the_changed_files_of_pr_57() -> None:
     assert LAKE_BRONZE in PR57
     assert "uv.lock" in PR57
@@ -68,11 +77,7 @@ def test_the_fixture_is_the_changed_files_of_pr_57() -> None:
 
 def test_a_missing_file_in_files_is_flagged_for_pr_57() -> None:
     body = BODY_FOR_PR57.split("## Authorized additions", maxsplit=1)[0]
-    found = problems(body, PR57)
-    assert found == [
-        f"`{LAKE_BRONZE}` changed but is not in Files; list it under "
-        "Authorized additions with a reason"
-    ]
+    assert problems(body, PR57) == [not_listed(LAKE_BRONZE)]
 
 
 def test_the_same_file_under_authorized_additions_with_a_reason_passes() -> None:
@@ -83,10 +88,10 @@ def test_an_authorized_addition_without_a_reason_fails() -> None:
     body = BODY_FOR_PR57.replace(": the sources need the views to resolve", "")
     found = problems(body, PR57)
     assert any("has no reason" in line for line in found)
-    assert any(f"`{LAKE_BRONZE}` changed" in line for line in found)
+    assert not any(not_listed(LAKE_BRONZE) == line for line in found[1:])
 
 
-def test_an_empty_reason_after_the_colon_fails() -> None:
+def test_an_empty_note_after_the_colon_fails() -> None:
     body = body_with("- `a.py`", "- `b.py`:   ")
     assert any("has no reason" in line for line in problems(body, ["a.py", "b.py"]))
 
@@ -97,18 +102,11 @@ def test_a_body_without_a_files_section_fails() -> None:
     assert len(problems("", ["a.py"])) == 1
 
 
-def test_folders_and_globs_cover_what_is_under_them() -> None:
-    body = body_with("- `packages/foz_api/tests/`\n- `transform/models/*.sql`")
-    changed = [
-        "packages/foz_api/tests/test_core.py",
-        "packages/foz_api/tests/deep/test_x.py",
-        "transform/models/a.sql",
-    ]
-    assert problems(body, changed) == []
-    assert problems(body, ["transform/models/silver/a.sql"]) == [
-        "`transform/models/silver/a.sql` changed but is not in Files; list it under "
-        "Authorized additions with a reason"
-    ]
+def test_a_single_star_glob_does_not_cover_a_subfolder() -> None:
+    body = body_with("- `transform/models/*.sql`")
+    assert problems(body, ["transform/models/a.sql"]) == []
+    nested = "transform/models/silver/a.sql"
+    assert problems(body, [nested]) == [not_listed(nested)]
 
 
 def test_a_double_star_glob_crosses_folders() -> None:
@@ -116,9 +114,11 @@ def test_a_double_star_glob_crosses_folders() -> None:
     assert problems(body, ["transform/models/silver/pncp/a.sql"]) == []
 
 
-def test_a_folder_entry_without_a_slash_covers_only_that_path() -> None:
-    body = body_with("- `packages/foz_api`")
-    assert len(problems(body, ["packages/foz_api/a.py"])) == 1
+def test_folders_cover_what_is_under_them_and_bare_names_only_themselves() -> None:
+    body = body_with("- `packages/foz_api/tests/`")
+    assert problems(body, ["packages/foz_api/tests/deep/test_x.py"]) == []
+    bare = body_with("- `packages/foz_api`")
+    assert len(problems(bare, ["packages/foz_api/a.py"])) == 1
 
 
 def test_uv_lock_is_covered_when_a_pyproject_changed() -> None:
@@ -127,9 +127,31 @@ def test_uv_lock_is_covered_when_a_pyproject_changed() -> None:
     assert len(problems(body_with("- `a.py`"), ["a.py", "uv.lock"])) == 1
 
 
-def test_bullets_may_carry_a_description_after_the_path() -> None:
-    body = body_with("- `a.py`: new module\n* `b.py` - tweak")
-    assert problems(body, ["a.py", "b.py"]) == []
+def test_markers_and_notes_follow_the_path() -> None:
+    body = body_with(
+        "- `a.py` (new): new module\n- `b.py` (new) (dbt tests)\n- `c.py`:why"
+    )
+    assert problems(body, ["a.py", "b.py", "c.py"]) == []
+
+
+def test_backticks_and_slashes_in_a_note_are_never_paths() -> None:
+    body = body_with("- `a.py`: serves `/v1/companies` as text/csv and `b.py`")
+    assert problems(body, ["a.py"]) == []
+    assert problems(body, ["a.py", "b.py"]) == [not_listed("b.py")]
+    assert problems(body, ["a.py", "v1/companies"]) == [not_listed("v1/companies")]
+
+
+def test_a_comma_separated_bullet_is_rejected_with_a_clear_message() -> None:
+    found = problems(body_with("- `a.py`, `b.py`"), ["a.py", "b.py"])
+    assert any("one path per bullet" in line for line in found)
+    assert any("`- `a.py`, `b.py``" in line for line in found)
+
+
+def test_a_line_that_is_not_a_bullet_is_rejected() -> None:
+    body = body_with("- `a.py`\nNone.\n")
+    assert any(
+        "`None.` is not a file bullet" in line for line in problems(body, ["a.py"])
+    )
 
 
 def test_headings_are_matched_by_title_in_any_case_and_level() -> None:
@@ -138,13 +160,13 @@ def test_headings_are_matched_by_title_in_any_case_and_level() -> None:
 
 
 def test_a_hash_line_inside_a_code_fence_does_not_end_the_section() -> None:
-    body = "## Files\n\n```text\n# not a heading\n```\n\n- `a.py`\n"
-    assert problems(body, ["a.py"]) == []
+    body = "## Files\n\n```text\n# not a heading\n```\n- `a.py`\n"
+    found = problems(body, ["a.py"])
+    assert all("not a file bullet" in line for line in found)
 
 
-def test_a_none_line_under_authorized_additions_is_fine() -> None:
-    body = body_with("- `a.py`", "None.")
-    assert problems(body, ["a.py"]) == []
+def test_a_missing_authorized_additions_section_is_fine() -> None:
+    assert problems(body_with("- `a.py`"), ["a.py"]) == []
 
 
 def run(
@@ -161,8 +183,7 @@ def run(
 
 
 def test_command_line_reads_the_body_file(tmp_path: Path) -> None:
-    ok = run(tmp_path, body_with("- `a.py`"), ["a.py"])
-    assert ok.returncode == 0
+    assert run(tmp_path, body_with("- `a.py`"), ["a.py"]).returncode == 0
     bad = run(tmp_path, body_with("- `a.py`"), ["a.py", "b.py"])
     assert bad.returncode == 1
     assert "`b.py` changed but is not in Files" in bad.stderr
@@ -178,31 +199,95 @@ def test_command_line_reads_the_body_from_the_pr_body_variable(
     assert "no Files section" in missing.stderr
 
 
-def test_changed_files_come_from_git_diff_against_the_base(tmp_path: Path) -> None:
-    def git(*args: str) -> None:
-        subprocess.run(
-            [GIT, "-C", str(tmp_path), *args], check=True, capture_output=True
-        )
+def git(repo: Path, *args: str) -> None:
+    subprocess.run([GIT, "-C", str(repo), *args], check=True, capture_output=True)
 
-    git("init", "-q", "-b", "main")
-    git("config", "user.email", "t@example.com")
-    git("config", "user.name", "t")
-    (tmp_path / "a.py").write_text("a\n")
-    git("add", ".")
-    git("commit", "-q", "-m", "base")
-    git("checkout", "-q", "-b", "feature")
-    (tmp_path / "b.py").write_text("b\n")
-    git("add", ".")
-    git("commit", "-q", "-m", "change")
-    body = tmp_path / "body.md"
-    body.write_text(body_with("- `a.py`"))
-    result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--base", "main", "--body-file", str(body)],
-        cwd=tmp_path,
+
+def init_repo(repo: Path) -> None:
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.email", "t@example.com")
+    git(repo, "config", "user.name", "t")
+    git(repo, "config", "core.quotepath", "true")
+
+
+def commit(repo: Path, message: str) -> None:
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", message)
+
+
+def run_in_repo(
+    repo: Path, body: str, env: dict[str, str], *args: str
+) -> subprocess.CompletedProcess[str]:
+    body_file = repo.parent / f"{repo.name}-body.md"
+    body_file.write_text(body)
+    return subprocess.run(
+        [sys.executable, str(SCRIPT), "--body-file", str(body_file), *args],
+        cwd=repo,
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
+
+
+def test_a_rename_out_of_an_unlisted_folder_flags_the_old_path(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    (repo / "old").mkdir(parents=True)
+    init_repo(repo)
+    (repo / "old" / "a.py").write_text("print(1)\n" * 20)
+    commit(repo, "base")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(repo, "checkout", "-q", "-b", "feature")
+    (repo / "new").mkdir()
+    git(repo, "mv", "old/a.py", "new/a.py")
+    commit(repo, "move")
+    result = run_in_repo(repo, body_with("- `new/`"), {})
     assert result.returncode == 1
-    assert "`b.py` changed" in result.stderr
-    assert "`a.py` changed" not in result.stderr
+    assert not_listed("old/a.py") in result.stderr
+    assert "new/a.py" not in result.stderr
+
+
+def test_a_non_ascii_file_name_is_compared_unquoted(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    init_repo(repo)
+    (repo / "base.txt").write_text("x\n")
+    commit(repo, "base")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(repo, "checkout", "-q", "-b", "feature")
+    (repo / "relatório ação.py").write_text("x\n")
+    commit(repo, "add")
+    ok = run_in_repo(repo, body_with("- `relatório ação.py` (new)"), {})
+    assert ok.returncode == 0, ok.stderr
+    bad = run_in_repo(repo, body_with("- `base.txt`"), {})
+    assert bad.returncode == 1
+    assert not_listed("relatório ação.py") in bad.stderr
+
+
+def test_the_base_comes_from_base_ref_so_a_stacked_pr_uses_its_own(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    init_repo(repo)
+    (repo / "base.txt").write_text("x\n")
+    commit(repo, "base")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(repo, "checkout", "-q", "-b", "parent")
+    (repo / "parent.py").write_text("x\n")
+    commit(repo, "parent change")
+    git(repo, "update-ref", "refs/remotes/origin/parent", "HEAD")
+    git(repo, "checkout", "-q", "-b", "child")
+    (repo / "child.py").write_text("x\n")
+    commit(repo, "child change")
+    body = body_with("- `child.py` (new)")
+    stacked = run_in_repo(repo, body, {"BASE_REF": "parent"})
+    assert stacked.returncode == 0, stacked.stderr
+    against_main = run_in_repo(repo, body, {"BASE_REF": "main"})
+    assert against_main.returncode == 1
+    assert not_listed("parent.py") in against_main.stderr
+    default = run_in_repo(repo, body, {})
+    assert default.returncode == 1
+    assert not_listed("parent.py") in default.stderr
