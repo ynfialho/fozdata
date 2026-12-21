@@ -12,7 +12,7 @@ import tempfile
 import time
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
-from typing import IO, TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any, Self
 
 import boto3
 from botocore.config import Config
@@ -114,7 +114,7 @@ class LakeClient:
         self.__part_size = part_size
 
     @classmethod
-    def from_settings(cls, settings: Settings) -> "LakeClient":
+    def from_settings(cls, settings: Settings) -> Self:
         """Build a client from FOZ_LAKE_* settings, which must carry credentials."""
         if settings.lake_access_key is None or settings.lake_secret_key is None:
             msg = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
