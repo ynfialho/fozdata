@@ -16,6 +16,7 @@ from foz_datasets.registry import (
     load_registry,
     parse_registry,
 )
+from pydantic import ValidationError
 
 SIX_DATASETS = [
     "company",
@@ -155,20 +156,24 @@ def test_fields_must_not_list_the_tombstone() -> None:
 def windowed(**window: Any) -> dict[str, Any]:
     return entry(
         fields=["procurement_id", "supplier_cnpj", "awarded_at", *ORIGIN_COLUMNS],
-        hot_window={"column": "awarded_at", **window},
+        hot_window={"column": "awarded_at", "null_is_hot": False, **window},
     )
 
 
 def test_hot_window_is_parsed() -> None:
     spec = parse_registry(dump(windowed(months=6))).get("awards")
-    assert spec.hot_window == HotWindow(column="awarded_at", months=6)
+    assert spec.hot_window == HotWindow(
+        column="awarded_at", months=6, null_is_hot=False
+    )
 
 
 def test_hot_window_months_default_to_twelve() -> None:
     spec = parse_registry(dump(windowed())).get("awards")
     assert spec.hot_window is not None
     assert spec.hot_window.months == DEFAULT_HOT_WINDOW_MONTHS
-    assert HotWindow(column="awarded_at").months == DEFAULT_HOT_WINDOW_MONTHS
+    assert HotWindow(column="awarded_at", null_is_hot=False).months == (
+        DEFAULT_HOT_WINDOW_MONTHS
+    )
 
 
 def test_hot_window_is_optional() -> None:
@@ -179,11 +184,11 @@ def test_hot_window_is_optional() -> None:
     ("overrides", "message"),
     [
         (
-            {"hot_window": {"column": "published_at"}},
+            {"hot_window": {"column": "published_at", "null_is_hot": False}},
             "hot_window column 'published_at' is not a field",
         ),
         (
-            {"hot_window": {"column": "supplier_cnpj"}},
+            {"hot_window": {"column": "supplier_cnpj", "null_is_hot": False}},
             "hot_window column 'supplier_cnpj' is not a date or timestamp",
         ),
         ({"hot_window": {"column": "supplier_cnpj", "months": 0}}, "months"),
@@ -207,7 +212,7 @@ def test_hot_window_months_must_be_positive(months: int) -> None:
 def test_hot_window_column_may_be_a_date_column() -> None:
     document = entry(
         fields=["procurement_id", "supplier_cnpj", "signed_date", *ORIGIN_COLUMNS],
-        hot_window={"column": "signed_date"},
+        hot_window={"column": "signed_date", "null_is_hot": False},
     )
     assert parse_registry(dump(document)).get("awards").hot_window is not None
 
@@ -250,14 +255,32 @@ def test_shipped_time_based_datasets_declare_a_window() -> None:
 def test_window_start_is_day_one_of_the_month_n_months_back(
     months: int, today: date, expected: date
 ) -> None:
-    assert HotWindow(column="awarded_at", months=months).window_start(today) == expected
+    window = HotWindow(column="awarded_at", months=months, null_is_hot=False)
+    assert window.window_start(today) == expected
 
 
-def test_null_is_hot_defaults_to_false() -> None:
-    spec = parse_registry(dump(windowed())).get("awards")
+def test_null_is_hot_is_required_and_names_the_dataset_and_column() -> None:
+    document = entry(
+        fields=["procurement_id", "supplier_cnpj", "awarded_at", *ORIGIN_COLUMNS],
+        hot_window={"column": "awarded_at", "months": 6},
+    )
+    with pytest.raises(RegistryError) as raised:
+        parse_registry(dump(document))
+    message = str(raised.value)
+    assert "hot_window.null_is_hot is required" in message
+    assert "say whether rows with NULL awarded_at stay hot" in message
+    assert "'awards'" in message
+
+
+def test_null_is_hot_has_no_default_on_the_model() -> None:
+    with pytest.raises(ValidationError, match="null_is_hot"):
+        HotWindow.model_validate({"column": "awarded_at"})
+
+
+def test_null_is_hot_false_is_parsed() -> None:
+    spec = parse_registry(dump(windowed(null_is_hot=False))).get("awards")
     assert spec.hot_window is not None
     assert spec.hot_window.null_is_hot is False
-    assert HotWindow(column="awarded_at").null_is_hot is False
 
 
 def test_null_is_hot_is_parsed() -> None:
@@ -273,6 +296,6 @@ def test_null_is_hot_must_be_a_boolean() -> None:
 
 
 def test_window_start_depends_only_on_the_month_of_the_date() -> None:
-    window = HotWindow(column="awarded_at", months=1)
+    window = HotWindow(column="awarded_at", months=1, null_is_hot=False)
     assert window.window_start(date(2026, 1, 1)) == date(2025, 12, 1)
     assert window.window_start(date(2026, 1, 31)) == date(2025, 12, 1)
