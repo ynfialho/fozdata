@@ -28,6 +28,16 @@ version = "0.0.0"
 dependencies = ["pydantic>=2.9"]
 """
 
+RUNTIME_AND_TEST_GROUP = """
+[project]
+name = "foz-both"
+version = "0.0.0"
+dependencies = ["foz-common"]
+
+[dependency-groups]
+test = ["foz-common", "pytest>=8.3"]
+"""
+
 TEST_GROUP_ONLY = """
 [project]
 name = "foz-tests-only"
@@ -71,6 +81,8 @@ def write_member(tmp_path: Path, text: str) -> Path:
         (PLAIN, "tests", "DEP002=pydantic"),
         (TEST_GROUP_ONLY, "src", "DEP002=pytest"),
         (TEST_GROUP_ONLY, "tests", ""),
+        (RUNTIME_AND_TEST_GROUP, "src", "DEP002=pytest"),
+        (RUNTIME_AND_TEST_GROUP, "tests", ""),
     ],
     ids=[
         "ignores-and-test-group-src",
@@ -79,6 +91,8 @@ def write_member(tmp_path: Path, text: str) -> Path:
         "no-ignores-tests",
         "test-group-only-src",
         "test-group-only-tests",
+        "runtime-and-test-group-src",
+        "runtime-and-test-group-tests",
     ],
 )
 def test_ignores_per_scan(tmp_path: Path, text: str, scan: str, expected: str) -> None:
