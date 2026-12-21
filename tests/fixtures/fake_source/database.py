@@ -1,35 +1,22 @@
-"""Test database helpers: the compose Postgres, with skip-locally/fail-in-CI."""
+"""Test database helpers: the compose Postgres, located by ``services``."""
 
-import os
 import uuid
 from typing import Any
-from urllib.parse import urlparse
 
 import psycopg
-import pytest
-from foz_common.settings import Settings
-from psycopg import Connection, OperationalError, sql
+from psycopg import Connection, sql
+from services import require
 
-LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 BRONZE = "bronze"
 
 
 def database_url() -> str:
-    url = Settings.load(env_file=None).database_url
-    if urlparse(url).hostname not in LOCAL_HOSTS:
-        pytest.fail(f"bronze tests only run against a local Postgres, not {url}")
-    return url
+    return require("postgres")
 
 
 def connect_postgres() -> Connection[Any]:
-    """Return an autocommit connection; skip, or fail in CI, if Postgres is down."""
-    try:
-        return psycopg.connect(database_url(), autocommit=True, connect_timeout=5)
-    except OperationalError as error:
-        message = f"Postgres is unreachable (run docker compose up -d): {error}"
-        if os.environ.get("CI") == "true":
-            pytest.fail(message)
-        pytest.skip(message)
+    """Return an autocommit connection to the compose Postgres."""
+    return psycopg.connect(database_url(), autocommit=True, connect_timeout=5)
 
 
 def unique_source() -> str:

@@ -1,6 +1,5 @@
 """Fixtures for CLI tests: MinIO, a controllable clock, the API's stores."""
 
-import os
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
@@ -23,10 +22,9 @@ from fake_source.lake import (
 )
 from foz_bronze.parquet import BronzeParquet
 from foz_lake import LakeClient
-from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import sync_playwright
 from psycopg import Connection
 from redis.asyncio import from_url
+from services import require
 
 
 @pytest.fixture(scope="session")
@@ -67,16 +65,7 @@ def source(db: Connection[Any]) -> Iterator[str]:
 
 @pytest.fixture(scope="session")
 def chromium() -> None:
-    with sync_playwright() as playwright:
-        try:
-            playwright.chromium.launch().close()
-        except PlaywrightError as error:
-            reason = (
-                "Chromium is not installed; run `uv run playwright install chromium`"
-            )
-            if os.environ.get("CI") == "true":
-                pytest.fail(reason + f": {error}")
-            pytest.skip(reason)
+    require("chromium")
 
 
 @pytest.fixture

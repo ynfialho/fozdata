@@ -78,6 +78,8 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | Every `hot_window` declares `null_is_hot`; a missing value fails registry loading | `HotWindow` and `DatasetSpec` validation in `foz_datasets/registry.py`; `packages/foz_datasets/tests/test_registry.py` |
 | Every gold registry key column is `not_null`, and `unique` (or `unique_combination` on a composite key) | `tests/test_gold_contracts.py` |
 | Tests never touch external networks | `--block-network` in `pyproject.toml` addopts |
+| Integration tests reach compose services only through `require(service)`, which fails with the service, host, port and variable named (skips only with `FOZ_ALLOW_SERVICE_SKIP=1`, never in CI); a 403 or clock skew from the lake always fails | semgrep `pytest-skip-outside-services`; `tests/fixtures/services.py`; `tests/test_services.py` |
+| No `LUME_*` variable is left in the environment or `.env`; `Settings` names it and says to rename it to `FOZ_*` | `Settings` in `packages/foz_common/src/foz_common/settings.py`; `packages/foz_common/tests/test_settings.py` |
 | Rules only get stricter: a new lint, type or semgrep rule lands in the PR that fixes every existing violation | docs only |
 | Never disable a rule to make a check pass; a per-file ignore needs a justification in the PR body | docs only |
 

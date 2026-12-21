@@ -38,7 +38,7 @@ def lake_root() -> str:
 
 
 def minio_lake() -> Iterator[LakeClient]:
-    """Yield a client of the local MinIO; skip, or fail in CI, when it is down."""
+    """Yield a client of the local MinIO; fail with the cause when it is unusable."""
     with pytest.MonkeyPatch.context() as patch:
         yield connect_minio(minio_settings(patch))
 
