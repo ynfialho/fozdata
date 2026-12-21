@@ -23,12 +23,16 @@ sync columns, with ``row_hash``. Publishing turns them into changes:
    same Postgres transaction, the batch rows inside the hot window, or whose
    key is already in Postgres, are upserted where ``row_hash`` or
    ``deleted_at`` differ, and the row_id sequence is raised to the counter so
-   the Postgres-target gold build never hands out a published id.
+   the Postgres-target gold build never hands out a published id. The batch
+   id, its base and counter go to the ``_foz_publish_batches`` log of the
+   dataset's schema in that transaction too, so a batch with only cold rows
+   still leaves proof that it committed. The hot window is measured from the
+   stamp's date in the configured timezone.
 5. After the commit the batch record marks it committed. When the transaction
    fails before the commit, the record marks it abandoned. A staging file left
    without a record (a crash, or a failed commit) blocks the next publish
-   until ``--resolve`` checks Postgres for the batch's stamp and records the
-   outcome.
+   until ``--resolve``, under the same table lock, looks the batch up in the
+   log and records the outcome.
 
 A run with nothing to change writes nothing, so replaying the same candidates
 is a no-op.
@@ -43,6 +47,7 @@ from datetime import date, datetime
 from pathlib import Path
 from string import Template
 from typing import IO, Any, Protocol
+from zoneinfo import ZoneInfo
 
 import click
 import duckdb
@@ -82,6 +87,8 @@ SYNC_COLUMNS = (ROW_ID, UPDATED_AT, DELETED_AT)
 INCOMING = "foz_publish_incoming"
 STAGED_ROWS = "foz_publish_rows"
 LAKE_LATEST = "foz_publish_lake_latest"
+BATCH_LOG = "_foz_publish_batches"
+DEFAULT_TIMEZONE: str = Settings.model_fields["timezone"].default
 
 logger = get_logger(__name__)
 
@@ -157,6 +164,7 @@ class Stores:
     url: Callable[[str], str]
     new_id: Callable[[], str] = new_lake_id
     root: str = ""
+    timezone: str = DEFAULT_TIMEZONE
 
 
 def _ident(name: str) -> str:
@@ -180,6 +188,11 @@ def _match(left: str, right: str, columns: Sequence[str]) -> str:
 def _chunks(stream: IO[bytes]) -> Iterator[bytes]:
     while chunk := stream.read(CHUNK_BYTES):
         yield chunk
+
+
+def local_date(stamp: datetime, timezone: str) -> date:
+    """Return the date of ``stamp`` in ``timezone``, the day the hot window uses."""
+    return stamp.astimezone(ZoneInfo(timezone)).date()
 
 
 def hot_condition(spec: DatasetSpec, today: date, alias: str) -> str:
@@ -207,6 +220,7 @@ class Publisher:
         self.sequence = sql.Identifier(
             spec.schema_name, f"{spec.table_name}_{ROW_ID}_seq"
         )
+        self.batch_log = sql.Identifier(spec.schema_name, BATCH_LOG)
 
     @property
     def duck(self) -> duckdb.DuckDBPyConnection:
@@ -225,10 +239,11 @@ class Publisher:
         if pending:
             msg = (
                 f"staging batches {', '.join(pending)} of {self.spec.name} have no "
-                "record: the publish that wrote them stopped before it knew whether "
-                "Postgres committed. Run `foz publish "
-                f"{self.spec.name} --resolve {pending[0]}` to record the outcome; "
-                "staging files are never deleted."
+                "record yet: a publish may still be running, so wait and retry. "
+                "If no publish is running, the one that wrote them stopped before "
+                "it knew whether Postgres committed; run `foz publish "
+                f"{self.spec.name} --resolve {pending[0]}` to record the outcome. "
+                "Staging files are never deleted."
             )
             raise UncommittedBatchError(msg)
         return records
@@ -335,18 +350,13 @@ class Publisher:
         return self.duck.sql(query).to_arrow_table().schema
 
     def _copy_in(self, table: str, query: sql.Composed, params: Sequence[Any]) -> None:
-        schema = self._schema(_sql("select * from $table", table=table))
-        types: list[pa.DataType] = list(schema.types)
+        names = self._schema(_sql("select * from $table", table=table)).names
         with self.postgres.cursor(name="foz_publish") as cursor:
             cursor.execute(query, list(params))
             while rows := cursor.fetchmany(FETCH_ROWS):
                 columns = list(zip(*rows, strict=True))
                 batch = pa.Table.from_arrays(
-                    [
-                        pa.array(values, kind)
-                        for values, kind in zip(columns, types, strict=True)
-                    ],
-                    schema=schema,
+                    [pa.array(values) for values in columns], names=names
                 )
                 self.duck.register(INCOMING, batch)
                 self.duck.execute(
@@ -590,7 +600,7 @@ class Publisher:
 
     def _upsert(self, columns: Sequence[str], stamp: datetime) -> int:
         selected = ", ".join(f"b.{_ident(c)}" for c in columns)
-        hot = hot_condition(self.spec, stamp.date(), "b")
+        hot = hot_condition(self.spec, local_date(stamp, self.stores.timezone), "b")
         rows = self.duck.execute(
             _sql(
                 "select $selected from batch b where $hot or exists "
@@ -636,6 +646,27 @@ class Publisher:
             )
         )
         return max(cursor.rowcount, 0)
+
+    def _ensure_batch_log(self) -> None:
+        self.postgres.execute(
+            sql.SQL(
+                "create table if not exists {} (batch_id text primary key, "
+                "dataset text not null, base text, last_row_id bigint not null, "
+                "rows bigint not null, published_at timestamptz not null)"
+            ).format(self.batch_log)
+        )
+
+    def _log_batch(
+        self, result: PublishResult, rows: int, base: str | None, stamp: datetime
+    ) -> None:
+        self._ensure_batch_log()
+        self.postgres.execute(
+            sql.SQL(
+                "insert into {} (batch_id, dataset, base, last_row_id, rows, "
+                "published_at) values (%s, %s, %s, %s, %s, %s)"
+            ).format(self.batch_log),
+            (result.batch_id, self.spec.name, base, result.last_row_id, rows, stamp),
+        )
 
     def _raise_sequence(self, last_row_id: int) -> None:
         if last_row_id > self._sequence_value():
@@ -691,6 +722,7 @@ class Publisher:
                     staged = result
                     result = replace(result, postgres_rows=self._upsert(columns, stamp))
                     self._raise_sequence(result.last_row_id)
+                    self._log_batch(result, rows, base, stamp)
                 finished = True
         except BaseException:
             if staged is not None and staged.batch_id is not None and not finished:
@@ -753,38 +785,46 @@ class Publisher:
     def resolve(self, batch_id: str) -> Status:
         """Record whether the uncommitted staging batch ``batch_id`` committed.
 
-        The batch committed when the Postgres table holds a row whose
-        ``updated_at`` is the batch's stamp; otherwise it is recorded abandoned
-        and the next publish stages its changes again.
+        The batch committed when the batch log in the dataset's Postgres schema,
+        written inside the publish transaction, holds ``batch_id``; otherwise it
+        is recorded abandoned and the next publish stages its changes again.
+        The table lock is taken first, so a publish still in flight finishes
+        before the log is read.
         """
         stores = self.stores
-        records = batch_records(stores.lake, self.spec.name, stores.root)
-        pending = uncommitted_batches(stores.lake, self.spec.name, records, stores.root)
-        if batch_id not in pending:
-            msg = f"{batch_id} is not an uncommitted staging batch of {self.spec.name}"
-            raise PublishError(msg)
         self.duck.execute("set timezone = 'UTC'")
         url = stores.url(f"{stores.root}{staging_key(self.spec.name, batch_id)}")
+        with self.postgres.transaction():
+            self._begin()
+            records = batch_records(stores.lake, self.spec.name, stores.root)
+            pending = uncommitted_batches(
+                stores.lake, self.spec.name, records, stores.root
+            )
+            if batch_id not in pending:
+                msg = (
+                    f"{batch_id} is not an uncommitted staging batch of "
+                    f"{self.spec.name}"
+                )
+                raise PublishError(msg)
+            self._ensure_batch_log()
+            logged = self.postgres.execute(
+                sql.SQL(
+                    "select base, last_row_id, rows from {} where batch_id = %s"
+                ).format(self.batch_log),
+                (batch_id,),
+            ).fetchone()
+        if logged is not None:
+            base = None if logged[0] is None else str(logged[0])
+            self._record(batch_id, COMMITTED, int(logged[1]), int(logged[2]), base)
+            return COMMITTED
         row = self.duck.execute(
-            "select max(updated_at), coalesce(max(row_id), 0), count(*) "
-            "from read_parquet(?)",
-            [url],
+            "select coalesce(max(row_id), 0), count(*) from read_parquet(?)", [url]
         ).fetchone()
-        if row is None or row[0] is None:
-            msg = f"staging batch {batch_id} of {self.spec.name} holds no rows"
-            raise PublishError(msg)
-        stamp, top, rows = row[0], int(row[1]), int(row[2])
-        found = self.postgres.execute(
-            sql.SQL("select exists (select 1 from {} where updated_at = %s)").format(
-                self.table
-            ),
-            (stamp,),
-        ).fetchone()
-        status: Status = COMMITTED if found is not None and found[0] else ABANDONED
+        top, rows = (0, 0) if row is None else (int(row[0]), int(row[1]))
         last_row_id = max([top, *(record.last_row_id for record in records)])
         base = records[-1].batch_id if records else None
-        self._record(batch_id, status, last_row_id, rows, base)
-        return status
+        self._record(batch_id, ABANDONED, last_row_id, rows, base)
+        return ABANDONED
 
 
 DuckFactory = Callable[[Settings], duckdb.DuckDBPyConnection]
@@ -869,6 +909,7 @@ def publish_command(
                 url=lambda key: lake_url(settings, key),
                 new_id=used.new_id,
                 root=root,
+                timezone=settings.timezone,
             )
             publisher = Publisher(spec, stores)
             try:

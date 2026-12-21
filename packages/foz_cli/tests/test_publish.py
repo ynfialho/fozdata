@@ -6,12 +6,15 @@ rows, sequences or batch records.
 """
 
 import json
+import threading
+import time
 import uuid
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import duckdb
 import pytest
@@ -19,6 +22,7 @@ from click.testing import CliRunner
 from fake_source.database import connect_postgres
 from fake_source.lake import minio_settings
 from foz_cli.publish import (
+    BATCH_LOG,
     ConcurrentPublishError,
     MassDeleteError,
     Publisher,
@@ -29,6 +33,7 @@ from foz_cli.publish import (
     Stores,
     UncommittedBatchError,
     hot_condition,
+    local_date,
     publish_command,
 )
 from foz_cli.transform import PREFIX_VARIABLE, new_lake_id
@@ -43,6 +48,7 @@ from foz_lake.history import (
     batch_records,
     staging_batches,
     staging_key,
+    uncommitted_batches,
     write_batch_record,
 )
 from psycopg import Connection, sql
@@ -211,18 +217,24 @@ class Scene:
 
 
 def create_table(
-    db: Connection[Any], name: str, *, strict_label: bool, lean: bool = False
+    db: Connection[Any],
+    name: str,
+    *,
+    strict_label: bool,
+    lean: bool = False,
+    label_type: Literal["text", "numeric"] = "text",
 ) -> None:
     table = sql.Identifier("gold", name)
     db.execute("create schema if not exists gold")
     db.execute(
         sql.SQL(
-            "create table {} (item_id text, label text {}, event_date date, "
+            "create table {} (item_id text, label {} {}, event_date date, "
             "source_name text, source_record_id text, {} row_hash text, "
             "row_id bigint not null, updated_at timestamptz not null, "
             "deleted_at timestamptz)"
         ).format(
             table,
+            sql.SQL(label_type),
             sql.SQL("not null" if strict_label else ""),
             sql.SQL("" if lean else "run_id text,"),
         )
@@ -252,13 +264,14 @@ def build_scene(
     *,
     strict_label: bool = False,
     lean: bool = False,
+    label_type: Literal["text", "numeric"] = "text",
 ) -> Iterator[Scene]:
     name = f"p{uuid.uuid4().hex[:12]}"
     lake = request.getfixturevalue("minio")
     settings = request.getfixturevalue("settings")
     db = request.getfixturevalue("db")
     tmp_path = request.getfixturevalue("tmp_path")
-    create_table(db, name, strict_label=strict_label, lean=lean)
+    create_table(db, name, strict_label=strict_label, lean=lean, label_type=label_type)
     try:
         yield Scene(
             spec=make_spec(name, window),
@@ -292,6 +305,43 @@ def strict(request: pytest.FixtureRequest) -> Iterator[Scene]:
 @pytest.fixture
 def lean(request: pytest.FixtureRequest) -> Iterator[Scene]:
     yield from build_scene(request, None, lean=True)
+
+
+@pytest.fixture
+def numeric(request: pytest.FixtureRequest) -> Iterator[Scene]:
+    yield from build_scene(request, None, label_type="numeric")
+
+
+class CrashingPublisher(Publisher):
+    """Dies after the Postgres commit, before the committed record is written."""
+
+    def _record(
+        self,
+        batch_id: str,
+        status: str,
+        last_row_id: int,
+        rows: int,
+        base: str | None,
+    ) -> None:
+        if status == COMMITTED:
+            msg = "crashed after the commit"
+            raise RuntimeError(msg)
+        super()._record(batch_id, ABANDONED, last_row_id, rows, base)
+
+
+def crash(scene: Scene, rows: Sequence[Row]) -> str:
+    scene.candidates(rows)
+    with connect(scene.settings) as duck:
+        publisher = CrashingPublisher(scene.spec, scene.stores(duck))
+        with pytest.raises(RuntimeError, match="crashed"):
+            publisher.publish(allow_mass_delete=True)
+    (batch_id,) = uncommitted_batches(
+        scene.lake,
+        scene.spec.name,
+        batch_records(scene.lake, scene.spec.name, scene.root),
+        scene.root,
+    )
+    return batch_id
 
 
 def many(count: int) -> list[Row]:
@@ -496,21 +546,64 @@ def test_history_files_are_known_versions(scene: Scene) -> None:
 
 
 def test_an_uncommitted_batch_blocks_until_resolved(scene: Scene) -> None:
-    first = scene.publish([("a", "one", recent())])
-    assert first.batch_id is not None
-    orphan = new_lake_id()
-    copied = scene.lake.get_bytes(
-        f"{scene.root}{staging_key(scene.spec.name, first.batch_id)}"
-    )
-    scene.lake.put_bytes(f"{scene.root}{staging_key(scene.spec.name, orphan)}", copied)
+    scene.publish([("a", "one", recent())])
+    orphan = crash(scene, [("a", "one", recent()), ("b", "two", recent())])
 
-    with pytest.raises(UncommittedBatchError, match=orphan):
-        scene.publish([("a", "one", recent())])
+    with pytest.raises(UncommittedBatchError, match="may still be running"):
+        scene.publish()
 
     assert scene.resolve(orphan) == COMMITTED
+    records = batch_records(scene.lake, scene.spec.name, scene.root)
+    assert (records[-1].batch_id, records[-1].last_row_id) == (orphan, TWO)
     assert scene.publish().batch_id is None
     with pytest.raises(PublishError, match="not an uncommitted"):
         scene.resolve(orphan)
+
+
+def test_resolve_finds_a_committed_batch_of_cold_rows_only(scene: Scene) -> None:
+    orphan = crash(scene, [("cold", "c", recent(800))])
+    assert scene.rows() == {}
+
+    assert scene.resolve(orphan) == COMMITTED
+
+    assert scene.publish().batch_id is None
+    again = scene.publish([("cold", "c", recent(800)), ("new", "n", recent(800))])
+    assert again.batch_id is not None
+    assert scene.staged(again.batch_id) == [("new", TWO, "n", False)]
+
+
+def test_resolve_waits_for_a_publish_still_in_flight(scene: Scene) -> None:
+    first = scene.publish([("a", "one", recent())])
+    assert first.batch_id is not None
+    orphan = new_lake_id()
+    scene.lake.put_bytes(
+        f"{scene.root}{staging_key(scene.spec.name, orphan)}",
+        scene.lake.get_bytes(
+            f"{scene.root}{staging_key(scene.spec.name, first.batch_id)}"
+        ),
+    )
+    outcome: list[str] = []
+    with connect_postgres() as holder:
+        with holder.transaction():
+            holder.execute(
+                sql.SQL("lock table {} in share row exclusive mode").format(scene.table)
+            )
+            worker = threading.Thread(
+                target=lambda: outcome.append(scene.resolve(orphan))
+            )
+            worker.start()
+            time.sleep(1)
+            assert worker.is_alive()
+            holder.execute(
+                sql.SQL(
+                    "insert into {} (batch_id, dataset, base, last_row_id, rows, "
+                    "published_at) values (%s, %s, %s, 1, 1, now())"
+                ).format(sql.Identifier("gold", BATCH_LOG)),
+                (orphan, scene.spec.name, first.batch_id),
+            )
+        worker.join(timeout=30)
+
+    assert outcome == [COMMITTED]
 
 
 def test_resolve_records_a_batch_postgres_never_saw_as_abandoned(
@@ -607,7 +700,7 @@ def test_the_command_publishes_and_prints_the_result(
     )
     resolved = runner.invoke(command, [scene.spec.name, "--resolve", orphan])
     assert resolved.exit_code == 0, resolved.output
-    assert "recorded committed" in resolved.output
+    assert "recorded abandoned" in resolved.output
 
 
 class RacingPublisher(Publisher):
@@ -705,3 +798,51 @@ def test_a_key_postgres_holds_under_another_row_id_fails_loudly(
 
     assert scene.rows() == before
     assert staging_batches(scene.lake, scene.spec.name, scene.root) == []
+
+
+class StampedPublisher(Publisher):
+    """Publishes at a fixed Postgres stamp."""
+
+    def __init__(self, spec: DatasetSpec, stores: Stores, stamp: datetime) -> None:
+        super().__init__(spec, stores)
+        self.stamp = stamp
+
+    def _begin(self) -> datetime:
+        super()._begin()
+        return self.stamp
+
+
+def test_the_hot_window_follows_the_local_date_near_midnight(scene: Scene) -> None:
+    stamp = datetime(2027, 1, 1, 1, 0, tzinfo=UTC)
+    assert local_date(stamp, "America/Sao_Paulo") == date(2026, 12, 31)
+    scene.candidates(
+        [("oldest", "x", date(2025, 12, 15)), ("older", "y", date(2025, 11, 30))]
+    )
+
+    with connect(scene.settings) as duck:
+        result = StampedPublisher(scene.spec, scene.stores(duck), stamp).publish()
+
+    assert result.inserted == TWO
+    assert sorted(scene.rows()) == ["oldest"]
+
+
+def test_postgres_values_are_cast_to_the_candidate_types(numeric: Scene) -> None:
+    numeric.db.execute(
+        sql.SQL(
+            "insert into {} (item_id, label, event_date, source_name, "
+            "source_record_id, run_id, row_hash, row_id, updated_at) values "
+            "('a', 12.5, null, 'fake', 'a', 'r0', 'h', %s, "
+            "now() - interval '1 day')"
+        ).format(numeric.table),
+        (SEEDED_ID,),
+    )
+
+    result = numeric.publish([("b", "7", recent())], allow_mass_delete=True)
+
+    assert (result.inserted, result.deleted) == (1, 1)
+    assert numeric.rows()["a"][1] == Decimal("12.5")
+    assert result.batch_id is not None
+    assert numeric.staged(result.batch_id) == [
+        ("a", SEEDED_ID, "12.5", True),
+        ("b", SEEDED_ID + 1, "7", False),
+    ]
