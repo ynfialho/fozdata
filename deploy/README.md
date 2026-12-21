@@ -149,7 +149,9 @@ manifest:
 - It stops the services listed under `retired`: it removes their latest
   deployment and their cron schedule, and keeps the service. Deleting a
   retired service needs a human decision.
-- It never deletes anything.
+- It never deletes anything, in Railway or in the lake bucket. The only
+  deleting command is `foz lake gc`, which deletes superseded silver and gold
+  run folders older than the minimum age and nothing else.
 - It sets a secret only when Railway does not have it yet. The value comes from
   an environment variable of the same name or, with `--secrets-stdin`, from a
   `KEY=VALUE` line on stdin, and is never printed. Without the flag, stdin is
@@ -341,7 +343,9 @@ To run a cron job outside its schedule, use *Run now* in the dashboard or the
    `T21` change entirely, run `railway down --service web --environment <env>
    --yes`, then redeploy the commit before it; the `web` service can stay, idle,
    and costs nothing while it has no deployment.
-5. **Lake:** the lake is append-only. A bad ingest run is replaced by running
+5. **Lake:** the lake never deletes anything, with one exception: `foz lake gc`
+   deletes superseded silver and gold run folders older than the minimum age
+   (`--min-age-days`, at least 1, default 7) and nothing else. A bad ingest run is replaced by running
    `foz ingest --force` for the affected partitions. Readers use the latest
    complete run.
 

@@ -42,6 +42,10 @@ SEMGREP_CASES: dict[str, tuple[str, str]] = {
         "packages/foz_lake/src/foz_lake/client.py",
         "delete-in-foz-lake",
     ),
+    "semgrep_lake_delete_beside_retention.py": (
+        "packages/foz_lake/src/foz_lake/retention_sweep.py",
+        "delete-in-foz-lake",
+    ),
     "semgrep_cpf_identifier.py": (
         "packages/foz_datasets/src/foz_datasets/fields.py",
         "cpf-identifier",
@@ -66,6 +70,10 @@ SEMGREP_CASES: dict[str, tuple[str, str]] = {
         "packages/foz_api/src/foz_api/core/sql/page.sql",
         "offset-in-foz-api-sql-file",
     ),
+}
+
+SEMGREP_ALLOWED: dict[str, str] = {
+    "semgrep_lake_delete_retention.py": "packages/foz_lake/src/foz_lake/retention.py",
 }
 
 IMPORTLINTER_CASES: dict[str, tuple[str, str]] = {
@@ -250,7 +258,12 @@ def place(example: str, root: Path, relative: str) -> Path:
 
 
 def test_every_example_is_mapped_to_a_rule() -> None:
-    mapped = SEMGREP_CASES.keys() | IMPORTLINTER_CASES.keys() | COMMENT_CASES.keys()
+    mapped = (
+        SEMGREP_CASES.keys()
+        | SEMGREP_ALLOWED.keys()
+        | IMPORTLINTER_CASES.keys()
+        | COMMENT_CASES.keys()
+    )
     on_disk = {path.name for path in EXAMPLES.iterdir() if path.is_file()}
     assert on_disk == mapped
 
@@ -318,6 +331,8 @@ def semgrep_findings(
     root = tmp_path_factory.mktemp("semgrep")
     for example, (relative, _) in SEMGREP_CASES.items():
         place(example, root, relative)
+    for example, relative in SEMGREP_ALLOWED.items():
+        place(example, root, relative)
     result = subprocess.run(
         [str(SEMGREP), "--config", str(REPO / ".semgrep"), "--json", "--quiet", "."],
         cwd=root,
@@ -348,6 +363,13 @@ def test_semgrep_rule_fails_on_example(
     found = semgrep_findings.get(relative, set())
     assert {found_rule for found_rule, _ in found} == {rule}
     assert {line for _, line in found} == expected_lines(example)
+
+
+@pytest.mark.parametrize("example", sorted(SEMGREP_ALLOWED))
+def test_semgrep_allows_example(
+    example: str, semgrep_findings: dict[str, set[tuple[str, int]]]
+) -> None:
+    assert semgrep_findings.get(SEMGREP_ALLOWED[example], set()) == set()
 
 
 def importlinter_tree(root: Path) -> Path:

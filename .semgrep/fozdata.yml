@@ -37,11 +37,15 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      The lake never deletes: foz_lake exposes put, get and list only. Do not
-      define or call delete, remove, unlink, rmtree, rm or purge.
+      The lake never deletes, except retention (foz lake gc), which removes
+      superseded silver and gold run folders and lives only in
+      foz_lake/retention.py. Anywhere else in foz_lake, do not define or call
+      delete, remove, unlink, rmtree, rm or purge.
     paths:
       include:
         - "**/foz_lake/**"
+      exclude:
+        - "packages/foz_lake/src/foz_lake/retention.py"
     patterns:
       - pattern-either:
           - pattern: |
