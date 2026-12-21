@@ -14,6 +14,10 @@ sync columns, with ``row_hash``. Publishing turns them into changes:
    New keys get row_ids above the counter, which starts at the highest of the
    last batch record, the Postgres row_id sequence and every known row_id, so
    no existing id changes and none is reused.
+   Once the Postgres table lock is held the batch records and staging files
+   are read again; a batch another publish wrote meanwhile aborts the run.
+   Candidates with a null key column abort, and so does a batch row whose
+   key Postgres holds under another row_id: row_ids are never rewritten.
 3. Deleting more than 5% of the live keys aborts unless allowed.
 4. The batch is written to ``staging/<dataset>/<batch_id>.parquet``. In the
    same Postgres transaction, the batch rows inside the hot window, or whose
@@ -58,6 +62,7 @@ from foz_lake.history import (
     batch_records,
     history_keys,
     history_latest,
+    staging_batches,
     staging_key,
     uncommitted_batches,
     write_batch_record,
@@ -91,6 +96,14 @@ class UncommittedBatchError(PublishError):
 
 class MassDeleteError(PublishError):
     """Raised when a batch would delete more of the live keys than allowed."""
+
+
+class ConcurrentPublishError(PublishError):
+    """Raised when another publish of the dataset ran while this one waited."""
+
+
+class RowIdMismatchError(PublishError):
+    """Raised when the lake and Postgres hold one key under different row_ids."""
 
 
 class PublishLake(Protocol):
@@ -220,6 +233,19 @@ class Publisher:
             raise UncommittedBatchError(msg)
         return records
 
+    def _confirm(self, records: Sequence[BatchRecord]) -> None:
+        stores = self.stores
+        fresh = batch_records(stores.lake, self.spec.name, stores.root)
+        staged = staging_batches(stores.lake, self.spec.name, stores.root)
+        known = {record.batch_id for record in records}
+        if fresh != list(records) or not known.issuperset(staged):
+            msg = (
+                f"another publish of {self.spec.name} wrote a batch while this one "
+                "waited for the table lock; rerun `foz publish "
+                f"{self.spec.name}` so it diffs against that batch"
+            )
+            raise ConcurrentPublishError(msg)
+
     def _scalar(self, query: str, params: Sequence[Any] = ()) -> Any:
         row = self.duck.execute(query, list(params)).fetchone()
         return None if row is None else row[0]
@@ -267,6 +293,18 @@ class Publisher:
         )
         if repeated:
             msg = f"gold candidates of {self.spec.name} repeat {repeated} key(s)"
+            raise PublishError(msg)
+        nulls = self._scalar(
+            _sql(
+                "select count(*) from candidates where $null",
+                null=" or ".join(f"{_ident(c)} is null" for c in self.key),
+            )
+        )
+        if nulls:
+            msg = (
+                f"gold candidates of {self.spec.name} have {nulls} row(s) with a null "
+                f"primary key column of {self.key}"
+            )
             raise PublishError(msg)
         return columns
 
@@ -438,7 +476,12 @@ class Publisher:
         return max(known, recorded, self._sequence_value())
 
     def _build_batch(
-        self, stamp: datetime, top: int, candidates: Sequence[str], lake: Sequence[str]
+        self,
+        stamp: datetime,
+        top: int,
+        candidates: Sequence[str],
+        lake: Sequence[str],
+        postgres: Sequence[str],
     ) -> tuple[int, int, int]:
         self.duck.execute(
             _sql(
@@ -478,11 +521,11 @@ class Publisher:
             ),
             [stamp, stamp],
         )
-        self._delete_postgres_rows(stamp, candidates)
+        self._delete_postgres_rows(stamp, [c for c in candidates if c in postgres])
         deleted = int(self._scalar("select count(*) from batch")) - changed - inserted
         return inserted, changed, deleted
 
-    def _delete_postgres_rows(self, stamp: datetime, candidates: Sequence[str]) -> None:
+    def _delete_postgres_rows(self, stamp: datetime, shared: Sequence[str]) -> None:
         row_ids = [
             int(row[0])
             for row in self.duck.execute(
@@ -498,14 +541,14 @@ class Publisher:
             _sql(
                 "create or replace temp table pg_gone as "
                 "select $columns, null::bigint as row_id from candidates limit 0",
-                columns=", ".join(_ident(c) for c in candidates),
+                columns=", ".join(_ident(c) for c in shared),
             )
         )
         query = sql.SQL("select {columns}, row_id from {table} where row_id = any(%s)")
         self._copy_in(
             "pg_gone",
             query.format(
-                columns=sql.SQL(", ").join(sql.Identifier(c) for c in candidates),
+                columns=sql.SQL(", ").join(sql.Identifier(c) for c in shared),
                 table=self.table,
             ),
             [row_ids],
@@ -515,6 +558,23 @@ class Publisher:
             "?::timestamptz as deleted_at from pg_gone g",
             [stamp, stamp],
         )
+
+    def _check_row_ids(self) -> None:
+        row = self.duck.execute(
+            _sql(
+                "select count(*), min($first) from batch b join pg_known p on $match "
+                "where p.row_id is distinct from b.row_id",
+                first=f"b.{_ident(self.key[0])}",
+                match=_match("p", "b", self.key),
+            )
+        ).fetchone()
+        if row is not None and row[0]:
+            msg = (
+                f"{row[0]} key(s) of {self.spec.name} have one row_id in Postgres and "
+                f"another in the lake (first {self.key[0]} {row[1]!r}); publishing "
+                "never rewrites row_ids, so repair the table or the lake first"
+            )
+            raise RowIdMismatchError(msg)
 
     def _stage(self, batch_id: str) -> None:
         stores = self.stores
@@ -617,8 +677,13 @@ class Publisher:
             with self.postgres.transaction():
                 columns = self._postgres_columns(candidates)
                 stamp = self._begin()
+                self._confirm(records)
                 result = self._diff(
-                    records, candidates, stamp, allow_mass_delete=allow_mass_delete
+                    records,
+                    candidates,
+                    columns,
+                    stamp,
+                    allow_mass_delete=allow_mass_delete,
                 )
                 if result.batch_id is not None:
                     rows = int(self._scalar("select count(*) from batch"))
@@ -660,6 +725,7 @@ class Publisher:
         self,
         records: Sequence[BatchRecord],
         candidates: Sequence[str],
+        postgres: Sequence[str],
         stamp: datetime,
         *,
         allow_mass_delete: bool,
@@ -669,7 +735,10 @@ class Publisher:
         self._known()
         self._guard(allow_mass_delete=allow_mass_delete)
         top = self._counter(records)
-        inserted, changed, deleted = self._build_batch(stamp, top, candidates, lake)
+        inserted, changed, deleted = self._build_batch(
+            stamp, top, candidates, lake, postgres
+        )
+        self._check_row_ids()
         changes = inserted + changed + deleted
         return PublishResult(
             dataset=self.spec.name,

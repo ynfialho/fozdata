@@ -19,11 +19,13 @@ from click.testing import CliRunner
 from fake_source.database import connect_postgres
 from fake_source.lake import minio_settings
 from foz_cli.publish import (
+    ConcurrentPublishError,
     MassDeleteError,
     Publisher,
     PublishError,
     PublishResult,
     PublishTools,
+    RowIdMismatchError,
     Stores,
     UncommittedBatchError,
     hot_condition,
@@ -37,9 +39,11 @@ from foz_lake.duckdb import connect, lake_url
 from foz_lake.history import (
     ABANDONED,
     COMMITTED,
+    BatchRecord,
     batch_records,
     staging_batches,
     staging_key,
+    write_batch_record,
 )
 from psycopg import Connection, sql
 
@@ -52,7 +56,7 @@ SEEDED_ID = 5
 SEQUENCE_START = 40
 
 HISTORY_ROW_ID = 7
-Row = tuple[str, str | None, date | None]
+Row = tuple[str | None, str | None, date | None]
 CANDIDATE_COLUMNS = (
     "select item_id, label, event_date, 'fake' as source_name, "
     "item_id as source_record_id, 'r1' as run_id, "
@@ -206,16 +210,22 @@ class Scene:
         )
 
 
-def create_table(db: Connection[Any], name: str, *, strict_label: bool) -> None:
+def create_table(
+    db: Connection[Any], name: str, *, strict_label: bool, lean: bool = False
+) -> None:
     table = sql.Identifier("gold", name)
     db.execute("create schema if not exists gold")
     db.execute(
         sql.SQL(
             "create table {} (item_id text, label text {}, event_date date, "
-            "source_name text, source_record_id text, run_id text, row_hash text, "
+            "source_name text, source_record_id text, {} row_hash text, "
             "row_id bigint not null, updated_at timestamptz not null, "
             "deleted_at timestamptz)"
-        ).format(table, sql.SQL("not null" if strict_label else ""))
+        ).format(
+            table,
+            sql.SQL("not null" if strict_label else ""),
+            sql.SQL("" if lean else "run_id text,"),
+        )
     )
     db.execute(
         sql.SQL("create unique index on {} (item_id)").format(table),
@@ -241,13 +251,14 @@ def build_scene(
     window: HotWindow | None,
     *,
     strict_label: bool = False,
+    lean: bool = False,
 ) -> Iterator[Scene]:
     name = f"p{uuid.uuid4().hex[:12]}"
     lake = request.getfixturevalue("minio")
     settings = request.getfixturevalue("settings")
     db = request.getfixturevalue("db")
     tmp_path = request.getfixturevalue("tmp_path")
-    create_table(db, name, strict_label=strict_label)
+    create_table(db, name, strict_label=strict_label, lean=lean)
     try:
         yield Scene(
             spec=make_spec(name, window),
@@ -276,6 +287,11 @@ def cold_nulls(request: pytest.FixtureRequest) -> Iterator[Scene]:
 @pytest.fixture
 def strict(request: pytest.FixtureRequest) -> Iterator[Scene]:
     yield from build_scene(request, None, strict_label=True)
+
+
+@pytest.fixture
+def lean(request: pytest.FixtureRequest) -> Iterator[Scene]:
+    yield from build_scene(request, None, lean=True)
 
 
 def many(count: int) -> list[Row]:
@@ -592,3 +608,100 @@ def test_the_command_publishes_and_prints_the_result(
     resolved = runner.invoke(command, [scene.spec.name, "--resolve", orphan])
     assert resolved.exit_code == 0, resolved.output
     assert "recorded committed" in resolved.output
+
+
+class RacingPublisher(Publisher):
+    """Writes a rival batch right after the table lock is taken."""
+
+    def __init__(self, scene: Scene, stores: Stores, *, with_record: bool) -> None:
+        super().__init__(scene.spec, stores)
+        self.scene = scene
+        self.with_record = with_record
+        self.rival = new_lake_id()
+
+    def _begin(self) -> datetime:
+        stamp = super()._begin()
+        scene = self.scene
+        (base,) = staging_batches(scene.lake, scene.spec.name, scene.root)
+        scene.lake.put_bytes(
+            f"{scene.root}{staging_key(scene.spec.name, self.rival)}",
+            scene.lake.get_bytes(f"{scene.root}{staging_key(scene.spec.name, base)}"),
+        )
+        if self.with_record:
+            write_batch_record(
+                scene.lake,
+                BatchRecord(self.rival, scene.spec.name, COMMITTED, 1, 1, base),
+                scene.root,
+            )
+        return stamp
+
+
+@pytest.mark.parametrize("with_record", [True, False])
+def test_a_batch_written_while_waiting_for_the_lock_aborts(
+    scene: Scene, *, with_record: bool
+) -> None:
+    first = scene.publish([("a", "one", recent())])
+    assert first.batch_id is not None
+    scene.candidates([("a", "one", recent()), ("b", "two", recent())])
+
+    with connect(scene.settings) as duck:
+        publisher = RacingPublisher(scene, scene.stores(duck), with_record=with_record)
+        with pytest.raises(ConcurrentPublishError, match="another publish"):
+            publisher.publish()
+
+    assert sorted(scene.rows()) == ["a"]
+    assert staging_batches(scene.lake, scene.spec.name, scene.root) == sorted(
+        [first.batch_id, publisher.rival]
+    )
+
+
+def test_a_null_key_in_the_candidates_is_rejected(scene: Scene) -> None:
+    with pytest.raises(PublishError, match="null primary key"):
+        scene.publish([("a", "one", recent()), (None, "two", recent())])
+
+    assert scene.rows() == {}
+    assert staging_batches(scene.lake, scene.spec.name, scene.root) == []
+
+
+def test_a_postgres_deletion_reads_only_the_columns_postgres_has(
+    lean: Scene,
+) -> None:
+    lean.db.execute(
+        sql.SQL(
+            "insert into {} (item_id, label, event_date, source_name, "
+            "source_record_id, row_hash, row_id, updated_at) values "
+            "('a', 'before', null, 'fake', 'a', 'h', %s, now() - interval '1 day')"
+        ).format(lean.table),
+        (SEEDED_ID,),
+    )
+
+    result = lean.publish([("b", "two", recent())], allow_mass_delete=True)
+
+    assert (result.inserted, result.changed, result.deleted) == (1, 0, 1)
+    rows = lean.rows()
+    assert rows["a"][0] == SEEDED_ID
+    assert rows["a"][4] is not None
+    assert result.batch_id is not None
+    assert lean.staged(result.batch_id) == [
+        ("a", SEEDED_ID, "before", True),
+        ("b", SEEDED_ID + 1, "two", False),
+    ]
+
+
+def test_a_key_postgres_holds_under_another_row_id_fails_loudly(
+    scene: Scene,
+) -> None:
+    path = scene.parquet([("h", "kept", recent())], "history", versions=True)
+    key = (
+        f"{scene.root}history/{scene.spec.name}/batch_month=2026-01/"
+        f"{new_lake_id()}.parquet"
+    )
+    scene.lake.put_bytes(key, path.read_bytes())
+    scene.seed("h", SEEDED_ID, "kept", recent())
+    before = scene.rows()
+
+    with pytest.raises(RowIdMismatchError, match="another in the lake"):
+        scene.publish([("h", "edited", recent())])
+
+    assert scene.rows() == before
+    assert staging_batches(scene.lake, scene.spec.name, scene.root) == []

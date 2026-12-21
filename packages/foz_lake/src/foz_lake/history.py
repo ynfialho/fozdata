@@ -64,6 +64,10 @@ _HISTORY_LATEST = Template(
 )
 
 
+class CorruptBatchRecordError(ValueError):
+    """Raised when a batch record exists but cannot be read."""
+
+
 class BatchStore(Protocol):
     """The lake operations batch records need."""
 
@@ -195,9 +199,12 @@ def _record(data: bytes, dataset: str, batch_id: str) -> BatchRecord:
 
 
 def batch_records(lake: BatchStore, dataset: str, root: str = "") -> list[BatchRecord]:
-    """Return every valid batch record of a dataset, oldest first.
+    """Return every batch record of a dataset, oldest first.
 
-    Records that cannot be read are logged and skipped.
+    Keys outside the record layout are skipped. A record at a batch key that
+    cannot be read raises CorruptBatchRecordError: its batch may have
+    committed, so neither its staging file nor its row_id counter can be
+    trusted until someone repairs it.
     """
     prefix = f"{root}{BATCHES}{_checked_dataset(dataset)}/"
     records: list[BatchRecord] = []
@@ -208,7 +215,8 @@ def batch_records(lake: BatchStore, dataset: str, root: str = "") -> list[BatchR
         try:
             records.append(_record(lake.get_bytes(key), dataset, batch_id))
         except (ValueError, KeyError, TypeError, AttributeError) as error:
-            logger.warning("skipping malformed batch record %s: %s", key, error)
+            msg = f"corrupt batch record {key}: {error}"
+            raise CorruptBatchRecordError(msg) from error
     return sorted(records, key=_batch_id)
 
 

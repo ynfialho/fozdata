@@ -10,6 +10,7 @@ from foz_lake.history import (
     ABANDONED,
     COMMITTED,
     BatchRecord,
+    CorruptBatchRecordError,
     batch_record_key,
     batch_records,
     history_keys,
@@ -25,7 +26,6 @@ B2 = f"{2:026d}"
 B3 = f"{3:026d}"
 ROOT = "root/"
 LAST_ROW_ID = 9
-MALFORMED = 3
 
 
 class MemoryLake:
@@ -101,20 +101,33 @@ def test_records_round_trip_and_mark_what_is_uncommitted() -> None:
         write_batch_record(lake, record(B1, ABANDONED), ROOT)
 
 
-def test_malformed_records_are_skipped(caplog: pytest.LogCaptureFixture) -> None:
+def test_keys_outside_the_record_layout_are_skipped() -> None:
     lake = MemoryLake()
     prefix = f"{ROOT}gold/_batches/items/"
-    lake.put_bytes(f"{prefix}{B1}.json", b"not json")
-    lake.put_bytes(f"{prefix}{B2}.json", record(B3).to_json())
-    lake.put_bytes(
-        f"{prefix}{B3}.json", record(B3).to_json().replace(b"committed", b"x")
-    )
     lake.put_bytes(f"{prefix}readme.json", b"{}")
+    lake.put_bytes(f"{prefix}{B1}.txt", b"x")
 
-    with caplog.at_level(logging.WARNING):
-        assert batch_records(lake, "items", ROOT) == []
+    assert batch_records(lake, "items", ROOT) == []
 
-    assert caplog.text.count("skipping malformed batch record") == MALFORMED
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"not json",
+        record(B3).to_json(),
+        record(B1).to_json().replace(b"committed", b"x"),
+        b"{}",
+    ],
+)
+def test_a_corrupt_record_fails_instead_of_reading_as_uncommitted(
+    data: bytes,
+) -> None:
+    lake = MemoryLake()
+    lake.put_bytes(f"{ROOT}staging/items/{B1}.parquet", b"x")
+    lake.put_bytes(f"{ROOT}gold/_batches/items/{B1}.json", data)
+
+    with pytest.raises(CorruptBatchRecordError, match="corrupt batch record"):
+        batch_records(lake, "items", ROOT)
 
 
 def test_a_record_written_past_another_is_logged(
