@@ -1002,6 +1002,8 @@ version = "0.0.0"
 source = { editable = "packages/foz_api" }
 dependencies = [
     { name = "asyncpg" },
+    { name = "botocore" },
+    { name = "duckdb" },
     { name = "fastapi" },
     { name = "foz-common" },
     { name = "foz-datasets" },
@@ -1016,6 +1018,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
+    { name = "botocore", specifier = ">=1.35" },
+    { name = "duckdb", specifier = ">=2.0.1" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "foz-common", editable = "packages/foz_common" },
     { name = "foz-datasets", editable = "packages/foz_datasets" },
