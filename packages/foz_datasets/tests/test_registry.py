@@ -1,11 +1,12 @@
 """Validation of the gold dataset registry."""
 
 import json
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
+from foz_common.clock import zone_of
 from foz_datasets.registry import (
     CURSOR_COLUMNS,
     DEFAULT_HOT_WINDOW_MONTHS,
@@ -17,6 +18,8 @@ from foz_datasets.registry import (
     parse_registry,
 )
 from pydantic import ValidationError
+
+SAO_PAULO = zone_of("America/Sao_Paulo")
 
 SIX_DATASETS = [
     "company",
@@ -256,7 +259,8 @@ def test_window_start_is_day_one_of_the_month_n_months_back(
     months: int, today: date, expected: date
 ) -> None:
     window = HotWindow(column="awarded_at", months=months, null_is_hot=False)
-    assert window.window_start(today) == expected
+    noon = datetime(today.year, today.month, today.day, 15, tzinfo=UTC)
+    assert window.window_start(noon, SAO_PAULO) == expected
 
 
 def test_null_is_hot_is_required_and_names_the_dataset_and_column() -> None:
@@ -297,5 +301,20 @@ def test_null_is_hot_must_be_a_boolean() -> None:
 
 def test_window_start_depends_only_on_the_month_of_the_date() -> None:
     window = HotWindow(column="awarded_at", months=1, null_is_hot=False)
-    assert window.window_start(date(2026, 1, 1)) == date(2025, 12, 1)
-    assert window.window_start(date(2026, 1, 31)) == date(2025, 12, 1)
+    first = datetime(2026, 1, 1, 15, tzinfo=UTC)
+    last = datetime(2026, 1, 31, 15, tzinfo=UTC)
+    assert window.window_start(first, SAO_PAULO) == date(2025, 12, 1)
+    assert window.window_start(last, SAO_PAULO) == date(2025, 12, 1)
+
+
+def test_window_start_uses_the_local_date_not_the_utc_date() -> None:
+    window = HotWindow(column="awarded_at", months=1, null_is_hot=False)
+    instant = datetime(2026, 1, 1, 1, 30, tzinfo=UTC)
+    assert window.window_start(instant, UTC) == date(2025, 12, 1)
+    assert window.window_start(instant, SAO_PAULO) == date(2025, 11, 1)
+
+
+def test_window_start_rejects_a_naive_datetime() -> None:
+    window = HotWindow(column="awarded_at", months=1, null_is_hot=False)
+    with pytest.raises(ValueError, match="naive"):
+        window.window_start(datetime(2026, 1, 1), SAO_PAULO)

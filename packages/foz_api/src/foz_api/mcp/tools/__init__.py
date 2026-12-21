@@ -15,6 +15,7 @@ from foz_datasets.registry import DatasetRegistry
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
+from foz_api.core.metering import utc_now
 from foz_api.mcp.tools import describe_dataset, get_company, search_catalog
 from foz_api.mcp.tools.describe_dataset import ColumnTypesReader
 from foz_api.mcp.tools.get_company import CallerReader
@@ -30,6 +31,7 @@ class ToolDeps:
     registry: DatasetRegistry
     zone: ZoneInfo
     caller: CallerReader
+    now: Callable[[], datetime] = utc_now
 
 
 @dataclass(frozen=True)
@@ -62,7 +64,8 @@ TOOLS: tuple[ToolSpec, ...] = (
             deps.catalog,
             deps.column_types,
             deps.registry,
-            lambda: datetime.now(deps.zone).date(),
+            deps.now,
+            deps.zone,
         ),
     ),
     ToolSpec(

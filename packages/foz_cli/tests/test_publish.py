@@ -34,10 +34,10 @@ from foz_cli.publish import (
     Stores,
     UncommittedBatchError,
     hot_condition,
-    local_date,
     publish_command,
 )
 from foz_cli.transform import PREFIX_VARIABLE, new_lake_id
+from foz_common.clock import local_date, zone_of
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetRegistry, DatasetSpec, HotWindow
 from foz_lake import LakeClient, publish_silver
@@ -57,6 +57,7 @@ from psycopg import Connection, OperationalError, sql
 FIELDS = ("item_id", "label", "event_date", "source_name", "source_record_id", "run_id")
 EXIT_FAILED = 1
 EXIT_USAGE = 2
+SAO_PAULO = zone_of("America/Sao_Paulo")
 TWO = 2
 THREE = 3
 SEEDED_ID = 5
@@ -110,7 +111,9 @@ def today() -> date:
 
 
 def window_start() -> date:
-    return HotWindow(column="event_date", null_is_hot=False).window_start(today())
+    return HotWindow(column="event_date", null_is_hot=False).window_start(
+        datetime.now(UTC), SAO_PAULO
+    )
 
 
 def recent(days: int = 0) -> date:
@@ -658,11 +661,23 @@ def test_publish_without_candidates_or_table_explains(
 
 
 def test_hot_condition_spells_the_window() -> None:
-    on = date(2026, 12, 18)
-    assert hot_condition(make_spec("x", None), on, "b") == "true"
+    at = datetime(2026, 12, 18, 15, tzinfo=UTC)
+    assert hot_condition(make_spec("x", None), at, SAO_PAULO, "b") == "true"
     hot = HotWindow(column="event_date", months=12, null_is_hot=True)
-    assert hot_condition(make_spec("x", hot), on, "b") == (
+    assert hot_condition(make_spec("x", hot), at, SAO_PAULO, "b") == (
         '(b."event_date" >= date \'2025-12-01\' or b."event_date" is null)'
+    )
+
+
+def test_hot_condition_uses_the_local_date_not_the_utc_date() -> None:
+    at = datetime(2026, 1, 1, 1, 30, tzinfo=UTC)
+    hot = HotWindow(column="event_date", months=1, null_is_hot=False)
+    spec = make_spec("x", hot)
+    assert hot_condition(spec, at, SAO_PAULO, "b") == (
+        "b.\"event_date\" >= date '2025-11-01'"
+    )
+    assert hot_condition(spec, at, UTC, "b") == (
+        "b.\"event_date\" >= date '2025-12-01'"
     )
 
 
@@ -840,7 +855,7 @@ class StampedPublisher(Publisher):
 
 def test_the_hot_window_follows_the_local_date_near_midnight(scene: Scene) -> None:
     stamp = datetime(2027, 1, 1, 1, 0, tzinfo=UTC)
-    assert local_date(stamp, "America/Sao_Paulo") == date(2026, 12, 31)
+    assert local_date(stamp, SAO_PAULO) == date(2026, 12, 31)
     scene.candidates(
         [("oldest", "x", date(2025, 12, 15)), ("older", "y", date(2025, 11, 30))]
     )

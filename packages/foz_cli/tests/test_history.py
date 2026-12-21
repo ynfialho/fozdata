@@ -13,7 +13,6 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
-from zoneinfo import ZoneInfo
 
 import duckdb
 import pytest
@@ -32,6 +31,7 @@ from foz_cli.history import (
 from foz_cli.main import FozGroup
 from foz_cli.publish import Publisher, Stores
 from foz_cli.transform import PREFIX_VARIABLE, new_lake_id
+from foz_common.clock import local_month, zone_of
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetRegistry, DatasetSpec
 from foz_lake import LakeClient, publish_silver
@@ -314,7 +314,7 @@ def test_the_first_export_copies_the_committed_batch(scene: Scene) -> None:
     assert result.exported == (batch_id,)
     assert (result.rows, result.pending, result.backfill) == (TWO, (), False)
     (key,) = scene.history()
-    month = datetime.now(ZoneInfo("America/Sao_Paulo")).strftime("%Y-%m")
+    month = local_month(datetime.now(UTC), zone_of("America/Sao_Paulo"))
     assert key == history_key(scene.spec.name, month, batch_id)
     staged = scene.lake.get_bytes(
         f"{scene.root}{staging_key(scene.spec.name, batch_id)}"

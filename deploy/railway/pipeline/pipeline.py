@@ -33,6 +33,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
+from foz_common.clock import local_date, zone_of
 from foz_common.settings import Settings
 from foz_datasets.registry import load_registry
 from foz_lake.client import LakeClient
@@ -94,7 +95,7 @@ class Config:
             budget_seconds=float(
                 environ.get("FOZ_JOBS_TIME_BUDGET_SECONDS", DEFAULT_BUDGET_SECONDS)
             ),
-            timezone=ZoneInfo(environ.get("FOZ_TIMEZONE", DEFAULT_TIMEZONE)),
+            timezone=zone_of(environ.get("FOZ_TIMEZONE", DEFAULT_TIMEZONE)),
             max_records=max_records(environ),
         )
 
@@ -207,7 +208,9 @@ class Pipeline:
         return self._foz("ingest", *args, *sample)
 
     def _today(self) -> date:
-        return datetime.fromtimestamp(self._clock(), self._config.timezone).date()
+        return local_date(
+            datetime.fromtimestamp(self._clock(), UTC), self._config.timezone
+        )
 
     def _yesterday(self) -> date:
         return self._today() - timedelta(days=1)

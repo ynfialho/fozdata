@@ -40,13 +40,13 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Context, Decimal
 from pathlib import Path
 from typing import IO, Any, Protocol, cast
-from zoneinfo import ZoneInfo
 
 import click
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 from botocore.exceptions import BotoCoreError, ClientError
+from foz_common.clock import local_month, zone_of
 from foz_common.errors import FozError
 from foz_common.logging import get_logger
 from foz_common.settings import Settings
@@ -72,7 +72,6 @@ CHUNK_BYTES = 8 * 1024 * 1024
 FETCH_ROWS = 10_000
 COMPRESSION = "zstd"
 MAX_DECIMAL_PRECISION = 38
-MONTH_FORMAT = "%Y-%m"
 DEFAULT_TIMEZONE: str = Settings.model_fields["timezone"].default
 _COLUMNS = (
     "select column_name from information_schema.columns "
@@ -211,7 +210,7 @@ class HistoryExporter:
         return {key.rsplit("/", 1)[-1].removesuffix(PARQUET_SUFFIX) for key in keys}
 
     def _month(self, stamp: datetime) -> str:
-        return stamp.astimezone(ZoneInfo(self.stores.timezone)).strftime(MONTH_FORMAT)
+        return local_month(stamp, zone_of(self.stores.timezone))
 
     def _put(self, source: str, key: str) -> None:
         stores = self.stores
