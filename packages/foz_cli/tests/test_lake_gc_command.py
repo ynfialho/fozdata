@@ -118,6 +118,17 @@ def test_options_widen_what_is_kept(run_lake: RunLake, root: str) -> None:
     assert set(run_lake.list(root)) == before
 
 
+@pytest.mark.parametrize("age", ["0", "-1"])
+def test_rejects_a_minimum_age_below_one_day(
+    run_lake: RunLake, root: str, age: str
+) -> None:
+    _, before = seed(run_lake, root)
+    code, output = invoke(run_lake, root, "--min-age-days", age, "--apply")
+    assert code != 0
+    assert "--min-age-days" in output
+    assert set(run_lake.list(root)) == before
+
+
 def test_refuses_without_publication_records(run_lake: RunLake, root: str) -> None:
     keys = write_run(run_lake, days_ago(40, 0), root)
     code, output = invoke(run_lake, root, "--apply")

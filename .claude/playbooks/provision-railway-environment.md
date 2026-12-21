@@ -29,7 +29,10 @@ uv run python -c "import tomllib; tomllib.load(open('deploy/railway/environment.
 
 Each step names what it changes and the command that confirms it. Railway
 actions that delete a service, volume or bucket, restore a backup, or reset a
-password need a human decision. This playbook never takes them.
+password need a human decision. This playbook never takes them. Nothing here
+deletes lake objects; the single exception in the project is `foz lake gc`,
+which deletes superseded silver and gold run folders older than the minimum
+age and nothing else.
 
 1. **Check the plan and its limits.** The manifest needs Postgres, Redis, a
    bucket and one service per `deploy/railway/<service>/` folder.

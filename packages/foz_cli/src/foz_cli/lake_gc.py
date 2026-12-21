@@ -80,7 +80,7 @@ def lake_command(
     )
     @click.option(
         "--min-age-days",
-        type=click.IntRange(min=0),
+        type=click.IntRange(min=1),
         default=DEFAULT_MIN_AGE_DAYS,
         show_default=True,
         help="Keep every run younger than N days, published or not.",
