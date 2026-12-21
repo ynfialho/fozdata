@@ -3,7 +3,12 @@ name = "foz-ingest"
 version = "0.0.0"
 description = "Source contract, registry, manifest and idempotent runner for Foz Data"
 requires-python = ">=3.12"
-dependencies = ["foz-common", "foz-http", "foz-lake", "pydantic>=2.9"]
+dependencies = [
+    "foz-common",
+    "foz-http",
+    "foz-lake",
+    "pydantic>=2.9",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -16,3 +21,12 @@ packages = ["src/foz_ingest"]
 foz-common = { workspace = true }
 foz-http = { workspace = true }
 foz-lake = { workspace = true }
+
+[dependency-groups]
+test = [
+    "boto3>=1.35",
+    "pytest>=8.3",
+]
+
+[tool.deptry]
+known_first_party = ["foz_ingest", "fake_source"]

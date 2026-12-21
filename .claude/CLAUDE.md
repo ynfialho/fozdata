@@ -73,6 +73,9 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | Latency benchmarks stay out of the gate | `bench` marker in `pyproject.toml`; `tests/test_rules/test_bench_marker.py` |
 | MCP `INSTRUCTIONS` list every registered tool | generated from `TOOLS` by `build_instructions`; `packages/foz_api/tests/test_mcp.py` |
 | Every settings field has a line in `.env.example` and a variable, secret or exemption in `deploy/railway/environment.toml` | `tests/test_settings_docs.py` |
+| Every import is declared by the package that uses it: runtime `dependencies`, or the `test` group for test-only imports; each DEP002 entry in `per_rule_ignores` is justified in the PR body | deptry step in `check.sh` (src and tests scanned separately, ignores from `scripts/deptry_ignores.py`); `tests/test_deptry_ignores.py` |
+| Every `hot_window` declares `null_is_hot`; a missing value fails registry loading | `HotWindow` and `DatasetSpec` validation in `foz_datasets/registry.py`; `packages/foz_datasets/tests/test_registry.py` |
+| Every gold registry key column is `not_null`, and `unique` (or `unique_combination` on a composite key) | `tests/test_gold_contracts.py` |
 | Tests never touch external networks | `--block-network` in `pyproject.toml` addopts |
 | Rules only get stricter: a new lint, type or semgrep rule lands in the PR that fixes every existing violation | docs only |
 | Never disable a rule to make a check pass; a per-file ignore needs a justification in the PR body | docs only |

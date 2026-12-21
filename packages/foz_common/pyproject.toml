@@ -3,7 +3,11 @@ name = "foz-common"
 version = "0.0.0"
 description = "Shared utilities for Foz Data packages"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2.9", "pydantic-settings>=2.6"]
+dependencies = [
+    "pydantic-core>=2.23",
+    "pydantic-settings>=2.6",
+    "pydantic>=2.9",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -11,3 +15,11 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/foz_common"]
+
+[dependency-groups]
+test = [
+    "pytest>=8.3",
+]
+
+[tool.deptry]
+known_first_party = ["foz_common"]
