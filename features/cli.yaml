@@ -1,0 +1,30 @@
+# Feature map for foz commands that move gold between the lake and Postgres.
+# The item builds every gold table from the cassettes first, as CI does: the
+# Postgres-target gold tests check relationships across datasets.
+- id: cli.publish.sanctions
+  kind: gold_table
+  dataset: sanctions
+  run:
+    - foz ingest pncp procurements --since 2026-12-06 --cassette
+    - foz ingest pncp procurement_items --since 2026-12-06 --cassette
+    - foz ingest pncp awards --since 2026-12-06 --cassette
+    - foz ingest pncp contracts --since 2026-12-06 --cassette
+    - foz ingest receita_cnpj companies --since 2026-11-01 --cassette
+    - foz ingest receita_cnpj establishments --since 2026-11-01 --cassette
+    - foz ingest cgu_sanctions ceis --since 2026-12-10 --cassette
+    - foz ingest cgu_sanctions cnep --since 2026-12-10 --cassette
+    - foz load pncp procurements --since 2026-12-06
+    - foz load pncp procurement_items --since 2026-12-06
+    - foz load pncp awards --since 2026-12-06
+    - foz load pncp contracts --since 2026-12-06
+    - foz load receita_cnpj companies --since 2026-11-01
+    - foz load receita_cnpj establishments --since 2026-11-01
+    - foz load cgu_sanctions ceis --since 2026-12-10
+    - foz load cgu_sanctions cnep --since 2026-12-10
+    - foz transform
+    - foz transform --target lake
+    - foz publish sanctions
+  expect:
+    min_records: 1
+    unique: [sanction_id]
+    not_null: [sanction_id, supplier_cnpj, row_hash]

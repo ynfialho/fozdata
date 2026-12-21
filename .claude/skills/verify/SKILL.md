@@ -25,7 +25,7 @@ PASS/FAIL/SKIP table.
 
 ```sh
 foz verify --id <feature id>        # the items your task added or touched
-foz verify --kind <kind>            # source_dataset | bronze_table | api_route | page
+foz verify --kind <kind>            # source_dataset | bronze_table | gold_table | api_route | page
 foz verify                          # everything, before an opus-task PR
 foz verify --features <file|dir>    # other maps; repeatable
 ```
@@ -62,7 +62,11 @@ Each file is a YAML list. Unknown keys are errors, including inside `expect`.
   complete run of every partition between `--since` and `--until` in the lake.
 - `bronze_table` runs its `foz ingest`/`foz load` commands, then audits the
   whole table `bronze.<source>__<dataset>`, reading fields from `payload`.
-- `expect` (both kinds): `min_records` (default 1) is the least number of
+- `gold_table` runs its `foz ingest`/`load`/`transform`/`publish` commands,
+  then audits the registry table `gold.<dataset>`: `min_records` counts live
+  rows (`deleted_at` null), fields are columns, and `row_id` unique and not
+  null plus `updated_at` not null are always checked.
+- `expect` (all three kinds): `min_records` (default 1) is the least number of
   records or rows; each `unique` entry is a field, unique on its own, or a list
   of fields, unique together; `not_null` fields must be present and not null.
   Fields are top-level keys; a missing field counts as null.

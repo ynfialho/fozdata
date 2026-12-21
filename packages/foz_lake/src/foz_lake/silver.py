@@ -201,6 +201,18 @@ def _newest(lake: SilverStore, ids: Sequence[str], root: str) -> SilverRelease |
     return None
 
 
+def published_ids(lake: SilverStore, root: str = "") -> list[str]:
+    """Return the id of every publication record key, oldest first."""
+    return _published_ids(lake, root)
+
+
+def read_release(
+    lake: SilverStore, publish_id: str, root: str = ""
+) -> SilverRelease | None:
+    """Return the release recorded as ``publish_id``, or None when malformed."""
+    return _read(lake, publish_id, root)
+
+
 def current_silver(lake: SilverStore, root: str = "") -> SilverRelease | None:
     """Return the newest valid published silver release, or None before the first.
 
