@@ -109,7 +109,7 @@ def today() -> date:
 
 
 def window_start() -> date:
-    return HotWindow(column="event_date").window_start(today())
+    return HotWindow(column="event_date", null_is_hot=False).window_start(today())
 
 
 def recent(days: int = 0) -> date:
@@ -293,7 +293,7 @@ def scene(request: pytest.FixtureRequest) -> Iterator[Scene]:
 
 @pytest.fixture
 def cold_nulls(request: pytest.FixtureRequest) -> Iterator[Scene]:
-    window = HotWindow(column="event_date", months=12)
+    window = HotWindow(column="event_date", months=12, null_is_hot=False)
     yield from build_scene(request, window)
 
 
