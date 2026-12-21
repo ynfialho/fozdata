@@ -562,6 +562,13 @@ def test_every_tool_is_named_and_described_in_the_instructions() -> None:
         assert f"- {spec.name}: {summary_of(spec)}" in instructions
 
 
+def test_the_instructions_start_with_the_catalog_tool() -> None:
+    instructions = server_for(load_registry()).instructions
+    assert instructions is not None
+    assert f"Start with {NAME} to find a dataset" in instructions
+    assert NAME in {spec.name for spec in TOOLS}
+
+
 def test_the_instructions_list_exactly_the_registered_tools() -> None:
     registry = without(get_company.COMPANY)
     instructions = server_for(registry).instructions

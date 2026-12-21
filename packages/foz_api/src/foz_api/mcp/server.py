@@ -31,14 +31,24 @@ from foz_api.core.catalog import Catalog, build_catalog
 from foz_api.core.query import DatasetAccess
 from foz_api.http.app import MCP_PATH, principal_of, services_of
 from foz_api.http.routes.catalog import routes_of
-from foz_api.mcp.tools import ToolDeps, ToolSpec, register_tools, registered_tools
+from foz_api.mcp.tools import (
+    ToolDeps,
+    ToolSpec,
+    register_tools,
+    registered_tools,
+    search_catalog,
+)
 from foz_api.mcp.tools.describe_dataset import ColumnTypesReader
 from foz_api.mcp.tools.get_company import Caller, CallerReader
 from foz_api.mcp.tools.search_catalog import CatalogReader
 
 SERVER_NAME = "foz-data"
 SERVER_TITLE = "Foz Data"
-INTRODUCTION = "Foz Data serves Brazilian public procurement data."
+INTRODUCTION = (
+    "Foz Data serves Brazilian public procurement data. "
+    f"Start with {search_catalog.NAME} to find a dataset, then read its fields, "
+    "filters and REST routes."
+)
 STATE_KEY = "mcp"
 
 

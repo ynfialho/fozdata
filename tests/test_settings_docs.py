@@ -1,23 +1,23 @@
 """Every settings field is documented in .env.example and in the Railway manifest."""
 
+import importlib
+import re
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
-from foz_api.settings import ApiSettings
-from foz_common.settings import Settings
-from foz_source_cgu_sanctions.settings import CguSettings
 from pydantic_settings import BaseSettings
 
 REPO = Path(__file__).resolve().parents[1]
 ENV_EXAMPLE = REPO / ".env.example"
 MANIFEST = REPO / "deploy" / "railway" / "environment.toml"
-SETTINGS_CLASSES: tuple[type[BaseSettings], ...] = (
-    Settings,
-    ApiSettings,
-    CguSettings,
+SOURCE_ROOTS = (
+    *sorted(REPO.glob("packages/*/src")),
+    *sorted(REPO.glob("sources/*/src")),
 )
+ASSIGNMENT = re.compile(r"^#?\s*([A-Z][A-Z0-9_]*)=")
 DEFAULT_ON_RAILWAY = "runs on its code default on Railway"
 MANIFEST_EXEMPTIONS = {
     "FOZ_LAKE_DUCKDB_MEMORY_LIMIT": DEFAULT_ON_RAILWAY,
@@ -43,6 +43,34 @@ MANIFEST_EXEMPTIONS = {
 }
 
 
+def all_subclasses(base: type[BaseSettings]) -> set[type[BaseSettings]]:
+    found: set[type[BaseSettings]] = set()
+    for child in base.__subclasses__():
+        found.add(child)
+        found |= all_subclasses(child)
+    return found
+
+
+def discover_settings(roots: tuple[Path, ...]) -> list[type[BaseSettings]]:
+    modules: set[str] = set()
+    for root in roots:
+        for path in root.rglob("*.py"):
+            parts = path.relative_to(root).with_suffix("").parts
+            if parts[-1] == "__main__":
+                continue
+            if parts[-1] == "__init__":
+                parts = parts[:-1]
+            if parts:
+                modules.add(".".join(parts))
+    for module in sorted(modules):
+        importlib.import_module(module)
+    found = [cls for cls in all_subclasses(BaseSettings) if cls.__module__ in modules]
+    return sorted(found, key=lambda cls: f"{cls.__module__}.{cls.__qualname__}")
+
+
+SETTINGS_CLASSES = discover_settings(SOURCE_ROOTS)
+
+
 def variable_names(settings: type[BaseSettings]) -> list[str]:
     prefix = str(settings.model_config.get("env_prefix", ""))
     names: list[str] = []
@@ -60,9 +88,9 @@ def settings_variables() -> list[str]:
 def env_example_names() -> set[str]:
     names: set[str] = set()
     for line in ENV_EXAMPLE.read_text().splitlines():
-        text = line.strip()
-        if text and not text.startswith("#") and "=" in text:
-            names.add(text.split("=", maxsplit=1)[0])
+        match = ASSIGNMENT.match(line.strip())
+        if match:
+            names.add(match.group(1))
     return names
 
 
@@ -73,6 +101,42 @@ def manifest_names() -> set[str]:
         names.update(service.get("variables", {}))
         names.update(service.get("secrets", []))
     return names
+
+
+def test_every_settings_class_is_discovered() -> None:
+    found = {cls.__name__ for cls in SETTINGS_CLASSES}
+    assert {"Settings", "ApiSettings", "CguSettings"} <= found
+
+
+def test_a_new_settings_class_is_picked_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    package = tmp_path / "src" / "foz_discovery_probe"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    (package / "settings.py").write_text(
+        "from pydantic_settings import BaseSettings, SettingsConfigDict\n\n\n"
+        "class ProbeSettings(BaseSettings):\n"
+        '    model_config = SettingsConfigDict(env_prefix="FOZ_PROBE_")\n'
+        "    knob: int = 1\n"
+    )
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "src"), *sys.path])
+    try:
+        found = discover_settings((tmp_path / "src",))
+    finally:
+        sys.modules.pop("foz_discovery_probe.settings", None)
+        sys.modules.pop("foz_discovery_probe", None)
+    assert [cls.__name__ for cls in found] == ["ProbeSettings"]
+    assert variable_names(found[0]) == ["FOZ_PROBE_KNOB"]
+
+
+def test_a_commented_assignment_counts_as_documented(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    example = tmp_path / ".env.example"
+    example.write_text("# A note\n# FOZ_ONE=\nFOZ_TWO=2\n#not an assignment\n")
+    monkeypatch.setattr(sys.modules[__name__], "ENV_EXAMPLE", example)
+    assert env_example_names() == {"FOZ_ONE", "FOZ_TWO"}
 
 
 def test_the_settings_classes_expose_variables() -> None:
