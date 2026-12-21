@@ -7,7 +7,6 @@ from collections.abc import Iterator, Sequence
 from datetime import date
 from typing import IO, Any
 
-from foz_common.errors import FozError
 from foz_ingest.contract import HttpClient, HttpConfig, Partition
 
 SHARE_ID = "YggdBLfdninEJX9"
@@ -26,7 +25,7 @@ HTTP_CONFIG = HttpConfig(
 )
 
 
-class ReceitaFormatError(FozError, ValueError):
+class ReceitaFormatError(ValueError):
     """Raised when a downloaded archive does not have the documented layout."""
 
 
