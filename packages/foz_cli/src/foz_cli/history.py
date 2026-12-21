@@ -34,6 +34,7 @@ import json
 import os
 import tempfile
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Context, Decimal
@@ -46,12 +47,13 @@ import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
 from botocore.exceptions import BotoCoreError, ClientError
+from foz_common.errors import FozError
 from foz_common.logging import get_logger
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetRegistry, DatasetSpec, load_registry
 from foz_lake import KeyExistsError, KeyNotFoundError, LakeClient, gold_key
-from foz_lake.duckdb import LakeConnectionError, lake_url
 from foz_lake.duckdb import connect as duckdb_connect
+from foz_lake.duckdb import lake_url
 from foz_lake.history import (
     COMMITTED,
     PARQUET_SUFFIX,
@@ -61,7 +63,7 @@ from foz_lake.history import (
     staging_key,
     uncommitted_batches,
 )
-from psycopg import Connection, Error, OperationalError, sql
+from psycopg import Connection, Error, sql
 
 from foz_cli.publish import DELETED_AT, ROW_HASH, ROW_ID, UPDATED_AT
 from foz_cli.transform import PREFIX_VARIABLE, lake_prefix, new_lake_id
@@ -85,7 +87,7 @@ SYNC_TYPES = {
 logger = get_logger(__name__)
 
 
-class HistoryError(Exception):
+class HistoryError(FozError):
     """Raised when history cannot be written; the message says why."""
 
 
@@ -462,12 +464,7 @@ def history_command(
             raise click.UsageError(msg) from error
         settings = used.settings()
         root = lake_prefix(os.environ.get(PREFIX_VARIABLE, ""))
-        try:
-            duck = used.duck(settings)
-        except LakeConnectionError as error:
-            msg = f"cannot open the lake: {error}"
-            raise click.ClickException(msg) from error
-        with duck:
+        with used.duck(settings) as duck:
             stores = HistoryStores(
                 lake=used.lake(settings),
                 duck=duck,
@@ -478,34 +475,29 @@ def history_command(
                 timezone=settings.timezone,
             )
             exporter = HistoryExporter(spec, stores)
-            try:
-                if backfill:
-                    result = _backfill(exporter, connection_factory)
-                else:
-                    result = exporter.export()
-            except (
-                HistoryError,
-                Error,
-                duckdb.Error,
-                BotoCoreError,
-                ClientError,
-                KeyExistsError,
-                ValueError,
-            ) as error:
-                msg = f"cannot write history of {dataset}: {_reason(error)}"
-                raise click.ClickException(msg) from error
+            with ExitStack() as stack:
+                postgres = (
+                    stack.enter_context(connection_factory()) if backfill else None
+                )
+                result = _write(exporter, postgres, dataset)
         click.echo(json.dumps(result.log_record()))
 
     return history
 
 
-def _backfill(
-    exporter: HistoryExporter, connection_factory: PostgresFactory
+def _write(
+    exporter: HistoryExporter, postgres: Connection[Any] | None, dataset: str
 ) -> HistoryResult:
     try:
-        postgres = connection_factory()
-    except OperationalError as error:
-        msg = f"cannot connect to Postgres: {_reason(error)}"
+        return exporter.export() if postgres is None else exporter.backfill(postgres)
+    except (
+        HistoryError,
+        Error,
+        duckdb.Error,
+        BotoCoreError,
+        ClientError,
+        KeyExistsError,
+        ValueError,
+    ) as error:
+        msg = f"cannot write history of {dataset}: {_reason(error)}"
         raise click.ClickException(msg) from error
-    with postgres:
-        return exporter.backfill(postgres)

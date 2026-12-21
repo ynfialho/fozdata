@@ -62,6 +62,7 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | English for code, identifiers, CLI messages, skills and READMEs; Portuguese only in public SEO pages | docs only |
 | No comments in `.py` files outside `tests/`; pragmas (`# noqa`, `# type: ignore`) are allowed | `scripts/check_no_comments.py` in `check.sh`; `tests/test_rules/test_rules.py` |
 | Import boundaries: sources never import the lake, bronze or API | `.importlinter`, `lint-imports` in `check.sh` |
+| An expected failure inherits `FozError` and reaches the user as one line with exit 1, never a traceback; a bug does not inherit it | `FozGroup` in `packages/foz_cli/src/foz_cli/main.py`; `packages/foz_cli/tests/test_error_boundary.py` runs every command found in the click group without `FOZ_LAKE_*` |
 | No CPF columns or fields anywhere | semgrep `cpf-identifier`, `cpf-column` in `.semgrep/fozdata.yml` |
 | Only `foz_http` uses an HTTP client library | semgrep `http-client-outside-foz-http` |
 | Only `foz_lake/retention.py` deletes lake objects | semgrep `delete-in-foz-lake` |
@@ -77,6 +78,8 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | Every import is declared by the package that uses it: runtime `dependencies`, or the `test` group for test-only imports; each DEP002 entry in `per_rule_ignores` is justified in the PR body | deptry step in `check.sh` (src and tests scanned separately, ignores from `scripts/deptry_ignores.py`); `tests/test_deptry_ignores.py` |
 | Every `hot_window` declares `null_is_hot`; a missing value fails registry loading | `HotWindow` and `DatasetSpec` validation in `foz_datasets/registry.py`; `packages/foz_datasets/tests/test_registry.py` |
 | Every gold registry key column is `not_null`, and `unique` (or `unique_combination` on a composite key) | `tests/test_gold_contracts.py` |
+| A task card's Files is a bullet list (`- `path` (new) (dbt tests): note`) whose entries match a file of `origin/main` or are marked `(new)` in a tracked folder (files of blocking cards via `--after`), and whose Python tests sit under the pytest `testpaths` | `scripts/check_card.py` and `scripts/file_entries.py`, run by the `deliver` skill before it creates an issue; `tests/test_check_card.py` |
+| A PR changes only files listed in its Files section; any other changed file is under Authorized additions with a reason | `scripts/check_pr_files.py` and `scripts/file_entries.py`, job `files` in `.github/workflows/pr-files.yml` (reruns when the PR body is edited, compares with the PR's own base); `tests/test_check_pr_files.py`, `tests/test_pr_files_workflow.py` |
 | Tests never touch external networks | `--block-network` in `pyproject.toml` addopts |
 | Integration tests reach compose services only through `require(service)`, which fails with the service, host, port and variable named (skips only with `FOZ_ALLOW_SERVICE_SKIP=1`, never in CI); a 403 or clock skew from the lake always fails | semgrep `pytest-skip-outside-services`; `tests/fixtures/services.py`; `tests/test_services.py` |
 | No `LUME_*` variable is left in the environment or `.env`; `Settings` names it and says to rename it to `FOZ_*` | `Settings` in `packages/foz_common/src/foz_common/settings.py`; `packages/foz_common/tests/test_settings.py` |

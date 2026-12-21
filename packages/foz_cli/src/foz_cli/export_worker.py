@@ -35,10 +35,12 @@ from foz_api.core.exports import (
     job_folder,
 )
 from foz_api.core.query import DatasetAccess, parse_filters
+from foz_common.errors import FozError
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetRegistry
 from redis.asyncio import Redis, from_url
 
+from foz_cli.connections import create_pool
 from foz_cli.snapshot import (
     MAX_FILE_BYTES,
     FileLake,
@@ -59,7 +61,7 @@ _LOG = logging.getLogger(__name__)
 RedisFactory = Callable[[], Redis]
 
 
-class ExportRefusedError(Exception):
+class ExportRefusedError(FozError):
     """Raised when a queued export may no longer run, with a reason to show."""
 
 
@@ -233,7 +235,7 @@ async def run_worker(
     stores: Stores, redis_factory: RedisFactory, config: WorkerConfig, *, once: bool
 ) -> list[dict[str, object]]:
     """Open the stores, run the worker, close the stores."""
-    pool = await asyncpg.create_pool(stores.dsn(), min_size=1, max_size=2)
+    pool = await create_pool(stores.dsn(), min_size=1, max_size=2)
     redis = redis_factory()
     try:
         api = stores.api()

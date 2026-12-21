@@ -38,6 +38,7 @@ from itertools import islice
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from foz_common.errors import FozError
 from foz_common.logging import get_logger
 from foz_common.types import Partition
 from foz_http import HttpClient, HttpConfig
@@ -194,7 +195,7 @@ def config_today(
     return wall_today(config, source)
 
 
-class UpstreamNotReadyError(Exception):
+class UpstreamNotReadyError(FozError):
     """Raised when an upstream partition is read before it is complete."""
 
 

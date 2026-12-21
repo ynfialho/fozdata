@@ -2,11 +2,18 @@
 
 import logging
 import os
+import traceback
 from pathlib import Path
 
 import pytest
+from foz_common.errors import ConfigurationError
 from foz_common.logging import configure_logging, get_logger
-from foz_common.settings import Settings
+from foz_common.settings import (
+    POSTGRES_SCHEMES,
+    VALKEY_SCHEMES,
+    Settings,
+    require_url,
+)
 from pydantic import ValidationError
 
 
@@ -96,7 +103,7 @@ def test_leftover_lume_variables_in_the_dotenv_file_are_rejected(
 ) -> None:
     dotenv = tmp_path / ".env"
     dotenv.write_text("FOZ_LAKE_BUCKET=fine\nLUME_VALKEY_URL=redis://old\n")
-    with pytest.raises(ValueError, match="LUME_VALKEY_URL") as caught:
+    with pytest.raises(ConfigurationError, match="LUME_VALKEY_URL") as caught:
         Settings.load(env_file=str(dotenv))
     assert "FOZ_VALKEY_URL" in str(caught.value)
     assert "redis://old" not in str(caught.value)
@@ -137,8 +144,92 @@ def test_leftover_lume_variables_never_print_any_value(
     monkeypatch.setenv("FOZ_LAKE_SECRET_KEY", "hunter2-secret")
     monkeypatch.setenv("FOZ_LAKE_DUCKDB_THREADS", "leaked-value")
     monkeypatch.setenv("LUME_DATABASE_URL", "postgresql://u:old-password@db/x")
-    with pytest.raises(ValueError, match="LUME_DATABASE_URL") as caught:
+    with pytest.raises(ConfigurationError, match="LUME_DATABASE_URL") as caught:
         Settings.load(env_file=None)
     message = str(caught.value)
     for value in ("hunter2-secret", "leaked-value", "old-password"):
         assert value not in message
+
+
+DATABASE = "postgresql://foz:pass@db:5432/foz"
+GOOD_URLS = [
+    ("FOZ_DATABASE_URL", DATABASE),
+    ("FOZ_DATABASE_URL", "postgres://foz@localhost/foz"),
+    ("FOZ_DATABASE_URL", "postgresql://foz:p%40ss%2Fw@db/foz?sslmode=require"),
+    ("FOZ_DATABASE_URL", "postgresql:///foz"),
+    ("FOZ_VALKEY_URL", "redis://localhost:6379/0"),
+    ("FOZ_VALKEY_URL", "rediss://:p%40ss@cache.example:6380/1"),
+    ("FOZ_VALKEY_URL", "unix:///var/run/valkey.sock"),
+]
+BAD_URLS = [
+    ("FOZ_DATABASE_URL", "postgres//foz:hunter2@db/foz", "must start with"),
+    ("FOZ_DATABASE_URL", "host=db password=hunter2", "must start with"),
+    ("FOZ_DATABASE_URL", "mysql://foz:hunter2@db/foz", "must start with"),
+    ("FOZ_DATABASE_URL", "postgresql://foz:hun/ter2@127.0.0.1/foz", "valid port"),
+    ("FOZ_DATABASE_URL", "postgresql://foz:hunter2@db:port/foz", "valid port"),
+    ("FOZ_DATABASE_URL", "postgresql://foz:hun@ter2@nohost.invalid/foz", "unescaped @"),
+    ("FOZ_VALKEY_URL", "http://:hunter2@cache:6379", "must start with"),
+    ("FOZ_VALKEY_URL", "redis://:hun@ter2@cache:6379/0", "unescaped @"),
+    ("FOZ_VALKEY_URL", "redis://:hun/ter2@cache:6379", "valid port"),
+]
+
+
+@pytest.mark.parametrize(("variable", "value"), GOOD_URLS)
+def test_usable_connection_urls_are_accepted(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    monkeypatch.setenv(variable, value)
+    assert Settings.load(env_file=None).model_dump()[variable[4:].lower()] == value
+
+
+@pytest.mark.parametrize(("variable", "value", "problem"), BAD_URLS)
+def test_a_malformed_connection_url_is_refused_without_quoting_it(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str, problem: str
+) -> None:
+    monkeypatch.setenv(variable, value)
+    with pytest.raises(ValidationError) as caught:
+        Settings.load(env_file=None)
+    (item,) = caught.value.errors(include_input=False)
+    assert item["loc"] == (variable[4:].lower(),)
+    assert problem in item["msg"]
+    for part in ("hunter2", "hun", "ter2"):
+        assert part not in item["msg"]
+
+
+@pytest.mark.parametrize(("variable", "value", "problem"), BAD_URLS)
+def test_require_url_names_only_the_variable(
+    variable: str, value: str, problem: str
+) -> None:
+    schemes = POSTGRES_SCHEMES if variable == "FOZ_DATABASE_URL" else VALKEY_SCHEMES
+    with pytest.raises(ConfigurationError, match=rf"^{variable} ") as caught:
+        require_url(variable, value, schemes)
+    assert problem in str(caught.value)
+    for part in ("hunter2", "hun", "ter2"):
+        assert part not in str(caught.value)
+
+
+def test_require_url_returns_a_good_url() -> None:
+    assert require_url("FOZ_DATABASE_URL", DATABASE, POSTGRES_SCHEMES) == DATABASE
+
+
+@pytest.mark.parametrize(
+    ("variable", "value"),
+    [
+        ("FOZ_DATABASE_URL", "postgresql://foz:hunter2@x@h/foz"),
+        ("FOZ_DATABASE_URL", "postgresql://foz:hun/ter2@127.0.0.1/foz"),
+        ("FOZ_DATABASE_URL", "postgres//foz:hunter2@db/foz"),
+        ("FOZ_VALKEY_URL", "redis://:hun@ter2@cache:6379/0"),
+        ("FOZ_VALKEY_URL", "redis//:hunter2@cache"),
+    ],
+)
+def test_a_rejected_url_is_in_neither_the_error_nor_its_traceback(
+    monkeypatch: pytest.MonkeyPatch, variable: str, value: str
+) -> None:
+    monkeypatch.setenv(variable, value)
+    with pytest.raises(ValidationError) as caught:
+        Settings.load(env_file=None)
+    error = caught.value
+    lines = traceback.format_exception(type(error), error, error.__traceback__)
+    printed = "".join([str(error), repr(error), *lines])
+    for part in ("hunter2", "hun", "ter2", value):
+        assert part not in printed

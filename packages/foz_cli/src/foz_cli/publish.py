@@ -53,12 +53,13 @@ import click
 import duckdb
 import pyarrow as pa
 from botocore.exceptions import BotoCoreError, ClientError
+from foz_common.errors import FozError
 from foz_common.logging import get_logger
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetRegistry, DatasetSpec, load_registry
 from foz_lake import KeyExistsError, KeyNotFoundError, LakeClient, gold_key
-from foz_lake.duckdb import LakeConnectionError, lake_url
 from foz_lake.duckdb import connect as duckdb_connect
+from foz_lake.duckdb import lake_url
 from foz_lake.history import (
     ABANDONED,
     COMMITTED,
@@ -72,7 +73,7 @@ from foz_lake.history import (
     uncommitted_batches,
     write_batch_record,
 )
-from psycopg import Connection, Error, OperationalError, sql
+from psycopg import Connection, Error, sql
 
 from foz_cli.transform import PREFIX_VARIABLE, lake_prefix, new_lake_id
 
@@ -93,7 +94,7 @@ DEFAULT_TIMEZONE: str = Settings.model_fields["timezone"].default
 logger = get_logger(__name__)
 
 
-class PublishError(Exception):
+class PublishError(FozError):
     """Raised when a dataset cannot be published; the message says why."""
 
 
@@ -890,18 +891,7 @@ def publish_command(
             raise click.UsageError(msg) from error
         settings = used.settings()
         root = lake_prefix(os.environ.get(PREFIX_VARIABLE, ""))
-        try:
-            postgres = connection_factory()
-        except OperationalError as error:
-            msg = f"cannot connect to Postgres: {_reason(error)}"
-            raise click.ClickException(msg) from error
-        try:
-            duck = used.duck(settings)
-        except LakeConnectionError as error:
-            postgres.close()
-            msg = f"cannot open the lake: {error}"
-            raise click.ClickException(msg) from error
-        with postgres, duck:
+        with connection_factory() as postgres, used.duck(settings) as duck:
             stores = Stores(
                 lake=used.lake(settings),
                 duck=duck,

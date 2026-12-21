@@ -31,8 +31,20 @@ routes review findings and merges. It never writes task code itself.
 
 Only after the user approves the plan:
 
-- Create one Plane issue per task, body in the `.claude/templates/task-card.md`
-  format.
+- Run `git fetch origin` first, so the check sees the current `origin/main`.
+  Write each card in the `.claude/templates/task-card.md` format and save it to
+  a temporary file. Run `uv run python scripts/check_card.py <card.md>` and fix
+  the card until it exits 0. Pass `--after <blocker card.md>` once for the card
+  of every task that blocks this one, so the files those cards create (`(new)`)
+  count as existing. Only then create the Plane issue, body in that format.
+- The Files field is one bullet per path: ``- `path` (new) (dbt tests): note``.
+  Only the first backticked token is the path; markers and the note are
+  optional. A folder ends in `/`. A glob uses `*` inside a folder and `**`
+  across folders. Every entry must match a file of `origin/main` or be marked `(new)`
+  with a tracked parent folder (or a parent folder also listed as `(new)`).
+  Python tests (`test_*`, `*_test.py`, `conftest.py`) go under the pytest
+  `testpaths` (`packages`, `sources`, `tests`); a `tests/` folder outside them
+  holds dbt tests and is marked `(dbt tests)`.
 - Record dependencies as `blocked_by` relations (`workitem_relation`).
 - Write each `FOZ-<n>` back to the plan table.
 
@@ -75,14 +87,18 @@ Only after the user approves the plan:
 ## 5. Merge
 
 - Push the branch and open the PR with `.claude/templates/pr-body.md`. The title
-  starts with `FOZ-<n>:`. A PR that adds or changes an enforced rule also updates
-  its row in the rule table in `.claude/CLAUDE.md`.
+  starts with `FOZ-<n>:`. Fill its Files section from the card and list every
+  changed file outside it under Authorized additions with a reason; the
+  `PR files` check fails otherwise, and reruns when the body is edited. A PR
+  that adds or changes an enforced rule also updates its row in the rule table in
+  `.claude/CLAUDE.md`.
 - Every PR merges when CI is green, strong (`opus`) tasks included.
-- Start the watcher as a Bash command with `run_in_background` (a foreground
-  poll blocks sleep and caps at 10 minutes). It waits until
-  `gh pr checks <n>` lists at least one check (a "no checks reported" state is
-  not a failure), then runs
-  `gh pr checks <n> --watch && gh pr merge <n> --squash`. No `--delete-branch`.
+- Read the head commit with `gh pr view <n> --json headRefOid`. Start the
+  watcher as a Bash command with `run_in_background` (a foreground poll blocks
+  sleep and caps at 10 minutes). It waits until `gh pr checks <n>` lists all of
+  `check`, `bench` and `files` (one listed job alone can look green), then runs
+  `gh pr checks <n> --watch && gh pr merge <n> --squash --match-head-commit <sha>`
+  with the sha it read. No `--delete-branch`.
 - Judge the merge by `gh pr view <n> --json state` being `MERGED`. Route ANY
   failure back to the developer: a red check, or a refused merge such as a
   branch behind main. Count red CI runs and refused merges in the tally.

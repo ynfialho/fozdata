@@ -29,6 +29,7 @@ from foz_cli.history import (
     history_command,
     history_key,
 )
+from foz_cli.main import FozGroup
 from foz_cli.publish import Publisher, Stores
 from foz_cli.transform import PREFIX_VARIABLE, new_lake_id
 from foz_common.settings import Settings
@@ -45,7 +46,7 @@ from foz_lake.history import (
     staging_key,
     write_batch_record,
 )
-from psycopg import Connection, sql
+from psycopg import Connection, OperationalError, sql
 
 FIELDS = ("item_id", "label", "event_date", "source_name", "source_record_id", "run_id")
 EXIT_FAILED = 1
@@ -635,6 +636,31 @@ def test_backfill_needs_the_table(scene: Scene) -> None:
 
     with pytest.raises(HistoryError, match="does not exist"):
         missing.backfill()
+
+
+def test_a_backfill_that_cannot_reach_postgres_says_so(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(PREFIX_VARIABLE, scene.root)
+    tools = HistoryTools(
+        settings=lambda: scene.settings,
+        lake=lambda _: scene.lake,
+        registry=lambda: DatasetRegistry([scene.spec]),
+    )
+
+    def unreachable() -> Connection[Any]:
+        msg = "connection refused\nsecond line"
+        raise OperationalError(msg)
+
+    result = CliRunner().invoke(
+        FozGroup(commands={"history": history_command(unreachable, tools)}),
+        ["history", scene.spec.name, "--backfill"],
+    )
+
+    assert result.exit_code == 1
+    assert result.output.strip().splitlines() == [
+        "Error: cannot connect to Postgres: connection refused"
+    ]
 
 
 def test_the_command_exports_backfills_and_reports(

@@ -219,7 +219,7 @@ def test_errors_inside_an_item_fail_only_that_item(
 ) -> None:
     def down() -> PrefixedLake:
         msg = "lake is down"
-        raise ConnectionError(msg)
+        raise RuntimeError(msg)
 
     path = write(
         tmp_path,
@@ -236,7 +236,7 @@ def test_errors_inside_an_item_fail_only_that_item(
     assert item["reasons"] == [
         "`foz ingest fake rows --since 2026-11-03 --today 2026-12-10` exited 1"
     ]
-    assert "ConnectionError: lake is down" in item["output"]
+    assert "RuntimeError: lake is down" in item["output"]
 
 
 def test_errors_after_the_command_fail_only_that_item(

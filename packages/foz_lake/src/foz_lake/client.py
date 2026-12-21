@@ -13,10 +13,12 @@ import time
 from collections.abc import Generator, Iterable, Sequence
 from contextlib import contextmanager
 from typing import IO, TYPE_CHECKING, Any, Self
+from urllib.parse import urlsplit
 
 import boto3
 from botocore.config import Config
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, InvalidRegionError
+from foz_common.errors import ConfigurationError, FozError
 from foz_common.logging import get_logger
 from foz_common.settings import Settings
 
@@ -24,6 +26,7 @@ if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
     from mypy_boto3_s3.type_defs import CompletedPartTypeDef
 
+ENDPOINT_SCHEMES = frozenset({"http", "https"})
 PRECONDITION_FAILED = frozenset({"412", "PreconditionFailed"})
 CONFLICT = frozenset({"409", "ConditionalRequestConflict"})
 CONFLICT_ATTEMPTS = 4
@@ -40,12 +43,26 @@ DEFAULT_ATTEMPTS = 6
 logger = get_logger(__name__)
 
 
-class KeyExistsError(Exception):
+class KeyExistsError(FozError):
     """Raised when put_bytes targets a key that already exists."""
 
 
-class KeyNotFoundError(Exception):
+class KeyNotFoundError(FozError):
     """Raised when a key does not exist in the lake."""
+
+
+def _require_endpoint(endpoint_url: str | None) -> None:
+    if endpoint_url is None:
+        return
+    try:
+        parts = urlsplit(endpoint_url)
+        valid = parts.scheme in ENDPOINT_SCHEMES and bool(parts.hostname)
+        _ = parts.port
+    except ValueError:
+        valid = False
+    if not valid:
+        msg = "FOZ_LAKE_ENDPOINT_URL must be http(s)://host[:port]"
+        raise ConfigurationError(msg)
 
 
 def _code(error: ClientError) -> str:
@@ -130,21 +147,29 @@ class LakeClient:
         """
         if settings.lake_access_key is None or settings.lake_secret_key is None:
             msg = "FOZ_LAKE_ACCESS_KEY and FOZ_LAKE_SECRET_KEY must be set"
-            raise ValueError(msg)
-        s3 = boto3.client(
-            "s3",
-            endpoint_url=settings.lake_endpoint_url,
-            region_name=settings.lake_region,
-            aws_access_key_id=settings.lake_access_key,
-            aws_secret_access_key=settings.lake_secret_key.get_secret_value(),
-            config=Config(
-                signature_version="s3v4",
-                s3={"addressing_style": "path"},
-                connect_timeout=timeout_s,
-                read_timeout=timeout_s,
-                retries={"total_max_attempts": max_attempts, "mode": "standard"},
-            ),
-        )
+            raise ConfigurationError(msg)
+        _require_endpoint(settings.lake_endpoint_url)
+        try:
+            s3 = boto3.client(
+                "s3",
+                endpoint_url=settings.lake_endpoint_url,
+                region_name=settings.lake_region,
+                aws_access_key_id=settings.lake_access_key,
+                aws_secret_access_key=settings.lake_secret_key.get_secret_value(),
+                config=Config(
+                    signature_version="s3v4",
+                    s3={"addressing_style": "path"},
+                    connect_timeout=timeout_s,
+                    read_timeout=timeout_s,
+                    retries={"total_max_attempts": max_attempts, "mode": "standard"},
+                ),
+            )
+        except InvalidRegionError:
+            msg = "FOZ_LAKE_REGION is not a region name the S3 client accepts"
+            raise ConfigurationError(msg) from None
+        except ValueError:
+            msg = "FOZ_LAKE_ENDPOINT_URL is not an endpoint the S3 client accepts"
+            raise ConfigurationError(msg) from None
         return cls(settings.lake_bucket, s3)
 
     def put_bytes(self, key: str, data: bytes) -> None:

@@ -31,6 +31,7 @@ import asyncpg
 from foz_api.core.auth import create_key
 from foz_api.migrations import migrate
 from foz_api.settings import ApiSettings
+from foz_common.errors import FozError
 from foz_common.settings import Settings
 from redis.asyncio import from_url
 
@@ -58,7 +59,7 @@ return #keys
 """
 
 
-class SiteError(RuntimeError):
+class SiteError(FozError, RuntimeError):
     """The site could not be started."""
 
 

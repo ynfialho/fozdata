@@ -4,6 +4,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import duckdb
+from foz_common.errors import FozError
 from foz_common.settings import Settings
 
 INSTALL_COMMAND = "python -m foz_lake.duckdb_extensions"
@@ -16,7 +17,7 @@ SETUP_STATEMENTS = (
 )
 
 
-class LakeConnectionError(RuntimeError):
+class LakeConnectionError(FozError, RuntimeError):
     """DuckDB could not be configured for the lake; the message holds no secret."""
 
 
