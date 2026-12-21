@@ -51,6 +51,8 @@ Only after the user approves the plan:
   acceptance outputs and the `foz verify` table". The manager fills
   `.claude/templates/pr-body.md` from that report.
 - Record the worktree path and branch of each task. Step 4 may need them.
+- Start a metrics tally per task for step 6: the model run, and the
+  `subagent_tokens` and `duration_ms` of every developer call.
 - Run independent tasks of a wave in parallel.
 
 ## 4. Review
@@ -61,6 +63,8 @@ Only after the user approves the plan:
   `.claude/CLAUDE.md`). If so, the fix and the rule land in the same PR.
 - Send findings and CI failures to the SAME developer subagent with
   `SendMessage`. It has the context. The manager does not fix them itself.
+- Count each review round, its findings (important and other) and each
+  `SendMessage` fix round in the task's tally.
 - If that subagent cannot be resumed, spawn a fresh Agent WITHOUT isolation.
   Tell it to keep working on branch `FOZ-<n>/<slug>` in the recorded worktree
   path. The working directory resets between calls, so it must use absolute
@@ -79,7 +83,7 @@ Only after the user approves the plan:
   `gh pr checks <n> --watch && gh pr merge <n> --squash`. No `--delete-branch`.
 - Judge the merge by `gh pr view <n> --json state` being `MERGED`. Route ANY
   failure back to the developer: a red check, or a refused merge such as a
-  branch behind main.
+  branch behind main. Count red CI runs and refused merges in the tally.
 - A branch behind main is updated by the developer with `git merge origin/main`
   and a normal push. Never rebase and force push.
 - Never run `/ship` or `/steward`.
@@ -92,12 +96,33 @@ Only after the PR state is `MERGED`:
   `.DS_Store`), then `git branch -D <branch>` (squash merges are never "fully
   merged", so `-d` fails), then `git push origin --delete <branch>` if the
   remote branch still exists.
-- Move the issue to Done and comment minimal evidence: PR link, `scripts/check.sh`
-  result, decisions taken.
+- Move the issue to Done and comment evidence and metrics in the
+  `.claude/templates/task-metrics.md` format: PR link, `scripts/check.sh`
+  result, decisions taken and the task's tally. Count files outside the card
+  with `git diff --name-only` on the merge commit against the card's `Files`.
+  Record a task that stopped after two failures the same way, with
+  `escalated: yes` and the reason.
 - Pull the next unblocked task and repeat from step 3.
 - After two failures with the same cause, stop and report the cause.
 
-## 7. External actions
+## 7. Measure
+
+The metrics comments are the eval data of the delivery system itself.
+
+- Every 10 Done tasks, and before changing a developer model, this skill, the
+  `verify` skill, the task-card template or `CLAUDE.md`: read the metrics
+  comments of the last Done issues and summarize, per card model, first-pass
+  rate (no review findings and no CI failure), mean review rounds, mean
+  developer tokens and escalations. Post the summary as a comment on the issue
+  of the change, or report it to the user.
+- A model mapping or prompt change only lands with evidence: run the `replay`
+  skill on the current setup and on the change, and put both result tables
+  in the PR.
+- Use the numbers to pick models: a card model whose tasks often need 2+
+  review rounds moves up; one whose tasks pass first time at lower cost stays
+  or moves down.
+
+## 8. External actions
 
 Railway, GitHub settings or secrets, renames outside the repo, deletes and
 anything that spends money: prepare the change, ask the user first, and run it
