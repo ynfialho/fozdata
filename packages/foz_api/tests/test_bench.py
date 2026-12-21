@@ -40,7 +40,7 @@ from api_testing.stack import RECORDS_ROUTE, Stack, build_app
 from foz_api.core.auth import PlanLimits
 from foz_api.core.limits import Decision, RedisLimiter
 
-pytestmark = [pytest.mark.anyio, pytest.mark.performance, pytest.mark.bench]
+pytestmark = [pytest.mark.anyio, pytest.mark.performance]
 
 BUDGET_MS = 2.0
 WARMUP = 200
@@ -133,6 +133,7 @@ async def open_loop(first: Action, second: Action) -> list[Round]:
     return rounds
 
 
+@pytest.mark.bench
 async def test_rate_limiter_adds_less_than_2ms_to_p95(stack: Stack) -> None:
     plan = await stack.plan(requests_per_second=HUGE, burst=HUGE)
     key = (await stack.key(plan)).key

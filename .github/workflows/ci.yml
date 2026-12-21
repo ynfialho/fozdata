@@ -116,7 +116,7 @@ jobs:
           key: duckdb-extensions-${{ runner.os }}-${{ steps.duckdb.outputs.version }}
       - name: Install the DuckDB extensions
         run: uv run python -m foz_lake.duckdb_extensions
-      - name: Start MinIO, Postgres and Valkey for the bench tests
-        run: docker compose up -d --wait minio postgres valkey
+      - name: Start Postgres and Valkey for the bench tests
+        run: docker compose up -d --wait postgres valkey
       - name: Run the latency bench tests
         run: uv run pytest -m bench

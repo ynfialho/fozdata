@@ -34,8 +34,6 @@ from foz_datasets.registry import load_registry
 from foz_lake import LakeClient
 from redis.asyncio import from_url
 
-pytestmark = pytest.mark.bench
-
 ROWS = 40
 GOOD_SYNC = {
     "duration_seconds": 10,
