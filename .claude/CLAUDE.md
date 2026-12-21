@@ -64,7 +64,7 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | Import boundaries: sources never import the lake, bronze or API | `.importlinter`, `lint-imports` in `check.sh` |
 | No CPF columns or fields anywhere | semgrep `cpf-identifier`, `cpf-column` in `.semgrep/fozdata.yml` |
 | Only `foz_http` uses an HTTP client library | semgrep `http-client-outside-foz-http` |
-| Only `foz_lake/retention.py` deletes | semgrep `delete-in-foz-lake` |
+| Only `foz_lake/retention.py` deletes lake objects | semgrep `delete-in-foz-lake` |
 | `print()` only in `foz_cli` | semgrep `print-outside-foz-cli` |
 | `foz_api` paginates on (updated_at, row_id), never OFFSET | semgrep `offset-in-foz-api-sql`, `offset-in-foz-api-sql-file` |
 | Coverage at least 80% | `check.sh` (`pytest --cov-fail-under=80`); `tests/test_check_script.py` |
