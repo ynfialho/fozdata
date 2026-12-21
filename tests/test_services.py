@@ -28,6 +28,9 @@ VARIABLES = (
     "FOZ_VALKEY_PORT",
     "FOZ_LAKE_ENDPOINT_URL",
     "FOZ_MINIO_PORT",
+    "FOZ_LAKE_BUCKET",
+    "FOZ_LAKE_ACCESS_KEY",
+    "FOZ_LAKE_SECRET_KEY",
 )
 FAILED = pytest.fail.Exception
 SKIPPED = pytest.skip.Exception
