@@ -12,6 +12,15 @@ class Publisher:
     def publish(self, publish_id: str, data: bytes) -> None:
         self._lake.put_bytes(published_key(publish_id), data)  # expect
 
+    def by_keyword(self, publish_id: str, data: bytes) -> None:
+        self._lake.put_bytes(key=published_key(publish_id), data=data)  # expect
+
+    def stream_by_keyword(self, publish_id: str, data: bytes) -> None:
+        self._lake.put_stream(chunks=[data], key=published_key(publish_id))  # expect
+
+    def object_by_keyword(self, publish_id: str, data: bytes) -> None:
+        self._s3.put_object(Bucket="lake", Key=published_key(publish_id), Body=data)  # expect
+
     def publish_under_root(self, root: str, publish_id: str, data: bytes) -> None:
         key = f"{root}{published_key(publish_id)}"
         self._lake.put_bytes(key, data)  # expect

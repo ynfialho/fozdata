@@ -47,7 +47,6 @@ rules:
       exclude:
         - "packages/foz_lake/src/foz_lake/retention.py"
         - "packages/foz_lake/src/foz_lake/release.py"
-        - "packages/foz_lake/tests/test_release.py"
     patterns:
       - pattern-either:
           - pattern: |
@@ -94,7 +93,9 @@ rules:
     pattern-sinks:
       - pattern-either:
           - pattern: $LAKE.put_bytes($KEY, ...)
+          - pattern: $LAKE.put_bytes(..., key=$KEY, ...)
           - pattern: $LAKE.put_stream($KEY, ...)
+          - pattern: $LAKE.put_stream(..., key=$KEY, ...)
           - pattern: $LAKE.put_object(..., Key=$KEY, ...)
           - pattern: $LAKE.delete_object(...)
           - pattern: $LAKE.delete_objects(...)

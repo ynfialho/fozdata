@@ -1,10 +1,12 @@
 """Release keys: the writes and deletes foz_lake.release allows and refuses."""
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, cast
+from unittest.mock import MagicMock
 
 import pytest
 from foz_lake import KeyExistsError, release
 from foz_lake.history import BATCHES, batch_record_key
+from foz_lake.retention import GcPlan, LakeObject, RunFolders, RunLake, sweep
 from foz_lake.silver import (
     SILVER_PUBLISHED,
     ULID_DIGITS,
@@ -34,17 +36,21 @@ class MemoryLake:
         self.objects[key] = data
 
 
-class FakeS3:
-    def __init__(self, errors: list[dict[str, str]] | None = None) -> None:
-        self.calls: list[dict[str, Any]] = []
-        self.errors = errors or []
+def run_lake(errors: list[dict[str, str]] | None = None) -> tuple[RunLake, MagicMock]:
+    s3 = MagicMock()
+    s3.delete_objects.return_value = {"Errors": errors or []}
+    return RunLake("lake", cast("S3Client", s3)), s3
 
-    def delete_objects(self, **arguments: Any) -> dict[str, Any]:
-        self.calls.append(arguments)
-        return {"Errors": self.errors}
 
-    def client(self) -> "S3Client":
-        return cast("S3Client", self)
+def plan_for(*keys: str) -> GcPlan:
+    objects = tuple(LakeObject(key, 1) for key in keys)
+    return GcPlan(
+        root=ROOT,
+        newest=RUN,
+        releases=(RUN,),
+        doomed=(RunFolders(RUN, objects),),
+        kept={},
+    )
 
 
 def test_prefixes_are_the_ones_silver_and_history_read() -> None:
@@ -131,18 +137,17 @@ def test_a_batch_record_outside_its_layout_is_refused(key: str) -> None:
 
 
 def test_run_objects_are_deleted_in_one_call_with_their_keys() -> None:
-    s3 = FakeS3()
+    lake, s3 = run_lake()
     keys = [
         f"{ROOT}{silver_run_prefix(RUN)}pncp/procurements.parquet",
         f"{ROOT}{gold_run_prefix(RUN)}awards.parquet",
     ]
-    release.delete_run_objects(s3.client(), "lake", keys, ROOT)
-    assert s3.calls == [
-        {
-            "Bucket": "lake",
-            "Delete": {"Objects": [{"Key": key} for key in keys], "Quiet": True},
-        }
-    ]
+    assert sweep(lake, plan_for(*keys)) == len(keys)
+    assert s3.delete_objects.call_count == 1
+    assert s3.delete_objects.call_args.kwargs == {
+        "Bucket": "lake",
+        "Delete": {"Objects": [{"Key": key} for key in keys], "Quiet": True},
+    }
 
 
 @pytest.mark.parametrize(
@@ -156,17 +161,15 @@ def test_run_objects_are_deleted_in_one_call_with_their_keys() -> None:
         f"other/{ROOT}silver/_runs/{RUN}/x.parquet",
     ],
 )
-def test_a_key_outside_the_run_folders_deletes_nothing(key: str) -> None:
-    s3 = FakeS3()
+def test_a_key_outside_the_run_folders_removes_nothing(key: str) -> None:
+    lake, s3 = run_lake()
     inside = f"{ROOT}silver/_runs/{RUN}/x.parquet"
     with pytest.raises(release.ForbiddenKeyError, match="refusing to delete"):
-        release.delete_run_objects(s3.client(), "lake", [inside, key], ROOT)
-    assert s3.calls == []
+        sweep(lake, plan_for(inside, key))
+    assert s3.delete_objects.call_count == 0
 
 
-def test_a_key_the_lake_refuses_to_delete_raises() -> None:
-    s3 = FakeS3([{"Key": "k", "Code": "AccessDenied"}])
+def test_a_lake_error_on_a_run_folder_key_raises() -> None:
+    lake, _ = run_lake([{"Key": "k", "Code": "AccessDenied"}])
     with pytest.raises(RuntimeError, match="refused to delete 1 objects"):
-        release.delete_run_objects(
-            s3.client(), "lake", [f"silver/_runs/{RUN}/x.parquet"]
-        )
+        sweep(lake, plan_for(f"{ROOT}silver/_runs/{RUN}/x.parquet"))
