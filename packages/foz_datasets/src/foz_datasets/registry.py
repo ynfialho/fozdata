@@ -4,6 +4,10 @@
 keys, filters, fields, plan, sources and licence terms. Loading validates
 each entry against the rules of the canonical model, so a broken registry
 fails at startup instead of serving a wrong table.
+
+An ``internal`` dataset is published to Postgres as a whole table for the
+platform's own routes and is left out of every listing: iterating, ``names``
+and ``get`` see only public datasets unless ``with_internal`` asked for all.
 """
 
 import re
@@ -85,6 +89,7 @@ class DatasetSpec(BaseModel):
     attribution: str = Field(min_length=1)
     redistributable: bool
     hot_window: HotWindow | None = None
+    internal: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -142,6 +147,12 @@ class DatasetSpec(BaseModel):
         if self.hot_window is not None and self.hot_window.column not in self.fields:
             msg = f"hot_window column {self.hot_window.column!r} is not a field"
             raise ValueError(msg)
+        if self.internal and (self.hot_window is not None or self.redistributable):
+            msg = (
+                "an internal dataset is published whole and never leaves as files: "
+                "drop hot_window and set redistributable to false"
+            )
+            raise ValueError(msg)
         return self
 
 
@@ -159,12 +170,26 @@ def _check_unique(label: str, values: Sequence[str]) -> None:
 
 
 class DatasetRegistry:
-    """The validated gold datasets, by name, in file order."""
+    """The validated gold datasets, by name, in file order.
 
-    def __init__(self, datasets: Sequence[DatasetSpec]) -> None:
+    Internal datasets are hidden unless ``include_internal`` is set.
+    """
+
+    def __init__(
+        self, datasets: Sequence[DatasetSpec], *, include_internal: bool = False
+    ) -> None:
         """Index ``datasets`` by name, rejecting repeated names."""
         _check_names(datasets)
-        self._datasets = {dataset.name: dataset for dataset in datasets}
+        self._every = tuple(datasets)
+        self._datasets = {
+            dataset.name: dataset
+            for dataset in datasets
+            if include_internal or not dataset.internal
+        }
+
+    def with_internal(self) -> "DatasetRegistry":
+        """Return the same registry with its internal datasets listed too."""
+        return DatasetRegistry(self._every, include_internal=True)
 
     def __iter__(self) -> Iterator[DatasetSpec]:
         """Iterate over the datasets in file order."""

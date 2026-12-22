@@ -16,6 +16,7 @@ from foz_api.http.routes.catalog import (
 )
 from foz_api.http.routes.exports import install_export_routes
 from foz_api.http.server import create_documented_app
+from foz_datasets.registry import load_registry
 
 pytestmark = pytest.mark.anyio
 
@@ -56,6 +57,18 @@ async def test_every_dataset_appears_with_its_registry_structure(gold: Gold) -> 
         assert entry["attribution"] == spec.attribution
         assert entry["redistributable"] is spec.redistributable
         assert f"/v1/datasets/{spec.name}" in entry["routes"]
+
+
+async def test_an_internal_dataset_is_not_listed(gold: Gold) -> None:
+    internal = [spec.name for spec in load_registry().with_internal() if spec.internal]
+    assert internal
+    issued = await gold.stack.key()
+    reply = await call(gold.stack.app, PATH, key=issued.key)
+    found = [item["name"] for item in reply.json()["data"]]
+    assert found
+    assert not set(internal) & set(found)
+    for name in internal:
+        assert name not in reply.body.decode()
 
 
 async def test_field_types_follow_the_columns_and_hide_internal_columns(

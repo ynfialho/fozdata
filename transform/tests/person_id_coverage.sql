@@ -12,6 +12,8 @@
 -- depends_on: {{ ref('awards') }}
 -- depends_on: {{ ref('contracts') }}
 -- depends_on: {{ ref('sanctions') }}
+-- depends_on: {{ ref('supplier_totals') }}
+-- depends_on: {{ ref('agency_totals') }}
 {% set models = person_id_models() %}
 {% set dependencies = person_id_test_dependencies() %}
 {% set selected = person_id_selected_models() %}

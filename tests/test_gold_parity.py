@@ -54,6 +54,8 @@ KEYS = {
     "awards": ("procurement_id", "item_no", "supplier_cnpj"),
     "contracts": ("contract_id",),
     "sanctions": ("sanction_id",),
+    "supplier_totals": ("supplier_cnpj",),
+    "agency_totals": ("buyer_cnpj",),
 }
 Hashes = dict[tuple[str | None, ...], str]
 
