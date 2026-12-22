@@ -44,12 +44,19 @@ sync columns, with ``row_hash``. Publishing turns them into changes:
    sync client may hold since before ``foz prune`` removed it, and it reaches
    clients through the same ``(updated_at, row_id)`` cursor. A live one leaves
    Postgres again at the next prune, once ``foz history`` has exported the
-   batch; a tombstone stays. Writing back more live cold rows than 5% of the
-   live keys and more than 1,000 rows aborts unless allowed, so a change that
-   rewrites every version, such as a new column, does not refill the hot store
-   unnoticed; deletions are left to the mass-delete guard. Reconciliation
-   skips children of a parent that is cold in the release, so a cold parent
-   written back does not bring its unchanged children with it. The row_id
+   batch; a tombstone stays. Known means any version the lake holds, which can be
+   a key first published already cold that Postgres never served, so a
+   client may get a correction or a tombstone of a row it never held. That is
+   accepted: neither history nor Postgres records which keys were served
+   without a table that grows by one row per pruned key, such source changes
+   of old rows are rare, a client upserts or ignores an id it does not hold,
+   and moving old tombstones out of Postgres is left to FOZ-76. Writing back
+   more live cold rows than 5% of the live keys and more than 1,000 rows
+   aborts unless allowed, so a change that rewrites every version, such as a
+   new column, does not refill the hot store unnoticed; deletions are left
+   to the mass-delete guard. Reconciliation skips children of a parent that is
+   cold in the release, so a cold parent written back does not bring its
+   unchanged children with it. The row_id
    sequence is raised to the counter so the Postgres-target gold build never
    hands out a published id. The batch id, its base and counter go to the
    ``_foz_publish_batches`` log of the dataset's schema in that transaction
