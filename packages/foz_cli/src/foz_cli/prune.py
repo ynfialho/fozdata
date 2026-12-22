@@ -55,8 +55,8 @@ parent's. ``--dry-run`` counts the child rows and how many are in history too.
 After the parent rows, the same transactions-per-batch pass removes the orphans
 of every child: live child rows whose join key has no live row in the parent
 table, left by a parent pruned before the child followed it, written back by a
-publish, or whose parent is now a tombstone. They need the same history proof and the same refusal, and
-``--dry-run`` counts them (``orphans``).
+publish, or whose parent is now a tombstone. They need the same history proof
+and the same refusal, and ``--dry-run`` counts them (``orphans``).
 An orphan goes only when its parent is cold, or deleted, in the latest history
 version and also in the parent's current gold file and committed staging
 batches, by the test ``foz publish`` uses to skip a child (``load_cold_parents``);
