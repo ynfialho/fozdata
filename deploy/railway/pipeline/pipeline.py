@@ -11,12 +11,15 @@ for each redistributable dataset. A failed step is recorded and the run goes on.
 With ``FOZ_JOBS_ENGINE=lake`` the daily part loads each item the same way
 (``foz load`` also writes the bronze Parquet) and then builds on the lake:
 ``foz transform --target lake`` once, and for each registry dataset, internal
-ones included, ``foz publish`` and ``foz history``, parents before the datasets
-they are ``pruned_with``. A dataset whose publish fails skips its history. Then
-``foz snapshot --delta`` for each redistributable dataset, and ``foz prune`` of
-each dataset with a hot window once it, and every dataset pruned with it, has
-published and written history: a prune needs the history of the children it
-removes. A failed transform skips publish, history and prune. With the default
+ones included, ``foz publish``, ``foz history`` and ``foz history --backfill`` (which
+writes nothing once the lake holds every Postgres version), parents before the
+datasets they are ``pruned_with``. A dataset whose publish or history fails
+skips the rest of its steps. Then ``foz snapshot --delta`` for each
+redistributable dataset, and ``foz prune`` of each dataset with a hot window
+once it, and every dataset pruned with it, has published and written history:
+a prune needs the history of the children it removes. A failed transform skips
+publish, history and prune, and the snapshots still run, as on postgres. With
+the default
 ``postgres`` the chain is the one above, unchanged. Every step logs one line
 with its exit status and duration.
 
@@ -289,6 +292,7 @@ class Pipeline:
     def _lake_chain(self) -> None:
         if self._foz("transform", "--target", "lake") != 0:
             _say("transform failed; publish, history and prune skipped")
+            self._snapshots()
             return
         specs = sorted(
             self._catalog.published(), key=lambda spec: spec.pruned_with is not None
@@ -297,7 +301,10 @@ class Pipeline:
         for spec in specs:
             if self._foz("publish", spec.name) != 0:
                 _say(f"{spec.name}: publish failed; history and prune skipped")
-            elif self._foz("history", spec.name) != 0:
+            elif (
+                self._foz("history", spec.name) != 0
+                or self._foz("history", spec.name, "--backfill") != 0
+            ):
                 _say(f"{spec.name}: history failed; prune skipped")
             else:
                 done.add(spec.name)

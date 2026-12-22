@@ -394,17 +394,22 @@ def test_lake_engine_runs_the_lake_chain_in_order() -> None:
         f"load acme results {window} --parquet",
         "transform --target lake",
     ]
-    assert fake.calls[9:22] == [
+    assert fake.calls[9:27] == [
         "publish company",
         "history company",
+        "history company --backfill",
         "publish procurements",
         "history procurements",
+        "history procurements --backfill",
         "publish contracts",
         "history contracts",
+        "history contracts --backfill",
         "publish supplier_totals",
         "history supplier_totals",
+        "history supplier_totals --backfill",
         "publish procurement_items",
         "history procurement_items",
+        "history procurement_items --backfill",
         "snapshot contracts --delta",
         "prune procurements",
         "prune contracts",
@@ -448,24 +453,38 @@ def test_failed_history_skips_the_prune_of_that_dataset() -> None:
     fake = FakeFoz(at(DAILY_HOUR), failing=frozenset({"history contracts"}))
     assert run(make(fake, environment=LAKE, published=DATASETS)) == 1
     chain = lake_calls(fake)
+    assert "history contracts --backfill" not in chain
+    assert "prune contracts" not in chain
+    assert "prune procurements" in chain
+
+
+def test_failed_backfill_skips_the_prune_of_that_dataset() -> None:
+    fake = FakeFoz(at(DAILY_HOUR), failing=frozenset({"history contracts --backfill"}))
+    assert run(make(fake, environment=LAKE, published=DATASETS)) == 1
+    chain = lake_calls(fake)
+    assert "history contracts" in chain
     assert "prune contracts" not in chain
     assert "prune procurements" in chain
 
 
 def test_failed_child_history_skips_the_prune_of_its_parent() -> None:
-    fake = FakeFoz(at(DAILY_HOUR), failing=frozenset({"history procurement_items"}))
+    fake = FakeFoz(
+        at(DAILY_HOUR), failing=frozenset({"history procurement_items --backfill"})
+    )
     assert run(make(fake, environment=LAKE, published=DATASETS)) == 1
     chain = lake_calls(fake)
-    assert "history procurements" in chain
+    assert "history procurements --backfill" in chain
     assert "prune procurements" not in chain
     assert "prune contracts" in chain
 
 
-def test_failed_lake_transform_skips_publish_history_and_prune(
+def test_failed_lake_transform_skips_the_chain_but_not_the_snapshots(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     fake = FakeFoz(at(DAILY_HOUR), failing=frozenset({"transform --target lake"}))
-    assert run(make(fake, environment=LAKE, published=DATASETS)) == 1
+    pipeline = make(fake, datasets=["contracts"], environment=LAKE, published=DATASETS)
+    assert run(pipeline) == 1
+    assert "snapshot contracts --delta" in fake.calls
     assert not [
         call
         for call in fake.calls
@@ -505,3 +524,9 @@ def test_real_registry_lists_internal_datasets_for_publishing() -> None:
     assert "supplier_totals" in names
     assert "procurement_items" in names
     assert "supplier_totals" not in [spec.name for spec in job.load_registry()]
+
+
+@pytest.mark.parametrize(("value", "engine"), [("", "postgres"), (" lake ", "lake")])
+def test_engine_ignores_blank_and_padding(value: str, engine: str) -> None:
+    environment = {**ENVIRONMENT, "FOZ_JOBS_ENGINE": value}
+    assert job.Config.from_environment(environment).engine == engine

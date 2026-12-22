@@ -133,6 +133,13 @@ class Settings(BaseSettings):
     def _blank_is_none(cls, value: str | None) -> str | None:
         return value or None
 
+    @field_validator("jobs_engine", mode="before")
+    @classmethod
+    def _blank_engine_is_default(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or DEFAULT_JOBS_ENGINE
+        return value
+
     @field_validator("database_url", mode="after")
     @classmethod
     def _usable_database_url(cls, value: str) -> str:

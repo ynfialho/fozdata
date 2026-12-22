@@ -70,6 +70,17 @@ def test_jobs_engine_accepts_lake(monkeypatch: pytest.MonkeyPatch) -> None:
     assert Settings.load(env_file=None).jobs_engine == "lake"
 
 
+@pytest.mark.parametrize(
+    ("value", "engine"),
+    [("", "postgres"), ("   ", "postgres"), (" lake", "lake"), ("lake ", "lake")],
+)
+def test_jobs_engine_ignores_blank_and_padding(
+    monkeypatch: pytest.MonkeyPatch, value: str, engine: str
+) -> None:
+    monkeypatch.setenv("FOZ_JOBS_ENGINE", value)
+    assert Settings.load(env_file=None).jobs_engine == engine
+
+
 def test_unknown_jobs_engine_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("FOZ_JOBS_ENGINE", "duckdb")
     with pytest.raises(ValidationError, match="jobs_engine") as caught:
