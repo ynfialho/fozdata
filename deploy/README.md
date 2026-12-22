@@ -133,6 +133,11 @@ day.
 - It never starts a new day once `FOZ_JOBS_TIME_BUDGET_SECONDS` (3000 by
   default) have passed since the run began. A day already started is finished.
 
+With `FOZ_JOBS_MAX_RECORDS` set (dev only), every `foz transform` of the run gets
+`FOZ_DBT_SAMPLE=true`, so a sample's child rows without a parent (`procurement_items`
+without their `procurements`) make the gold `relationships` tests warn instead of
+fail; without a cap those tests still fail the transform.
+
 A failed step is recorded and the run moves on. The run exits 1 if any daily
 step or queue day failed. Every command writes straight to the service logs.
 

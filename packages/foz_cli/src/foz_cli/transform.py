@@ -34,6 +34,11 @@ The dbt project lives in ``transform/`` at the repository root. Its profile
 reads the connection from FOZ_DBT_* variables, which this command derives
 from FOZ_DATABASE_URL, so the password never sits in a file. dbt's usage
 tracking and version check are turned off: a transform never calls out.
+
+FOZ_DBT_SAMPLE (true on either target) makes the gold ``relationships`` tests
+warn instead of fail, for a database filled with capped samples whose child
+rows may lack their parent; it is read straight from the environment and
+production leaves it unset.
 """
 
 import json

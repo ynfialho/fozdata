@@ -5,17 +5,21 @@ import os
 import stat
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
+import jinja2
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "deploy" / "railway" / "pipeline" / "pipeline.py"
+GOLD_SCHEMA = REPO / "transform" / "models" / "gold" / "schema.yml"
 DAILY_HOUR = 9
+GOLD_RELATIONSHIPS = 10
 BUDGET = 3000.0
 DAY_SECONDS = 1000.0
 ENVIRONMENT = {
@@ -52,14 +56,16 @@ class FakeFoz:
     def __init__(self, start: float, failing: frozenset[str] = frozenset()) -> None:
         self.now = start
         self.calls: list[str] = []
+        self.environments: dict[str, Mapping[str, str]] = {}
         self.failing = failing
 
     def clock(self) -> float:
         return self.now
 
-    def run(self, args: Sequence[str]) -> int:
+    def run(self, args: Sequence[str], environment: Mapping[str, str]) -> int:
         call = " ".join(args[1:])
         self.calls.append(call)
+        self.environments[call] = environment
         if args[1] == "ingest" and "--until" not in args:
             self.now += DAY_SECONDS
         return 1 if any(call.startswith(prefix) for prefix in self.failing) else 0
@@ -184,6 +190,48 @@ def test_no_record_cap_by_default() -> None:
     fake = FakeFoz(at(DAILY_HOUR))
     assert run(make(fake)) == 0
     assert not [call for call in fake.calls if "--max-records" in call]
+
+
+def sampled_calls(fake: FakeFoz) -> set[str]:
+    return {
+        call
+        for call, environment in fake.environments.items()
+        if environment.get("FOZ_DBT_SAMPLE") == "true"
+    }
+
+
+@pytest.mark.parametrize(
+    ("environment", "transform"),
+    [({}, "transform"), (LAKE, "transform --target lake")],
+)
+def test_record_cap_marks_the_transform_as_a_sample(
+    environment: dict[str, str], transform: str
+) -> None:
+    fake = FakeFoz(at(DAILY_HOUR))
+    capped = {"FOZ_JOBS_MAX_RECORDS": "500", **UNLIMITED, **environment}
+    assert run(make(fake, environment=capped, published=DATASETS)) == 0
+    assert transform in fake.calls
+    assert sampled_calls(fake) == {transform}
+
+
+@pytest.mark.parametrize("environment", [{}, LAKE])
+def test_no_record_cap_leaves_the_transform_a_full_run(
+    environment: dict[str, str],
+) -> None:
+    fake = FakeFoz(at(DAILY_HOUR))
+    assert run(make(fake, environment=environment, published=DATASETS)) == 0
+    assert any(call.startswith("transform") for call in fake.calls)
+    assert not sampled_calls(fake)
+    assert all("FOZ_DBT_SAMPLE" not in env for env in fake.environments.values())
+
+
+def test_run_command_adds_its_environment_to_the_inherited_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("FOZ_DBT_SAMPLE", raising=False)
+    check = ["sh", "-c", 'test "$FOZ_DBT_SAMPLE" = true']
+    assert job.run_command(check, {"FOZ_DBT_SAMPLE": "true"}) == 0
+    assert job.run_command(check, {}) == 1
 
 
 def test_failed_daily_step_still_transforms_and_exits_1() -> None:
@@ -539,3 +587,31 @@ def test_backfill_runs_only_for_datasets_a_prune_touches() -> None:
         "history contracts --backfill",
         "history procurement_items --backfill",
     ]
+
+
+def relationship_severities() -> list[str]:
+    document = yaml.safe_load(GOLD_SCHEMA.read_text("utf-8"))
+    severities = []
+    for model in document["models"]:
+        for column in model.get("columns", []):
+            for test in column.get("data_tests", []):
+                if isinstance(test, dict) and "relationships" in test:
+                    severities.append(test["relationships"]["config"]["severity"])
+    return severities
+
+
+def rendered(template: str, environment: Mapping[str, str]) -> str:
+    def env_var(name: str, default: str = "") -> str:
+        return environment.get(name, default)
+
+    return jinja2.Template(template).render(env_var=env_var)
+
+
+def test_every_gold_relationship_test_follows_the_sample_flag() -> None:
+    severities = relationship_severities()
+    assert len(severities) == GOLD_RELATIONSHIPS
+    for severity in severities:
+        assert rendered(severity, {}) == "error"
+        assert rendered(severity, {"FOZ_DBT_SAMPLE": ""}) == "error"
+        assert rendered(severity, {"FOZ_DBT_SAMPLE": "false"}) == "error"
+        assert rendered(severity, job.SAMPLE_ENVIRONMENT) == "warn"

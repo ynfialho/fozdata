@@ -97,6 +97,8 @@ models:
               arguments:
                 to: ref('company')
                 field: cnpj
+              config:
+                severity: "{{ 'warn' if env_var('FOZ_DBT_SAMPLE', '') == 'true' else 'error' }}"
         config:
           meta:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
@@ -200,6 +202,8 @@ models:
               arguments:
                 to: ref('procurements')
                 field: procurement_id
+              config:
+                severity: "{{ 'warn' if env_var('FOZ_DBT_SAMPLE', '') == 'true' else 'error' }}"
         config:
           meta:
             person_id_exempt: 'PNCP control number: buyer CNPJ and sequence.'
@@ -212,6 +216,8 @@ models:
               arguments:
                 to: ref('company')
                 field: cnpj
+              config:
+                severity: "{{ 'warn' if env_var('FOZ_DBT_SAMPLE', '') == 'true' else 'error' }}"
         config:
           meta:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
@@ -313,6 +319,8 @@ models:
               arguments:
                 to: ref('company')
                 field: cnpj
+              config:
+                severity: "{{ 'warn' if env_var('FOZ_DBT_SAMPLE', '') == 'true' else 'error' }}"
         config:
           meta:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
@@ -322,6 +330,8 @@ models:
               arguments:
                 to: ref('company')
                 field: cnpj
+              config:
+                severity: "{{ 'warn' if env_var('FOZ_DBT_SAMPLE', '') == 'true' else 'error' }}"
         config:
           meta:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
@@ -396,6 +406,8 @@ models:
               arguments:
                 to: ref('company')
                 field: cnpj
+              config:
+                severity: "{{ 'warn' if env_var('FOZ_DBT_SAMPLE', '') == 'true' else 'error' }}"
         config:
           meta:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
@@ -405,6 +417,8 @@ models:
               arguments:
                 to: ref('company')
                 field: cnpj
+              config:
+                severity: "{{ 'warn' if env_var('FOZ_DBT_SAMPLE', '') == 'true' else 'error' }}"
         config:
           meta:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
@@ -500,6 +514,8 @@ models:
               arguments:
                 to: ref('company')
                 field: cnpj
+              config:
+                severity: "{{ 'warn' if env_var('FOZ_DBT_SAMPLE', '') == 'true' else 'error' }}"
         config:
           meta:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
@@ -581,6 +597,8 @@ models:
               arguments:
                 to: ref('company')
                 field: cnpj
+              config:
+                severity: "{{ 'warn' if env_var('FOZ_DBT_SAMPLE', '') == 'true' else 'error' }}"
         config:
           meta:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
@@ -642,6 +660,8 @@ models:
               arguments:
                 to: ref('company')
                 field: cnpj
+              config:
+                severity: "{{ 'warn' if env_var('FOZ_DBT_SAMPLE', '') == 'true' else 'error' }}"
         config:
           meta:
             person_id_exempt: CNPJ from the cnpj() macro, always 14 characters.
