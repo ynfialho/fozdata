@@ -36,14 +36,26 @@ from foz_common.settings import Settings
 from foz_common.types import Partition
 from foz_ingest.registry import Registry, load_registry
 from foz_lake import KeyExistsError, KeyNotFoundError, current_silver
+from foz_lake.silver import ULID_DIGITS
 from psycopg import Connection
 
 REPO = Path(__file__).resolve().parents[3]
 PROJECT = REPO / "transform"
 EXIT_USAGE = 2
 SPILL_DIRECTORY = "/srv/spill/foz"
-ULID_1 = f"{1:026d}"
-ULID_2 = f"{2:026d}"
+MILLIS_SHIFT = 80
+ULID_BASE = int(datetime.now(UTC).timestamp() * 1000) << MILLIS_SHIFT
+
+
+def ulid_number(number: int) -> str:
+    value = ULID_BASE | number
+    return "".join(
+        ULID_DIGITS[(value >> (5 * shift)) & 31] for shift in range(25, -1, -1)
+    )
+
+
+ULID_1 = ulid_number(1)
+ULID_2 = ulid_number(2)
 LOADED_AT = datetime(2026, 12, 1, 3, 0, tzinfo=UTC)
 SOURCE = "pncp"
 DATASET = "procurements"
@@ -123,7 +135,7 @@ class Ids:
 
     def __call__(self) -> str:
         self.count += 1
-        return f"{self.count:026d}"
+        return ulid_number(self.count)
 
 
 class WritingDbt(FakeDbt):
