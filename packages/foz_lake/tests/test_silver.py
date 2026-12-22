@@ -34,6 +34,7 @@ from foz_lake.silver import (
 ROOT = "tests/r/"
 PUBLISHED = "silver/_published/"
 NOW = datetime(2026, 12, 18, 12, tzinfo=UTC)
+TWO_CHECKS = 2
 
 
 def ulid(number: int) -> str:
@@ -424,6 +425,24 @@ def test_the_limit_is_checked_again_before_the_record_is_written() -> None:
         publish_silver(lake, run_id, Ids(), now=lambda: next(times))
     assert current_silver(lake) is None
     assert not any(key.startswith(PUBLISHED) for key in lake.objects)
+
+
+def test_a_retry_after_a_record_landed_never_raises_stale() -> None:
+    lake, ids = concurrent_lake()
+    run_id = ulid_at(NOW - MAX_RUN_AGE + timedelta(minutes=1))
+    write_run(lake, run_id, "pncp/awards")
+    calls: list[int] = []
+
+    def clock() -> datetime:
+        calls.append(1)
+        return NOW if len(calls) <= TWO_CHECKS else NOW + timedelta(days=1)
+
+    lake.meanwhile = lambda: publish_silver(lake, "RUNB", ids)
+    release = publish_silver(lake, run_id, ids, now=clock)
+    assert release is not None
+    assert release.run_id == run_id
+    assert len(calls) == TWO_CHECKS
+    assert published(lake).run_id == run_id
 
 
 def test_the_gc_minimum_leaves_a_day_over_the_publish_limit() -> None:

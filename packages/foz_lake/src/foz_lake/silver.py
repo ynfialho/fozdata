@@ -24,7 +24,7 @@ gold file sits beside the silver files it was built from, under the same run id.
 Merged releases can mix runs across datasets, never within one gold file.
 
 A run that started ``MAX_RUN_AGE_DAYS`` or more ago is never published
-(``check_run_fresh``, checked again right before the record is written), and
+(``check_run_fresh``, checked again right before its first record is written), and
 retention never deletes a run younger than ``MIN_GC_AGE_DAYS``, one day more,
 so a run that passes the check is never collected while it publishes.
 
@@ -365,7 +365,8 @@ def publish_silver(
     """Publish the files a run wrote on top of the current release.
 
     Raises StaleRunError when the run started MAX_RUN_AGE or more before
-    ``now()``, at the start and again right before each record is written.
+    ``now()``, at the start and again right before its first record is
+    written; once a record of the run is live, a retry never raises it.
     Returns the new release, or None when the run wrote no silver or gold
     file. Each
     record is a new key named by a ULID above every record listed or written
@@ -396,7 +397,8 @@ def publish_silver(
             files=files,
             base=None if previous is None else previous.publish_id,
         )
-        check_run_fresh(run_id, now())
+        if not written:
+            check_run_fresh(run_id, now())
         try:
             lake.put_bytes(
                 f"{root}{published_key(release.publish_id)}", release.to_json()
