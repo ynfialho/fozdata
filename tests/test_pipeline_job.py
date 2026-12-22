@@ -8,7 +8,7 @@ import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -89,18 +89,37 @@ class FakeLake:
         self.objects[key] = data
 
 
+def spec(name: str, *, window: bool = False, parent: str | None = None) -> Any:
+    return SimpleNamespace(
+        name=name,
+        hot_window=object() if window else None,
+        pruned_with=None if parent is None else SimpleNamespace(dataset=parent),
+    )
+
+
+DATASETS = [
+    spec("company"),
+    spec("procurements", window=True),
+    spec("procurement_items", parent="procurements"),
+    spec("contracts", window=True),
+    spec("supplier_totals"),
+]
+LAKE = {"FOZ_JOBS_ENGINE": "lake"}
+
+
 def make(
     fake: FakeFoz,
     datasets: Sequence[str] = (),
     environment: dict[str, str] | None = None,
     markers: FakeMarkers | None = None,
+    published: Sequence[Any] = (),
 ) -> Any:
     config = job.Config.from_environment({**ENVIRONMENT, **(environment or {})})
     return job.Pipeline(
         config,
         fake.run,
         fake.clock,
-        lambda: list(datasets),
+        job.Catalog(lambda: list(datasets), lambda: list(published)),
         markers if markers is not None else FakeMarkers(),
     )
 
@@ -318,3 +337,205 @@ def test_main_runs_foz_from_path(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert "queue stops before 2026-01-01" in result.stdout
     assert not log.exists()
+
+
+def lake_calls(fake: FakeFoz) -> list[str]:
+    return fake.calls[fake.calls.index("transform --target lake") :]
+
+
+def test_postgres_is_the_default_engine() -> None:
+    assert job.Config.from_environment(ENVIRONMENT).engine == "postgres"
+    assert job.Config.from_environment({**ENVIRONMENT, **LAKE}).engine == "lake"
+
+
+def test_unknown_engine_is_refused() -> None:
+    with pytest.raises(ValueError, match="FOZ_JOBS_ENGINE must be postgres or lake"):
+        job.Config.from_environment({**ENVIRONMENT, "FOZ_JOBS_ENGINE": "duckdb"})
+
+
+def test_postgres_engine_never_touches_the_lake_chain() -> None:
+    fake = FakeFoz(at(DAILY_HOUR))
+    assert run(make(fake, datasets=["readings"], published=DATASETS)) == 0
+    window = "--since 2026-12-04 --until 2026-12-10"
+    assert fake.calls[:10] == [
+        f"ingest acme readings {window}",
+        f"load acme readings {window}",
+        f"ingest acme stations {window}",
+        f"load acme stations {window}",
+        "ingest acme alerts --since 2026-12-11",
+        "load acme alerts --since 2026-12-11",
+        f"load acme items {window}",
+        f"load acme results {window}",
+        "transform",
+        "snapshot readings --delta",
+    ]
+    assert not [
+        call
+        for call in fake.calls
+        if call.split()[0] in {"publish", "history", "prune"}
+        or "--parquet" in call
+        or "--target" in call
+    ]
+
+
+def test_lake_engine_runs_the_lake_chain_in_order() -> None:
+    fake = FakeFoz(at(DAILY_HOUR))
+    pipeline = make(fake, datasets=["contracts"], environment=LAKE, published=DATASETS)
+    assert run(pipeline) == 0
+    window = "--since 2026-12-04 --until 2026-12-10"
+    assert fake.calls[:9] == [
+        f"ingest acme readings {window}",
+        f"load acme readings {window} --parquet",
+        f"ingest acme stations {window}",
+        f"load acme stations {window} --parquet",
+        "ingest acme alerts --since 2026-12-11",
+        "load acme alerts --since 2026-12-11 --parquet",
+        f"load acme items {window} --parquet",
+        f"load acme results {window} --parquet",
+        "transform --target lake",
+    ]
+    assert fake.calls[9:25] == [
+        "publish company",
+        "history company",
+        "publish procurements",
+        "history procurements",
+        "history procurements --backfill",
+        "publish contracts",
+        "history contracts",
+        "history contracts --backfill",
+        "publish supplier_totals",
+        "history supplier_totals",
+        "publish procurement_items",
+        "history procurement_items",
+        "history procurement_items --backfill",
+        "snapshot contracts --delta",
+        "prune procurements",
+        "prune contracts",
+    ]
+    assert "transform" not in fake.calls
+
+
+def test_lake_engine_publishes_parents_before_their_children() -> None:
+    fake = FakeFoz(at(DAILY_HOUR))
+    published = [spec("procurement_items", parent="procurements"), *DATASETS[1:2]]
+    assert run(make(fake, environment=LAKE, published=published)) == 0
+    chain = lake_calls(fake)
+    assert chain.index("publish procurements") < chain.index(
+        "publish procurement_items"
+    )
+    assert chain.index("history procurement_items") < chain.index("prune procurements")
+
+
+def test_lake_engine_runs_the_queue_loads_with_parquet() -> None:
+    fake = FakeFoz(at(DAILY_HOUR + 1))
+    assert run(make(fake, environment=LAKE)) == 0
+    assert fake.calls[:2] == [
+        "ingest acme items --since 2026-12-08",
+        "load acme items --since 2026-12-08 --parquet",
+    ]
+
+
+def test_failed_publish_stops_that_dataset_not_the_run() -> None:
+    fake = FakeFoz(at(DAILY_HOUR), failing=frozenset({"publish procurements"}))
+    assert run(make(fake, environment=LAKE, published=DATASETS)) == 1
+    chain = lake_calls(fake)
+    assert "history procurements" not in chain
+    assert "prune procurements" not in chain
+    assert "publish procurement_items" in chain
+    assert "history procurement_items" in chain
+    assert "publish contracts" in chain
+    assert "prune contracts" in chain
+
+
+def test_failed_history_skips_the_prune_of_that_dataset() -> None:
+    fake = FakeFoz(at(DAILY_HOUR), failing=frozenset({"history contracts"}))
+    assert run(make(fake, environment=LAKE, published=DATASETS)) == 1
+    chain = lake_calls(fake)
+    assert "history contracts --backfill" not in chain
+    assert "prune contracts" not in chain
+    assert "prune procurements" in chain
+
+
+def test_failed_backfill_skips_the_prune_of_that_dataset() -> None:
+    fake = FakeFoz(at(DAILY_HOUR), failing=frozenset({"history contracts --backfill"}))
+    assert run(make(fake, environment=LAKE, published=DATASETS)) == 1
+    chain = lake_calls(fake)
+    assert "history contracts" in chain
+    assert "prune contracts" not in chain
+    assert "prune procurements" in chain
+
+
+def test_failed_child_history_skips_the_prune_of_its_parent() -> None:
+    fake = FakeFoz(
+        at(DAILY_HOUR), failing=frozenset({"history procurement_items --backfill"})
+    )
+    assert run(make(fake, environment=LAKE, published=DATASETS)) == 1
+    chain = lake_calls(fake)
+    assert "history procurements --backfill" in chain
+    assert "prune procurements" not in chain
+    assert "prune contracts" in chain
+
+
+def test_failed_lake_transform_skips_the_chain_but_not_the_snapshots(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake = FakeFoz(at(DAILY_HOUR), failing=frozenset({"transform --target lake"}))
+    pipeline = make(fake, datasets=["contracts"], environment=LAKE, published=DATASETS)
+    assert run(pipeline) == 1
+    assert "snapshot contracts --delta" in fake.calls
+    assert not [
+        call
+        for call in fake.calls
+        if call.split()[0] in {"publish", "history", "prune"}
+    ]
+    assert "transform failed; publish, history and prune skipped" in (
+        capsys.readouterr().out
+    )
+
+
+def test_every_step_logs_one_line_with_its_duration(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake = FakeFoz(at(DAILY_HOUR + 1))
+    assert run(make(fake, environment=LAKE)) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert (
+        lines[0] == "step foz ingest acme items --since 2026-12-08: exit 0 in 1000.0s"
+    )
+    assert lines[1] == (
+        "step foz load acme items --since 2026-12-08 --parquet: exit 0 in 0.0s"
+    )
+
+
+def test_a_failed_step_logs_its_exit_status(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake = FakeFoz(at(DAILY_HOUR), failing=frozenset({"publish contracts"}))
+    assert run(make(fake, environment=LAKE, published=DATASETS)) == 1
+    out = capsys.readouterr().out
+    assert "step foz publish contracts: exit 1 in 0.0s" in out
+    assert "contracts: publish failed; history and prune skipped" in out
+
+
+def test_real_registry_lists_internal_datasets_for_publishing() -> None:
+    names = [spec.name for spec in job.published()]
+    assert "supplier_totals" in names
+    assert "procurement_items" in names
+    assert "supplier_totals" not in [spec.name for spec in job.load_registry()]
+
+
+@pytest.mark.parametrize(("value", "engine"), [("", "postgres"), (" lake ", "lake")])
+def test_engine_ignores_blank_and_padding(value: str, engine: str) -> None:
+    environment = {**ENVIRONMENT, "FOZ_JOBS_ENGINE": value}
+    assert job.Config.from_environment(environment).engine == engine
+
+
+def test_backfill_runs_only_for_datasets_a_prune_touches() -> None:
+    fake = FakeFoz(at(DAILY_HOUR))
+    assert run(make(fake, environment=LAKE, published=DATASETS)) == 0
+    backfills = [call for call in fake.calls if call.endswith("--backfill")]
+    assert backfills == [
+        "history procurements --backfill",
+        "history contracts --backfill",
+        "history procurement_items --backfill",
+    ]

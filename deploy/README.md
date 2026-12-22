@@ -79,6 +79,43 @@ default). It runs these steps in order:
    in `packages/foz_datasets/src/foz_datasets/registry.yaml`. While no dataset
    has that flag, the step logs that it wrote nothing.
 
+**Lake engine:** `FOZ_JOBS_ENGINE` is `postgres` (the default, the chain above)
+or `lake`. A blank or padded value counts as the default. With `lake`, the
+daily part changes after the loads: every `foz load` also passes `--parquet`
+(the queue's too), and steps 4 and 5 are replaced by:
+
+1. `foz transform --target lake`, once. If it fails, publish, history and
+   prune are skipped for every dataset, and the snapshots still run, as on
+   `postgres`.
+2. For each dataset of the registry, internal ones included, with the datasets
+   that are `pruned_with` a parent after it: `foz publish <dataset>`, then
+   `foz history <dataset>`, and, only for a dataset with a `hot_window` or
+   pruned with one, `foz history <dataset> --backfill`. The backfill writes
+   nothing once the lake holds every Postgres version, and otherwise brings in
+   rows that reached Postgres without a publish, so a later prune can remove
+   them. It reads the whole Postgres table and all history files, so datasets
+   that are never pruned (internal ones, `company`) skip it. A failed backfill
+   only skips the prune of its dataset and of the datasets pruned with it.
+3. `foz snapshot <dataset> --delta` for each redistributable dataset.
+4. For each dataset with a `hot_window`, `foz prune <dataset>`. A prune needs
+   the history of every dataset pruned with it, so it comes after all the
+   publishes and histories, and runs only when the dataset and its children
+   all published and wrote history. A dataset pruned with a parent is never
+   pruned on its own.
+
+A failure stops only the dataset it happened in: a failed publish or history
+skips that dataset's remaining steps and its prune (and its parent's), the
+other datasets go on, and the run exits 1. Every `foz` step, in either engine,
+logs one line, `step foz <arguments>: exit <code> in <seconds>s`.
+
+Before setting `FOZ_JOBS_ENGINE=lake` on an environment (tracked on FOZ-36):
+
+- Every bronze source listed in `transform/models/sources.yml` must have Parquet in the lake.
+  Otherwise the bronze-views step of `foz transform --target lake` fails.
+- Every partition already in Postgres bronze must have Parquet too. Otherwise
+  the first publish reads the missing keys as deletions, or aborts on the
+  mass-delete guard.
+
 **Queue:** in every run. It is for datasets that cannot keep up with one day per
 day.
 

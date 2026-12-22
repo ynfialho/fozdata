@@ -3,7 +3,7 @@
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Self, cast
+from typing import Any, Literal, Self, cast
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -61,6 +61,8 @@ class _LegacyVariables(PydanticBaseSettingsSource):
         return {}
 
 
+JobsEngine = Literal["postgres", "lake"]
+DEFAULT_JOBS_ENGINE: JobsEngine = "postgres"
 POSTGRES_SCHEMES = frozenset({"postgresql", "postgres"})
 VALKEY_SCHEMES = frozenset({"redis", "rediss", "unix"})
 
@@ -106,6 +108,7 @@ class Settings(BaseSettings):
     timezone: str = "America/Sao_Paulo"
     database_url: str = "postgresql://fozdata:fozdata-dev@localhost:5432/fozdata"
     valkey_url: str = "redis://localhost:6379/0"
+    jobs_engine: JobsEngine = DEFAULT_JOBS_ENGINE
     lake_endpoint_url: str | None = None
     lake_bucket: str = "fozdata-lake"
     lake_region: str = "us-east-1"
@@ -129,6 +132,13 @@ class Settings(BaseSettings):
     @classmethod
     def _blank_is_none(cls, value: str | None) -> str | None:
         return value or None
+
+    @field_validator("jobs_engine", mode="before")
+    @classmethod
+    def _blank_engine_is_default(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip() or DEFAULT_JOBS_ENGINE
+        return value
 
     @field_validator("database_url", mode="after")
     @classmethod

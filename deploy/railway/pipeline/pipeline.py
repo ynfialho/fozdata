@@ -8,6 +8,22 @@ day), ``foz load`` for each
 ``FOZ_JOBS_QUEUE`` item, ``foz transform`` once and ``foz snapshot --delta``
 for each redistributable dataset. A failed step is recorded and the run goes on.
 
+With ``FOZ_JOBS_ENGINE=lake`` the daily part loads each item the same way
+(``foz load`` also writes the bronze Parquet) and then builds on the lake:
+``foz transform --target lake`` once, and for each registry dataset, internal
+ones included, ``foz publish`` and ``foz history``, parents before the datasets they are
+``pruned_with``, plus ``foz history --backfill`` for the datasets a prune
+touches (those with a hot window and those pruned with one), since a backfill
+reads the whole Postgres table. A dataset whose publish or history fails skips
+the rest of its steps. Then ``foz snapshot --delta`` for each
+redistributable dataset, and ``foz prune`` of each dataset with a hot window
+once it, and every dataset pruned with it, has published and written history:
+a prune needs the history of the children it removes. A failed transform skips
+publish, history and prune, and the snapshots still run, as on postgres. With
+the default
+``postgres`` the chain is the one above, unchanged. Every step logs one line
+with its exit status and duration.
+
 Every run then advances the queue: day by day from ``FOZ_JOBS_QUEUE_SINCE`` to
 yesterday, ``foz ingest`` and then ``foz load`` of each queue item that has no
 marker for that day yet, whether the ingest fetched the day or skipped it as
@@ -30,12 +46,12 @@ import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Protocol
+from typing import Protocol, get_args
 from zoneinfo import ZoneInfo
 
 from foz_common.clock import local_date, zone_of
-from foz_common.settings import Settings
-from foz_datasets.registry import load_registry
+from foz_common.settings import DEFAULT_JOBS_ENGINE, JobsEngine, Settings
+from foz_datasets.registry import DatasetSpec, load_registry
 from foz_lake.client import LakeClient
 
 MARKER_PREFIX = "state/pipeline/queue"
@@ -47,7 +63,6 @@ DEFAULT_TIMEZONE = "America/Sao_Paulo"
 
 Run = Callable[[Sequence[str]], int]
 Clock = Callable[[], float]
-Datasets = Callable[[], list[str]]
 HOURS_IN_DAY = 24
 
 
@@ -57,6 +72,14 @@ class Item:
 
     source: str
     dataset: str
+
+
+@dataclass(frozen=True)
+class Catalog:
+    """The registry datasets the run acts on."""
+
+    redistributable: Callable[[], list[str]]
+    published: Callable[[], list[DatasetSpec]]
 
 
 @dataclass(frozen=True)
@@ -72,6 +95,7 @@ class Config:
     budget_seconds: float
     timezone: ZoneInfo
     max_records: int | None = None
+    engine: JobsEngine = DEFAULT_JOBS_ENGINE
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str]) -> "Config":
@@ -97,6 +121,7 @@ class Config:
             ),
             timezone=zone_of(environ.get("FOZ_TIMEZONE", DEFAULT_TIMEZONE)),
             max_records=max_records(environ),
+            engine=engine(environ),
         )
 
 
@@ -115,6 +140,17 @@ def max_records(environ: Mapping[str, str]) -> int | None:
         msg = f"FOZ_JOBS_MAX_RECORDS must be at least 1, not {cap}"
         raise ValueError(msg)
     return cap
+
+
+def engine(environ: Mapping[str, str]) -> JobsEngine:
+    """Read ``FOZ_JOBS_ENGINE``: ``postgres`` (the default) or ``lake``."""
+    raw = environ.get("FOZ_JOBS_ENGINE", "").strip() or DEFAULT_JOBS_ENGINE
+    for choice in get_args(JobsEngine):
+        if raw == choice:
+            return choice
+    choices = " or ".join(get_args(JobsEngine))
+    msg = f"FOZ_JOBS_ENGINE must be {choices}, not {raw!r}"
+    raise ValueError(msg)
 
 
 def parse_items(text: str) -> tuple[Item, ...]:
@@ -177,30 +213,37 @@ class LakeMarkers:
 
 
 class Pipeline:
-    """One run of the job, over injected commands, clock and dataset list."""
+    """One run of the job, over injected commands, clock and datasets."""
 
     def __init__(
         self,
         config: Config,
         run: Run,
         clock: Clock,
-        datasets: Datasets,
+        catalog: Catalog,
         markers: Markers,
     ) -> None:
         """Remember what the run calls; the budget starts now."""
         self._config = config
         self._run = run
         self._clock = clock
-        self._datasets = datasets
+        self._catalog = catalog
         self._markers = markers
         self._started = clock()
         self.failed = False
 
     def _foz(self, *args: str) -> int:
+        began = self._clock()
         code = self._run(["foz", *args])
+        took = self._clock() - began
+        _say(f"step foz {' '.join(args)}: exit {code} in {took:.1f}s")
         if code != 0:
             self.failed = True
         return code
+
+    def _load(self, *args: str) -> int:
+        parquet = ("--parquet",) if self._config.engine == "lake" else ()
+        return self._foz("load", *args, *parquet)
 
     def _ingest(self, *args: str) -> int:
         cap = self._config.max_records
@@ -227,19 +270,64 @@ class Pipeline:
         window = ("--since", since, "--until", until.isoformat())
         for item in self._config.daily:
             self._ingest(item.source, item.dataset, *window)
-            self._foz("load", item.source, item.dataset, *window)
+            self._load(item.source, item.dataset, *window)
         today = ("--since", self._today().isoformat())
         for item in self._config.today:
             self._ingest(item.source, item.dataset, *today)
-            self._foz("load", item.source, item.dataset, *today)
+            self._load(item.source, item.dataset, *today)
         for item in self._config.queue:
-            self._foz("load", item.source, item.dataset, *window)
-        self._foz("transform")
-        names = self._datasets()
+            self._load(item.source, item.dataset, *window)
+        if self._config.engine == "lake":
+            self._lake_chain()
+        else:
+            self._foz("transform")
+            self._snapshots()
+
+    def _snapshots(self) -> None:
+        names = self._catalog.redistributable()
         if not names:
             _say("no redistributable dataset; no snapshot written")
         for name in names:
             self._foz("snapshot", name, "--delta")
+
+    @staticmethod
+    def _prunable(spec: DatasetSpec) -> bool:
+        return spec.hot_window is not None or spec.pruned_with is not None
+
+    def _lake_chain(self) -> None:
+        if self._foz("transform", "--target", "lake") != 0:
+            _say("transform failed; publish, history and prune skipped")
+            self._snapshots()
+            return
+        specs = sorted(
+            self._catalog.published(), key=lambda spec: spec.pruned_with is not None
+        )
+        done: set[str] = set()
+        for spec in specs:
+            if self._foz("publish", spec.name) != 0:
+                _say(f"{spec.name}: publish failed; history and prune skipped")
+            elif self._foz("history", spec.name) != 0:
+                _say(f"{spec.name}: history failed; prune skipped")
+            elif self._prunable(spec) and (
+                self._foz("history", spec.name, "--backfill") != 0
+            ):
+                _say(f"{spec.name}: history backfill failed; prune skipped")
+            else:
+                done.add(spec.name)
+        self._snapshots()
+        for spec in specs:
+            if spec.hot_window is None:
+                continue
+            family = {spec.name} | {
+                child.name
+                for child in specs
+                if child.pruned_with is not None
+                and child.pruned_with.dataset == spec.name
+            }
+            if family <= done:
+                self._foz("prune", spec.name)
+            else:
+                _say(f"{spec.name}: not published with its children; prune skipped")
 
     def queue(self) -> None:
         """Advance the queue day by day until it fails, blocks or runs out of time."""
@@ -269,7 +357,7 @@ class Pipeline:
             window = (item.source, item.dataset, "--since", day)
             if self._ingest(*window) != 0:
                 return False
-            if self._foz("load", *window) != 0:
+            if self._load(*window) != 0:
                 return False
             self._markers.mark(item, day)
         return True
@@ -293,11 +381,17 @@ def redistributable() -> list[str]:
     return [spec.name for spec in load_registry() if spec.redistributable]
 
 
+def published() -> list[DatasetSpec]:
+    """Return every registry dataset, internal ones included."""
+    return list(load_registry().with_internal())
+
+
 def main() -> int:
     """Run the job configured by the environment."""
     config = Config.from_environment(os.environ)
     markers = LakeMarkers(lambda: LakeClient.from_settings(Settings.load()))
-    return Pipeline(config, run_command, time.time, redistributable, markers).run()
+    catalog = Catalog(redistributable, published)
+    return Pipeline(config, run_command, time.time, catalog, markers).run()
 
 
 if __name__ == "__main__":
