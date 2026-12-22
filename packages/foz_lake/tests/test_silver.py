@@ -1,7 +1,6 @@
 """Silver releases: run-scoped files and append-only publication records."""
 
 import json
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -30,6 +29,7 @@ from foz_lake.silver import (
     silver_run_prefix,
     ulid_after,
 )
+from interleave import BEFORE_RECORD, Interleaved, Store
 
 ROOT = "tests/r/"
 PUBLISHED = "silver/_published/"
@@ -75,31 +75,17 @@ class MemoryLake:
         return sorted(key for key in self.objects if key.startswith(prefix))
 
 
-class InterleavedLake(MemoryLake):
-    """Runs ``meanwhile`` just before a chosen publication record lands."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.meanwhile: Callable[[], object] | None = None
-
-    def put_bytes(self, key: str, data: bytes) -> None:
-        hook, self.meanwhile = self.meanwhile, None
-        if hook is not None and key.startswith(PUBLISHED):
-            hook()
-        super().put_bytes(key, data)
-
-
-def write_run(lake: MemoryLake, run_id: str, *names: str, root: str = "") -> None:
+def write_run(lake: Store, run_id: str, *names: str, root: str = "") -> None:
     for name in names:
         lake.put_bytes(f"{root}silver/_runs/{run_id}/{name}.parquet", run_id.encode())
 
 
-def write_gold(lake: MemoryLake, run_id: str, *names: str, root: str = "") -> None:
+def write_gold(lake: Store, run_id: str, *names: str, root: str = "") -> None:
     for name in names:
         lake.put_bytes(f"{root}gold/_runs/{run_id}/{name}.parquet", run_id.encode())
 
 
-def published(lake: MemoryLake, root: str = "") -> SilverRelease:
+def published(lake: Store, root: str = "") -> SilverRelease:
     release = current_silver(lake, root)
     assert release is not None
     return release
@@ -263,8 +249,8 @@ def test_ulid_after_counts_in_crockford_base32() -> None:
         ulid_after("PUB1")
 
 
-def concurrent_lake() -> tuple[InterleavedLake, Ids]:
-    lake = InterleavedLake()
+def concurrent_lake() -> tuple[Interleaved[MemoryLake], Ids]:
+    lake = Interleaved(MemoryLake())
     ids = Ids()
     write_run(lake, "RUN0", "pncp/awards", "pncp/contracts")
     publish_silver(lake, "RUN0", ids)
@@ -273,7 +259,7 @@ def concurrent_lake() -> tuple[InterleavedLake, Ids]:
     return lake, ids
 
 
-def assert_both_runs_are_current(lake: MemoryLake) -> None:
+def assert_both_runs_are_current(lake: Store) -> None:
     files = published(lake).files
     assert files == {
         "pncp/awards": "silver/_runs/RUNA/pncp/awards.parquet",
@@ -283,8 +269,9 @@ def assert_both_runs_are_current(lake: MemoryLake) -> None:
 
 def test_a_publish_that_lands_first_but_older_merges_again() -> None:
     lake, ids = concurrent_lake()
-    lake.meanwhile = lambda: publish_silver(lake, "RUNB", ids)
+    lake.at(BEFORE_RECORD, lambda: publish_silver(lake, "RUNB", ids))
     release = publish_silver(lake, "RUNA", ids)
+    lake.assert_all_fired()
     assert release is not None
     assert release.base == ulid(3)
     assert_both_runs_are_current(lake)
@@ -306,8 +293,9 @@ def test_a_publish_that_missed_an_older_record_merges_again() -> None:
         )
         lake.put_bytes(published_key(a_id), record.to_json())
 
-    lake.meanwhile = a_lands
+    lake.at(BEFORE_RECORD, a_lands)
     release = publish_silver(lake, "RUNB", ids)
+    lake.assert_all_fired()
     assert release is not None
     assert release.base == a_id
     assert_both_runs_are_current(lake)
@@ -330,7 +318,7 @@ class RacingLake(MemoryLake):
 
 def test_endless_races_give_up() -> None:
     lake, ids = concurrent_lake()
-    racing = RacingLake(lake.objects, ids)
+    racing = RacingLake(lake.inner.objects, ids)
     with pytest.raises(PublishConflictError, match="RUNA"):
         publish_silver(racing, "RUNA", ids)
     assert len(racing.list(PUBLISHED)) == 1 + 2 * PUBLISH_ATTEMPTS
@@ -344,8 +332,9 @@ def test_ids_lower_than_the_newest_record_still_publish_both_runs() -> None:
     def same_millisecond() -> str:
         return ulid(3)
 
-    lake.meanwhile = lambda: publish_silver(lake, "RUNB", same_millisecond)
+    lake.at(BEFORE_RECORD, lambda: publish_silver(lake, "RUNB", same_millisecond))
     release = publish_silver(lake, "RUNA", same_millisecond)
+    lake.assert_all_fired()
     assert release is not None
     assert_both_runs_are_current(lake)
     ids = [
@@ -437,8 +426,9 @@ def test_a_retry_after_a_record_landed_never_raises_stale() -> None:
         calls.append(1)
         return NOW if len(calls) <= TWO_CHECKS else NOW + timedelta(days=1)
 
-    lake.meanwhile = lambda: publish_silver(lake, "RUNB", ids)
+    lake.at(BEFORE_RECORD, lambda: publish_silver(lake, "RUNB", ids))
     release = publish_silver(lake, run_id, ids, now=clock)
+    lake.assert_all_fired()
     assert release is not None
     assert release.run_id == run_id
     assert len(calls) == TWO_CHECKS

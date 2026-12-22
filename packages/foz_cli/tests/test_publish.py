@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -53,6 +53,7 @@ from foz_lake.history import (
     write_batch_record,
 )
 from foz_lake.silver import ULID_DIGITS, ulid_time
+from interleave import BEFORE_BATCH_RECORD, BEFORE_STAGING, Interleaved
 from psycopg import Connection, OperationalError, sql
 
 FIELDS = ("item_id", "label", "event_date", "source_name", "source_record_id", "run_id")
@@ -904,3 +905,53 @@ def test_postgres_values_are_cast_to_the_candidate_types(numeric: Scene) -> None
         ("a", SEEDED_ID, "12.5", True),
         ("b", SEEDED_ID + 1, "7", False),
     ]
+
+
+def test_a_silver_publish_landing_mid_publish_waits_for_the_next_one(
+    scene: Scene,
+) -> None:
+    scene.publish([("a", "one", recent())])
+    scene.candidates([("a", "one", recent()), ("b", "two", recent())])
+    lake = Interleaved(scene.lake, scene.root)
+    lake.at(
+        BEFORE_STAGING,
+        lambda: scene.candidates(
+            [("a", "one", recent()), ("b", "two", recent()), ("c", "three", recent())]
+        ),
+    )
+
+    with connect(scene.settings) as duck:
+        stores = replace(scene.stores(duck), lake=lake)
+        result = Publisher(scene.spec, stores).publish()
+
+    lake.assert_all_fired()
+    assert result.inserted == 1
+    assert sorted(scene.rows()) == ["a", "b"]
+    assert scene.publish().inserted == 1
+    assert sorted(scene.rows()) == ["a", "b", "c"]
+    statuses = [
+        record.status
+        for record in batch_records(scene.lake, scene.spec.name, scene.root)
+    ]
+    assert statuses == [COMMITTED] * THREE
+
+
+def test_resolve_is_unaffected_by_a_silver_publish_landing_meanwhile(
+    scene: Scene,
+) -> None:
+    orphan = crash(scene, [("a", "one", recent())])
+    lake = Interleaved(scene.lake, scene.root)
+    lake.at(
+        BEFORE_BATCH_RECORD,
+        lambda: scene.candidates([("a", "one", recent()), ("b", "two", recent())]),
+    )
+
+    with connect(scene.settings) as duck:
+        stores = replace(scene.stores(duck), lake=lake)
+        outcome = Publisher(scene.spec, stores).resolve(orphan)
+
+    lake.assert_all_fired()
+    assert outcome == COMMITTED
+    assert sorted(scene.rows()) == ["a"]
+    assert scene.publish().inserted == 1
+    assert sorted(scene.rows()) == ["a", "b"]
