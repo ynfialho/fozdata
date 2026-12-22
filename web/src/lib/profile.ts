@@ -1,7 +1,7 @@
 import "server-only";
 
 import { findCompany, findSupplierTotals, listAwards, listSanctions } from "./api";
-import type { Award, Company, Sanction, SupplierTotals } from "./api";
+import type { Award, Company, LookupPage, Sanction, SupplierTotals } from "./api";
 import { loadConfig } from "./config";
 import { displayName, isCnpj, maskCnpj, money, shortMoney } from "./format";
 import { parseValue, summarize } from "./summary";
@@ -45,6 +45,7 @@ export interface Profile {
   company: Company;
   name: string;
   summary: AwardSummary;
+  totalPartial: boolean;
   partial: boolean;
   sanctions: Sanction[] | null;
   siteUrl: string;
@@ -52,9 +53,31 @@ export interface Profile {
   alertsUrl: string | null;
 }
 
-export function supplierSummary(awards: Award[], totals: SupplierTotals | null): AwardSummary {
-  const recent = summarize(awards, "buyer_cnpj");
-  return { ...recent, total: totals === null ? 0 : parseValue(totals.awarded_value) };
+export interface TotalSummary {
+  summary: AwardSummary;
+  totalPartial: boolean;
+}
+
+export function supplierSummary(
+  awards: LookupPage<Award>,
+  totals: SupplierTotals | null,
+): TotalSummary {
+  const summary = summarize(awards.data, "buyer_cnpj");
+  if (totals === null) {
+    return { summary, totalPartial: awards.has_more };
+  }
+  return {
+    summary: { ...summary, total: parseValue(totals.awarded_value) },
+    totalPartial: false,
+  };
+}
+
+async function optionalTotals(cnpj: string): Promise<SupplierTotals | null> {
+  try {
+    return await findSupplierTotals(cnpj);
+  } catch {
+    return null;
+  }
 }
 
 export async function loadProfile(role: Role, cnpj: string): Promise<Profile | null> {
@@ -69,19 +92,21 @@ export async function loadProfile(role: Role, cnpj: string): Promise<Profile | n
   const config = loadConfig();
   const [awards, totals] = await Promise.all([
     listAwards(cnpj, copy.filter),
-    role === "supplier" ? findSupplierTotals(cnpj) : Promise.resolve(null),
+    role === "supplier" ? optionalTotals(cnpj) : Promise.resolve(null),
   ]);
   const sanctions =
     role === "supplier" && config.showSanctions ? (await listSanctions(cnpj)).data : null;
+  const { summary, totalPartial } =
+    role === "supplier"
+      ? supplierSummary(awards, totals)
+      : { summary: summarize(awards.data, copy.counterpartKey), totalPartial: awards.has_more };
   return {
     cnpj,
     company,
     name: displayName(company, cnpj),
-    summary:
-      role === "supplier"
-        ? supplierSummary(awards.data, totals)
-        : summarize(awards.data, copy.counterpartKey),
-    partial: role === "supplier" ? false : awards.has_more,
+    summary,
+    totalPartial,
+    partial: awards.has_more,
     sanctions,
     siteUrl: config.siteUrl,
     apiDocsUrl: config.apiDocsUrl,
@@ -91,7 +116,7 @@ export async function loadProfile(role: Role, cnpj: string): Promise<Profile | n
 
 export function headline(role: Role, profile: Profile): string {
   const copy = ROLES[role];
-  const figure = profile.partial ? `mais de ${money(profile.summary.total)}` : money(profile.summary.total);
+  const figure = profile.totalPartial ? `mais de ${money(profile.summary.total)}` : money(profile.summary.total);
   return `${profile.name} ${copy.verb} ${figure}`;
 }
 
@@ -104,11 +129,12 @@ export function titleOf(role: Role, profile: Profile): string {
 
 export function descriptionOf(role: Role, profile: Profile): string {
   const copy = ROLES[role];
-  const count = profile.summary.counterparties;
+  const atLeast = role === "supplier" && profile.partial ? "pelo menos " : "";
+  const count = `${atLeast}${String(profile.summary.counterparties)}`;
   const others = copy.counterpartLabel.toLowerCase();
   return (
     `${profile.name} (CNPJ ${maskCnpj(profile.cnpj)}) ${copy.verb} ${money(profile.summary.total)} ` +
-    `em resultados de contratações públicas, com ${String(count)} ${others}. ` +
+    `em resultados de contratações públicas, com ${count} ${others}. ` +
     "Veja os últimos resultados e as sanções registradas."
   );
 }
