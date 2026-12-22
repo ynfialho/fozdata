@@ -34,7 +34,11 @@ failed or blocked day, and never starts a day once
 ``FOZ_JOBS_TIME_BUDGET_SECONDS`` have passed since the run began.
 
 When ``FOZ_JOBS_MAX_RECORDS`` is set, every ingest passes ``--max-records``,
-so each partition is a sample of at most that many records (for dev).
+so each partition is a sample of at most that many records (for dev). A sample
+leaves rows without their parent, so every ``foz transform`` of that run gets
+``FOZ_DBT_SAMPLE=true``, which turns the gold ``relationships`` tests into
+warnings; no other step sees it, and a value set by hand in the environment is
+dropped, so the cap alone decides.
 
 The exit status is 1 if any step failed. Every command writes to the logs.
 """
@@ -55,13 +59,14 @@ from foz_datasets.registry import DatasetSpec, load_registry
 from foz_lake.client import LakeClient
 
 MARKER_PREFIX = "state/pipeline/queue"
+SAMPLE_ENVIRONMENT = {"FOZ_DBT_SAMPLE": "true"}
 MARKER_BODY = b"loaded"
 DEFAULT_LOOKBACK_DAYS = 7
 DEFAULT_DAILY_HOUR = 9
 DEFAULT_BUDGET_SECONDS = 3000
 DEFAULT_TIMEZONE = "America/Sao_Paulo"
 
-Run = Callable[[Sequence[str]], int]
+Run = Callable[[Sequence[str], Mapping[str, str]], int]
 Clock = Callable[[], float]
 HOURS_IN_DAY = 24
 
@@ -232,9 +237,9 @@ class Pipeline:
         self._started = clock()
         self.failed = False
 
-    def _foz(self, *args: str) -> int:
+    def _foz(self, *args: str, environment: Mapping[str, str] | None = None) -> int:
         began = self._clock()
-        code = self._run(["foz", *args])
+        code = self._run(["foz", *args], environment or {})
         took = self._clock() - began
         _say(f"step foz {' '.join(args)}: exit {code} in {took:.1f}s")
         if code != 0:
@@ -244,6 +249,11 @@ class Pipeline:
     def _load(self, *args: str) -> int:
         parquet = ("--parquet",) if self._config.engine == "lake" else ()
         return self._foz("load", *args, *parquet)
+
+    def _transform(self, *args: str) -> int:
+        sampled = self._config.max_records is not None
+        environment = SAMPLE_ENVIRONMENT if sampled else None
+        return self._foz("transform", *args, environment=environment)
 
     def _ingest(self, *args: str) -> int:
         cap = self._config.max_records
@@ -280,7 +290,7 @@ class Pipeline:
         if self._config.engine == "lake":
             self._lake_chain()
         else:
-            self._foz("transform")
+            self._transform()
             self._snapshots()
 
     def _snapshots(self) -> None:
@@ -295,7 +305,7 @@ class Pipeline:
         return spec.hot_window is not None or spec.pruned_with is not None
 
     def _lake_chain(self) -> None:
-        if self._foz("transform", "--target", "lake") != 0:
+        if self._transform("--target", "lake") != 0:
             _say("transform failed; publish, history and prune skipped")
             self._snapshots()
             return
@@ -370,10 +380,13 @@ class Pipeline:
         return 1 if self.failed else 0
 
 
-def run_command(args: Sequence[str]) -> int:
+def run_command(args: Sequence[str], environment: Mapping[str, str]) -> int:
     """Run a command with its output going to the logs; return its exit status."""
     sys.stdout.flush()
-    return subprocess.run(list(args), check=False).returncode  # noqa: S603
+    inherited = {k: v for k, v in os.environ.items() if k not in SAMPLE_ENVIRONMENT}
+    return subprocess.run(  # noqa: S603
+        list(args), env={**inherited, **environment}, check=False
+    ).returncode
 
 
 def redistributable() -> list[str]:

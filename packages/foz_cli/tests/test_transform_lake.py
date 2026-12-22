@@ -761,3 +761,76 @@ def test_lake_target_does_not_install_extensions(
     empty.mkdir()
     assert lake_run(project, str(empty)) != 0
     assert not any(empty.rglob("*.duckdb_extension"))
+
+
+ORPHAN_PARENT = "{{ config(materialized='table', tags=['lake']) }}\nselect 1 as id\n"
+ORPHAN_CHILD = (
+    "{{ config(materialized='table', tags=['lake']) }}\nselect 2 as parent_id\n"
+)
+
+
+@pytest.fixture
+def orphan_project(plain_project: Path) -> Path:
+    gold: dict[str, Any] = yaml.safe_load(
+        (PROJECT / "models" / "gold" / "schema.yml").read_text()
+    )
+    severities: set[str] = {
+        test["relationships"]["config"]["severity"]
+        for model in gold["models"]
+        for column in model.get("columns", [])
+        for test in column.get("data_tests", [])
+        if isinstance(test, dict) and "relationships" in test
+    }
+    assert len(severities) == 1
+    models = plain_project / "models"
+    (models / "sample_parent.sql").write_text(ORPHAN_PARENT)
+    (models / "sample_child.sql").write_text(ORPHAN_CHILD)
+    schema: dict[str, Any] = {
+        "version": 2,
+        "models": [
+            {"name": "sample_parent", "columns": [{"name": "id"}]},
+            {
+                "name": "sample_child",
+                "columns": [
+                    {
+                        "name": "parent_id",
+                        "data_tests": [
+                            {
+                                "relationships": {
+                                    "arguments": {
+                                        "to": "ref('sample_parent')",
+                                        "field": "id",
+                                    },
+                                    "config": {"severity": severities.pop()},
+                                }
+                            }
+                        ],
+                    }
+                ],
+            },
+        ],
+    }
+    (models / "sample.yml").write_text(json.dumps(schema))
+    return plain_project
+
+
+def test_a_missing_parent_fails_the_transform(
+    orphan_project: Path,
+    lake_run: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("FOZ_DBT_SAMPLE", raising=False)
+    assert lake_run(orphan_project, None, "sample_parent", "sample_child") != 0
+    assert "Got 1 result" in capfd.readouterr().out
+
+
+def test_a_missing_parent_only_warns_for_a_sample(
+    orphan_project: Path,
+    lake_run: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("FOZ_DBT_SAMPLE", "true")
+    assert lake_run(orphan_project, None, "sample_parent", "sample_child") == 0
+    assert "WARN" in capfd.readouterr().out
