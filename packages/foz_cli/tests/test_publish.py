@@ -135,6 +135,7 @@ class Scene:
     db: Connection[Any]
     root: str
     tmp: Path
+    parent: DatasetSpec | None = None
 
     @property
     def table(self) -> sql.Identifier:
@@ -176,7 +177,7 @@ class Scene:
         if rows is not None:
             self.candidates(rows)
         with connect(self.settings) as duck:
-            publisher = Publisher(self.spec, self.stores(duck))
+            publisher = Publisher(self.spec, self.stores(duck), self.parent)
             return publisher.publish(allow_mass_delete=allow_mass_delete)
 
     def resolve(self, batch_id: str) -> str:
@@ -334,8 +335,9 @@ def follower(request: pytest.FixtureRequest, scene: Scene) -> Iterator[Scene]:
             lake=scene.lake,
             settings=scene.settings,
             db=scene.db,
-            root=f"tests/publish/{uuid.uuid4().hex}/",
+            root=scene.root,
             tmp=scene.tmp,
+            parent=scene.spec,
         )
     finally:
         drop_table(scene.db, name)
@@ -1015,44 +1017,84 @@ def test_resolve_is_unaffected_by_a_silver_publish_landing_meanwhile(
     assert sorted(scene.rows()) == ["a", "b"]
 
 
-def test_rows_of_a_pruned_parent_are_not_written_back(
-    scene: Scene, follower: Scene
+def test_rows_are_written_before_their_parent_is_in_the_lake(
+    follower: Scene,
 ) -> None:
-    scene.seed("pruned", 1, "p", recent())
-    scene.seed("hot", 2, "h", recent())
-    scene.seed("hot2", 3, "h", recent())
+    result = follower.publish([("early", "e", recent())], allow_mass_delete=True)
+
+    assert result.inserted == 1
+    assert sorted(follower.rows()) == ["early"]
+
+
+def test_rows_of_a_hot_parent_are_written(scene: Scene, follower: Scene) -> None:
+    scene.candidates([("hot", "h", recent()), ("undated", "u", None)])
+
     follower.publish(
-        [("pruned", "a", recent()), ("hot", "h", recent())], allow_mass_delete=True
-    )
-    assert sorted(follower.rows()) == ["hot", "pruned"]
-    scene.db.execute(
-        sql.SQL("delete from {} where item_id = 'pruned'").format(scene.table)
-    )
-    follower.db.execute(
-        sql.SQL("delete from {} where item_id = 'pruned'").format(follower.table)
+        [("hot", "a", recent()), ("undated", "b", None)], allow_mass_delete=True
     )
 
-    corrected = follower.publish(
+    assert sorted(follower.rows()) == ["hot", "undated"]
+
+
+def test_rows_of_a_cold_parent_are_not_written(scene: Scene, follower: Scene) -> None:
+    scene.candidates([("cold", "c", recent(900)), ("hot", "h", recent())])
+
+    result = follower.publish(
+        [("cold", "a", recent()), ("hot", "b", recent())], allow_mass_delete=True
+    )
+
+    assert result.inserted == TWO
+    assert result.postgres_rows == 1
+    assert sorted(follower.rows()) == ["hot"]
+    assert result.batch_id is not None
+    assert [row[0] for row in follower.staged(result.batch_id)] == ["cold", "hot"]
+
+
+def test_a_cold_parent_with_a_null_window_follows_null_is_hot(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.candidates([("undated", "u", None)])
+    cold_nulls = HotWindow(column="event_date", months=12, null_is_hot=False)
+    follower.parent = scene.spec.model_copy(update={"hot_window": cold_nulls})
+
+    follower.publish([("undated", "a", recent())], allow_mass_delete=True)
+
+    assert follower.rows() == {}
+
+
+def test_a_deleted_parent_keeps_its_rows_out(scene: Scene, follower: Scene) -> None:
+    scene.publish([("gone", "g", recent()), ("kept", "k", recent())])
+    scene.publish([("kept", "k", recent())], allow_mass_delete=True)
+
+    follower.publish(
+        [("gone", "a", recent()), ("kept", "b", recent())], allow_mass_delete=True
+    )
+
+    assert sorted(follower.rows()) == ["kept"]
+
+
+def test_a_parent_back_in_the_window_lets_changed_and_new_rows_through(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.candidates([("back", "b", recent(900)), ("same", "s", recent(900))])
+    follower.publish(
+        [("back", "one", recent()), ("same", "one", recent())], allow_mass_delete=True
+    )
+    assert follower.rows() == {}
+    scene.candidates(
+        [("back", "b", recent()), ("same", "s", recent()), ("fresh", "f", recent())]
+    )
+
+    follower.publish(
         [
-            ("pruned", "corrected", recent()),
-            ("hot", "h2", recent()),
-            ("hot2", "new", recent()),
-            ("orphan", "new", recent()),
+            ("back", "two", recent()),
+            ("same", "one", recent()),
+            ("fresh", "new", recent()),
         ],
         allow_mass_delete=True,
     )
 
-    assert (corrected.inserted, corrected.changed) == (THREE - 1, 2)
-    rows = follower.rows()
-    assert sorted(rows) == ["hot", "hot2"]
-    assert rows["hot"][1] == "h2"
-    assert rows["hot2"][1] == "new"
-    deleted = follower.publish(
-        [("hot", "h2", recent()), ("hot2", "new", recent())], allow_mass_delete=True
-    )
-    assert deleted.deleted == TWO
-    assert sorted(follower.rows()) == ["hot", "hot2"]
-    assert follower.rows()["hot2"][-1] is None
+    assert sorted(follower.rows()) == ["back", "fresh"]
 
 
 def test_a_row_already_in_postgres_still_gets_its_changes_without_a_parent(

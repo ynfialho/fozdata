@@ -54,13 +54,17 @@ of every child: live child rows whose join key has no row in the parent table,
 left by a parent pruned before the child followed it or written back by a
 publish. They need the same history proof and the same refusal, and
 ``--dry-run`` counts them (``orphans``).
+An orphan goes only when the latest history version of its parent is cold by
+the window rules, or deleted. One whose parent is hot, or has no history
+version, stays and is counted in ``orphans_kept``.
 
 A publish after a prune brings nothing back: the lake still holds the latest
 version of every pruned key, so an unchanged candidate is not a change, a
 changed one keeps its ``row_id``, and a cold row is written to Postgres only
-when its key is already there. A dataset pruned with a parent is written only
-when its key is already there or its parent key is in the parent table, so a
-new or corrected child row of a pruned parent stays out of Postgres too.
+when its key is already there. A dataset pruned with a parent is written
+unless its parent is cold in the release being published, or its key is
+already there, so a new or corrected child row of a pruned parent stays out of
+Postgres too.
 """
 
 import json
@@ -133,6 +137,7 @@ class ChildResult:
     in_history: int
     deleted: int
     orphans: int = 0
+    orphans_kept: int = 0
 
 
 @dataclass(frozen=True)
@@ -175,6 +180,7 @@ class _Cold:
     row_id: int
     updated_at: Any
     row_hash: str | None
+    parent: tuple[Any, ...] = ()
 
 
 def _ident(name: str) -> str:
@@ -189,6 +195,14 @@ def _array_cast(value: object) -> LiteralString:
     return cast
 
 
+def _duck_cold(window: HotWindow, start: date) -> str:
+    column = f"h.{_ident(window.column)}"
+    hot = f"{column} >= date '{start.isoformat()}'"
+    if window.null_is_hot:
+        hot = f"({hot} or {column} is null)"
+    return f"not coalesce({hot}, false)"
+
+
 def _sql(template: str, **parts: str) -> str:
     return Template(template).substitute(parts)
 
@@ -196,8 +210,15 @@ def _sql(template: str, **parts: str) -> str:
 class _Versions:
     """The latest history version of every key of one dataset."""
 
-    def __init__(self, spec: DatasetSpec, stores: PruneStores, suffix: str) -> None:
+    def __init__(
+        self,
+        spec: DatasetSpec,
+        stores: PruneStores,
+        suffix: str,
+        extra: Sequence[str] = (),
+    ) -> None:
         self.spec = spec
+        self.extra = list(extra)
         self.stores = stores
         self.key = list(spec.primary_key)
         self.view = f"{LATEST_VIEW}{suffix}"
@@ -205,7 +226,8 @@ class _Versions:
         self.batch = f"{BATCH_ROWS}{suffix}"
         self._files: tuple[str, ...] | None = None
 
-    def _load(self) -> bool:
+    def load(self) -> bool:
+        """Load the latest versions, again when the history files changed."""
         stores = self.stores
         duck = stores.duck
         keys = tuple(history_keys(stores.lake, self.spec.name, stores.root))
@@ -223,7 +245,15 @@ class _Versions:
         else:
             relation.create_view(self.view, replace=True)
             columns = ", ".join(
-                _ident(c) for c in [*self.key, ROW_ID, UPDATED_AT, ROW_HASH, DELETED_AT]
+                _ident(c)
+                for c in [
+                    *self.key,
+                    ROW_ID,
+                    UPDATED_AT,
+                    ROW_HASH,
+                    DELETED_AT,
+                    *self.extra,
+                ]
             )
             duck.execute(
                 _sql(
@@ -238,7 +268,7 @@ class _Versions:
 
     def unconfirmed(self, rows: Sequence[_Cold]) -> list[int]:
         """Return the row_ids of ``rows`` whose version history does not hold."""
-        if not self._load():
+        if not self.load():
             return [row.row_id for row in rows]
         duck = self.stores.duck
         names = [*self.key, ROW_ID, UPDATED_AT, ROW_HASH]
@@ -282,11 +312,16 @@ class _Child:
         self.positions = [parent.primary_key.index(c) for c in self.join]
         self.versions = _Versions(spec, stores, f"_{spec.name}")
         self.parent_table = sql.Identifier(parent.schema_name, parent.table_name)
-        self.cold = self.confirmed = self.deleted = self.orphans = 0
+        self.cold = self.confirmed = self.deleted = self.orphans = self.kept = 0
 
     def result(self) -> ChildResult:
         return ChildResult(
-            self.spec.name, self.cold, self.confirmed, self.deleted, self.orphans
+            self.spec.name,
+            self.cold,
+            self.confirmed,
+            self.deleted,
+            self.orphans,
+            self.kept,
         )
 
 
@@ -304,7 +339,9 @@ class Pruner:
         self.stores = stores
         self.key = list(spec.primary_key)
         self.table = sql.Identifier(spec.schema_name, spec.table_name)
-        self._versions = _Versions(spec, stores, "")
+        window = spec.hot_window
+        extra = [] if window is None else [window.column]
+        self._versions = _Versions(spec, stores, "", extra)
         self._children = [_Child(child, spec, stores) for child in children]
 
     @property
@@ -488,7 +525,8 @@ class Pruner:
         self, child: _Child, after: int | None, limit: int
     ) -> list[_Cold]:
         columns = sql.SQL(", ").join(
-            sql.Identifier(c) for c in [*child.key, ROW_ID, UPDATED_AT, ROW_HASH]
+            sql.Identifier(c)
+            for c in [*child.key, ROW_ID, UPDATED_AT, ROW_HASH, *child.join]
         )
         matches = sql.SQL(" and ").join(
             sql.SQL("p.{column} = c.{column}").format(column=sql.Identifier(c))
@@ -510,11 +548,47 @@ class Pruner:
         rows = self.postgres.execute(query, (after, after, limit)).fetchall()
         width = len(child.key)
         return [
-            _Cold(tuple(row[:width]), int(row[width]), row[width + 1], row[width + 2])
+            _Cold(
+                tuple(row[:width]),
+                int(row[width]),
+                row[width + 1],
+                row[width + 2],
+                tuple(row[width + 3 :]),
+            )
             for row in rows
         ]
 
-    def _prune_orphans(self, *, dry_run: bool, deleted: int) -> None:
+    def _cold_parents(
+        self, child: _Child, rows: Sequence[_Cold], window: HotWindow, start: date
+    ) -> set[int]:
+        if not self._versions.load():
+            return set()
+        columns = list(zip(*(row.parent for row in rows), strict=True))
+        batch = pa.Table.from_arrays(
+            [pa.array(values) for values in [*columns, [r.row_id for r in rows]]],
+            names=[*child.join, ROW_ID],
+        )
+        name = f"{BATCH_ROWS}_orphans"
+        self.duck.register(name, batch)
+        try:
+            match = " and ".join(f"h.{_ident(c)} = b.{_ident(c)}" for c in child.join)
+            found = self.duck.execute(
+                _sql(
+                    "select b.row_id from $batch b join $history h on $match "
+                    "where h.deleted_at is not null or $cold",
+                    batch=name,
+                    history=self._versions.versions,
+                    match=match,
+                    cold=_duck_cold(window, start),
+                )
+            ).fetchall()
+        finally:
+            self.duck.unregister(name)
+        return {int(row[0]) for row in found}
+
+    def _prune_orphans(
+        self, window: HotWindow, start: date, *, dry_run: bool, deleted: int
+    ) -> None:
         for child in self._children:
             after: int | None = None
             while True:
@@ -522,9 +596,15 @@ class Pruner:
                     self.postgres.execute("set local timezone to 'UTC'")
                     if not dry_run:
                         self._lock()
-                    rows = self._read_orphans(child, after, self.stores.batch_size)
-                    if not rows:
+                    found = self._read_orphans(child, after, self.stores.batch_size)
+                    if not found:
                         break
+                    after = found[-1].row_id
+                    cold = self._cold_parents(child, found, window, start)
+                    rows = [row for row in found if row.row_id in cold]
+                    child.kept += len(found) - len(rows)
+                    if not rows:
+                        continue
                     missing = child.versions.unconfirmed(rows)
                     if missing and not dry_run:
                         total = deleted + sum(c.deleted for c in self._children)
@@ -535,7 +615,6 @@ class Pruner:
                     child.confirmed += len(rows) - len(missing)
                     if not dry_run:
                         child.deleted += self._delete(rows, child.table, child.spec)
-                    after = rows[-1].row_id
 
     def prune(self, *, dry_run: bool = False) -> PruneResult:
         """Delete the cold rows already in history, or only count them."""
@@ -571,7 +650,7 @@ class Pruner:
                         child.deleted += self._delete(children, child.table, child.spec)
                     deleted += self._delete(rows)
                 after = rows[-1].row_id
-        self._prune_orphans(dry_run=dry_run, deleted=deleted)
+        self._prune_orphans(window, start, dry_run=dry_run, deleted=deleted)
         return PruneResult(
             name,
             dry_run,

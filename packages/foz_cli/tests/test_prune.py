@@ -924,6 +924,14 @@ class Family:
         with connect(parent.settings) as duck:
             HistoryExporter(self.child, parent.history_stores(duck)).backfill(parent.db)
 
+    def forget_parent(self, item_id: str, day: date | None, row_id: int) -> None:
+        parent = self.parent
+        parent.seed_exported([(item_id, row_id, "p", day)])
+        parent.db.execute(
+            sql.SQL("delete from {} where item_id = %s").format(parent.table),
+            (item_id,),
+        )
+
     def children(self) -> list[tuple[str, int]]:
         found = self.parent.db.execute(
             sql.SQL(
@@ -978,6 +986,7 @@ def test_the_children_of_a_pruned_row_leave_postgres_with_it(family: Family) -> 
             "in_history": 4,
             "deleted": 4,
             "orphans": 0,
+            "orphans_kept": 0,
         }
     ]
 
@@ -1130,6 +1139,7 @@ def test_the_command_prunes_the_children_the_registry_names(
             "in_history": 4,
             "deleted": 0,
             "orphans": 0,
+            "orphans_kept": 0,
         }
     ]
     real = runner.invoke(command, [scene.spec.name])
@@ -1164,6 +1174,7 @@ def test_the_command_reports_a_child_missing_from_history_in_one_line(
 
 def test_orphans_of_an_earlier_prune_are_pruned_too(family: Family) -> None:
     family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("ghost", OLD, 50)
     family.seed_child("new", 1, exported=False)
     family.seed_child("ghost", 1, exported=False)
     family.seed_child("ghost", 2, exported=False)
@@ -1178,6 +1189,8 @@ def test_orphans_of_an_earlier_prune_are_pruned_too(family: Family) -> None:
 
 def test_dry_run_counts_the_orphans_and_deletes_nothing(family: Family) -> None:
     family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("ghost", OLD, 50)
+    family.forget_parent("lost", OLDER, 51)
     family.seed_child("ghost", 1)
     family.seed_child("lost", 1, exported=False)
 
@@ -1189,6 +1202,8 @@ def test_dry_run_counts_the_orphans_and_deletes_nothing(family: Family) -> None:
 
 def test_an_orphan_missing_from_history_blocks_the_prune(family: Family) -> None:
     family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("ghost", OLD, 50)
+    family.forget_parent("lost", OLDER, 51)
     family.seed_child("ghost", 1)
     family.seed_child("lost", 1, exported=False)
 
@@ -1203,6 +1218,7 @@ def test_an_orphan_missing_from_history_blocks_the_prune(family: Family) -> None
 
 def test_orphans_go_in_batches(family: Family) -> None:
     family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("ghost", OLD, 50)
     for number in range(1, 4):
         family.seed_child("ghost", number, exported=False)
     family.export_child()
@@ -1224,3 +1240,42 @@ def test_the_children_of_a_deleted_parent_row_are_not_orphans(
 
     assert family.children() == [("gone", 1)]
     assert result.children[0].orphans == 0
+    assert result.children[0].orphans_kept == 0
+
+
+def test_orphans_of_a_hot_parent_or_one_without_history_are_kept(
+    family: Family,
+) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("warm", recent(), 50)
+    family.forget_parent("undated", None, 51)
+    family.seed_child("warm", 1, exported=False)
+    family.seed_child("undated", 1, exported=False)
+    family.seed_child("unknown", 1, exported=False)
+    family.export_child()
+
+    result = family.prune()
+
+    assert family.children() == [("undated", 1), ("unknown", 1), ("warm", 1)]
+    assert result.children == (
+        ChildResult(family.child.name, 0, 0, 0, orphans=0, orphans_kept=3),
+    )
+    dry = family.prune(dry_run=True)
+    assert dry.children[0].orphans_kept == THREE
+
+
+def test_the_orphans_of_a_deleted_parent_version_are_pruned(family: Family) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("gone", recent(), 50)
+    family.parent.candidates([("new", "n", recent())])
+    family.parent.publish(allow_mass_delete=True)
+    family.parent.export()
+    family.parent.db.execute(
+        sql.SQL("delete from {} where item_id = 'gone'").format(family.parent.table)
+    )
+    family.seed_child("gone", 1)
+
+    result = family.prune()
+
+    assert family.children() == []
+    assert result.children[0].orphans == 1

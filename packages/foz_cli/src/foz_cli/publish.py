@@ -23,17 +23,22 @@ sync columns, with ``row_hash``. Publishing turns them into changes:
    same Postgres transaction, the batch rows inside the hot window, or whose
    key is already in Postgres, are upserted where ``row_hash`` or
    ``deleted_at`` differ. A dataset the registry says is ``pruned_with`` a
-   parent has no window of its own: its batch rows are upserted when their key
-   is already in Postgres or their parent key is in the parent table, so the
-   rows of a pruned parent are not written back, a change to one included.
-   Publish the parent first: a child row skipped for want of its parent is
-   in the lake as published and is not retried. The row_id sequence is raised
+   parent has no window of its own: the rows whose parent is cold in the
+   release being published are not written, unless their key is already in
+   Postgres. A parent is cold when its row in the parent's gold file is
+   outside the parent's hot window by the parent's own rules, or when the
+   parent's latest lake version is deleted and the gold file no longer holds
+   it. A parent that is hot, or that is not in the lake yet, lets its rows
+   through, so the publish order of the two datasets does not matter. A child
+   row skipped for a cold parent is in the lake as published: if the parent
+   later returns to the window, its changed and new child rows are written,
+   but the unchanged ones are not rewritten. The row_id sequence is raised
    to the counter so the Postgres-target gold build never hands out a
-   published id. The batch
-   id, its base and counter go to the ``_foz_publish_batches`` log of the
-   dataset's schema in that transaction too, so a batch with only cold rows
-   still leaves proof that it committed. The hot window is measured from the
-   stamp's date in the configured timezone.
+   published id. The batch id, its base and counter go to the
+   ``_foz_publish_batches`` log of the dataset's schema in that transaction
+   too, so a batch with only cold rows still leaves proof that it committed.
+   The hot window is measured from the stamp's date in the configured
+   timezone.
 5. After the commit the batch record marks it committed. When the transaction
    fails before the commit, the record marks it abandoned. A staging file left
    without a record (a crash, or a failed commit) blocks the next publish
@@ -66,13 +71,7 @@ from foz_common.clock import zone_of
 from foz_common.errors import FozError
 from foz_common.logging import get_logger
 from foz_common.settings import Settings
-from foz_datasets.registry import (
-    GOLD_SCHEMA,
-    DatasetRegistry,
-    DatasetSpec,
-    PrunedWith,
-    load_registry,
-)
+from foz_datasets.registry import DatasetRegistry, DatasetSpec, load_registry
 from foz_lake import KeyExistsError, KeyNotFoundError, LakeClient, gold_key
 from foz_lake.duckdb import connect as duckdb_connect
 from foz_lake.duckdb import lake_url
@@ -104,6 +103,7 @@ SYNC_COLUMNS = (ROW_ID, UPDATED_AT, DELETED_AT)
 INCOMING = "foz_publish_incoming"
 STAGED_ROWS = "foz_publish_rows"
 LAKE_LATEST = "foz_publish_lake_latest"
+PARENT_LATEST = "foz_publish_parent_latest"
 BATCH_LOG = "_foz_publish_batches"
 DEFAULT_TIMEZONE: str = Settings.model_fields["timezone"].default
 
@@ -223,9 +223,12 @@ def hot_condition(spec: DatasetSpec, at: datetime, zone: tzinfo, alias: str) -> 
 class Publisher:
     """Publishes one dataset's candidates; see the module docstring."""
 
-    def __init__(self, spec: DatasetSpec, stores: Stores) -> None:
-        """Publish ``spec`` through ``stores``."""
+    def __init__(
+        self, spec: DatasetSpec, stores: Stores, parent: DatasetSpec | None = None
+    ) -> None:
+        """Publish ``spec`` through ``stores``; ``parent`` is its pruned_with."""
         self.spec = spec
+        self.parent = parent
         self.stores = stores
         self.key = list(spec.primary_key)
         self.table = sql.Identifier(spec.schema_name, spec.table_name)
@@ -610,28 +613,83 @@ class Publisher:
             with path.open("rb") as stream:
                 stores.lake.put_stream(key, _chunks(stream))
 
-    def _load_parent_keys(self, link: PrunedWith) -> None:
-        columns = link.columns
+    def _load_cold_parents(self, parent: DatasetSpec, stamp: datetime) -> None:
+        stores = self.stores
+        names = ", ".join(_ident(c) for c in parent.primary_key)
         self.duck.execute(
             _sql(
-                "create or replace temp table parent_keys as "
-                "select $columns from batch limit 0",
-                columns=", ".join(_ident(c) for c in columns),
+                "create or replace temp table cold_parents as "
+                "select $names from candidates limit 0",
+                names=names,
             )
         )
-        query = sql.SQL("select {columns} from {table}").format(
-            columns=sql.SQL(", ").join(sql.Identifier(c) for c in columns),
-            table=sql.Identifier(GOLD_SCHEMA, link.dataset),
+        gold_url: str | None = None
+        try:
+            gold_url = stores.url(gold_key(stores.lake, parent.name, stores.root))
+        except KeyNotFoundError:
+            gold_url = None
+        gold = gold_url is not None
+        if gold_url is not None:
+            self.duck.execute(
+                _sql(
+                    "create or replace temp table parent_gold as "
+                    "select * from read_parquet($url)",
+                    url=_literal(gold_url),
+                )
+            )
+            hot = hot_condition(parent, stamp, zone_of(stores.timezone), "p")
+            self.duck.execute(
+                _sql(
+                    "insert into cold_parents select $names from parent_gold p "
+                    "where not coalesce($hot, false)",
+                    names=names,
+                    hot=hot,
+                )
+            )
+        records = batch_records(stores.lake, parent.name, stores.root)
+        keys = history_keys(stores.lake, parent.name, stores.root)
+        keys += [
+            staging_key(parent.name, record.batch_id)
+            for record in records
+            if record.status == COMMITTED
+        ]
+        relation = history_latest(
+            self.duck,
+            [f"{stores.root}{key}" for key in keys],
+            list(parent.primary_key),
+            stores.url,
         )
-        self._copy_in("parent_keys", query, ())
+        if relation is None:
+            return
+        relation.create_view(PARENT_LATEST, replace=True)
+        absent = (
+            _sql(
+                "and not exists (select 1 from parent_gold g where $match)",
+                match=_match("g", "v", parent.primary_key),
+            )
+            if gold
+            else ""
+        )
+        self.duck.execute(
+            _sql(
+                "insert into cold_parents select $names from $view v "
+                "where v.deleted_at is not null $absent",
+                names=names,
+                view=PARENT_LATEST,
+                absent=absent,
+            )
+        )
 
     def _wanted(self, stamp: datetime) -> str:
         link = self.spec.pruned_with
         if link is None:
             return hot_condition(self.spec, stamp, zone_of(self.stores.timezone), "b")
-        self._load_parent_keys(link)
+        if self.parent is None or self.parent.hot_window is None:
+            msg = f"{self.spec.name} is pruned with a parent that has no hot_window"
+            raise PublishError(msg)
+        self._load_cold_parents(self.parent, stamp)
         return _sql(
-            "exists (select 1 from parent_keys q where $match)",
+            "not exists (select 1 from cold_parents q where $match)",
             match=_match("q", "b", link.columns),
         )
 
@@ -937,7 +995,9 @@ def publish_command(
                 root=root,
                 timezone=settings.timezone,
             )
-            publisher = Publisher(spec, stores)
+            link = spec.pruned_with
+            parent = None if link is None else registry.get(link.dataset)
+            publisher = Publisher(spec, stores, parent)
             try:
                 if resolve_batch is not None:
                     status = publisher.resolve(resolve_batch)
