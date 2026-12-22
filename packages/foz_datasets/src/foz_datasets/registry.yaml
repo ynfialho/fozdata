@@ -206,3 +206,53 @@
   attribution: "Fonte: Portal da Transparência do Governo Federal (CGU), CEIS e CNEP."
   redistributable: false
   hot_window: {column: ends_at, months: 12, null_is_hot: true}
+
+- name: supplier_totals
+  table: gold.supplier_totals
+  primary_key: [supplier_cnpj]
+  entity_keys:
+    - {type: cnpj, column: supplier_cnpj}
+  fields:
+    - supplier_cnpj
+    - award_count
+    - awarded_value
+    - first_awarded_at
+    - last_awarded_at
+    - contract_count
+    - contracted_value
+    - first_signed_at
+    - last_signed_at
+    - source_name
+    - source_record_id
+    - run_id
+  min_plan: free
+  sources: [pncp]
+  license: "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence."
+  attribution: "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br."
+  redistributable: false
+  internal: true
+
+- name: agency_totals
+  table: gold.agency_totals
+  primary_key: [buyer_cnpj]
+  entity_keys:
+    - {type: cnpj, column: buyer_cnpj}
+  fields:
+    - buyer_cnpj
+    - award_count
+    - awarded_value
+    - first_awarded_at
+    - last_awarded_at
+    - contract_count
+    - contracted_value
+    - first_signed_at
+    - last_signed_at
+    - source_name
+    - source_record_id
+    - run_id
+  min_plan: free
+  sources: [pncp]
+  license: "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence."
+  attribution: "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br."
+  redistributable: false
+  internal: true

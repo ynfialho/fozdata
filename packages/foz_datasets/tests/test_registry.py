@@ -318,3 +318,67 @@ def test_window_start_rejects_a_naive_datetime() -> None:
     window = HotWindow(column="awarded_at", months=1, null_is_hot=False)
     with pytest.raises(ValueError, match="naive"):
         window.window_start(datetime(2026, 1, 1), SAO_PAULO)
+
+
+def internal_entry(**overrides: Any) -> dict[str, Any]:
+    defaults = {
+        "name": "totals",
+        "table": "gold.totals",
+        "redistributable": False,
+        "internal": True,
+    }
+    return entry(**{**defaults, **overrides})
+
+
+def test_the_default_listing_hides_internal_datasets() -> None:
+    registry = parse_registry(dump(entry(), internal_entry()))
+    assert registry.names() == ["awards"]
+    assert [spec.name for spec in registry] == ["awards"]
+    assert len(registry) == 1
+    assert registry.redistributable() == [registry.get("awards")]
+    with pytest.raises(KeyError, match="totals"):
+        registry.get("totals")
+
+
+def test_with_internal_lists_every_dataset_in_file_order() -> None:
+    registry = parse_registry(dump(internal_entry(), entry())).with_internal()
+    assert registry.names() == ["totals", "awards"]
+    assert registry.get("totals").internal
+    assert not registry.get("awards").internal
+    assert registry.with_internal().names() == ["totals", "awards"]
+
+
+def test_datasets_are_public_unless_marked_internal() -> None:
+    assert not parse_registry(dump(entry())).get("awards").internal
+
+
+def test_a_repeated_name_across_public_and_internal_is_rejected() -> None:
+    with pytest.raises(RegistryError, match="dataset names repeats"):
+        parse_registry(
+            dump(entry(), internal_entry(name="awards", table="gold.awards"))
+        )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"redistributable": True},
+        {"hot_window": {"column": "updated_date", "null_is_hot": True}},
+    ],
+)
+def test_an_internal_dataset_is_whole_and_never_leaves_as_files(
+    overrides: dict[str, Any],
+) -> None:
+    fields = ["procurement_id", "supplier_cnpj", "updated_date", *ORIGIN_COLUMNS]
+    with pytest.raises(RegistryError, match="an internal dataset is published whole"):
+        parse_registry(dump(internal_entry(fields=fields, **overrides)))
+
+
+def test_shipped_registry_holds_the_internal_totals_tables() -> None:
+    shipped = load_registry()
+    every = shipped.with_internal()
+    internal = [spec.name for spec in every if spec.internal]
+    assert internal == ["supplier_totals", "agency_totals"]
+    assert not set(internal) & set(shipped.names())
+    assert every.get("supplier_totals").primary_key == ("supplier_cnpj",)
+    assert every.get("agency_totals").primary_key == ("buyer_cnpj",)

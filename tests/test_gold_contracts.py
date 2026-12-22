@@ -1,11 +1,21 @@
 """Every registry key column must carry its null and uniqueness tests in dbt."""
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
+import psycopg
 import pytest
 import yaml
+from fake_source.parity import (
+    CASES,
+    build_postgres,
+    load_fixture,
+    load_postgres,
+    scratch_database_url,
+)
 from foz_datasets.registry import DatasetSpec, load_registry
+from psycopg import sql
 
 SCHEMA = Path(__file__).resolve().parents[1] / "transform" / "models" / "gold"
 SCHEMA_FILE = SCHEMA / "schema.yml"
@@ -63,9 +73,16 @@ def key_problems(spec: DatasetSpec, models: dict[str, dict[str, Any]]) -> list[s
     return problems
 
 
-@pytest.mark.parametrize("spec", list(load_registry()), ids=lambda s: s.name)
+@pytest.mark.parametrize(
+    "spec", list(load_registry().with_internal()), ids=lambda s: s.name
+)
 def test_every_registry_key_has_null_and_uniqueness_tests(spec: DatasetSpec) -> None:
     assert key_problems(spec, load_models()) == []
+
+
+def test_internal_datasets_are_checked_too() -> None:
+    every = {spec.name for spec in load_registry().with_internal()}
+    assert {"supplier_totals", "agency_totals"} <= every
 
 
 def spec_with_key(*key: str) -> DatasetSpec:
@@ -140,3 +157,61 @@ def test_a_dataset_without_a_model_is_reported() -> None:
     assert key_problems(spec_with_key("a"), {}) == [
         "dataset readings: no model in schema.yml"
     ]
+
+
+AWARD_COUNTS = sql.SQL(
+    "select {key}, count(distinct (procurement_id, item_no)) from ("
+    "select *, upper(regexp_replace(left(procurement_id, 14), "
+    "'[^0-9A-Za-z]', '', 'g')) as buyer_cnpj from silver.pncp__awards"
+    ") as awards where supplier_cnpj is not null and cancelled_at is null "
+    "and {key} is not null group by {key}"
+)
+CONTRACT_TOTALS = sql.SQL(
+    "select {key}, count(*), sum(global_value), min(signed_at), max(signed_at) "
+    "from silver.pncp__contracts where {key} is not null group by {key}"
+)
+GOLD_TOTALS = sql.SQL(
+    "select {key}, award_count, contract_count, contracted_value, "
+    "first_signed_at, last_signed_at from {table} where deleted_at is null"
+)
+
+
+@pytest.fixture(scope="module")
+def built_fixture() -> Iterator[psycopg.Connection[Any]]:
+    with (
+        scratch_database_url() as url,
+        psycopg.connect(url, autocommit=True) as connection,
+    ):
+        for case in CASES:
+            load_postgres(connection, load_fixture(case))
+        build_postgres(url, "silver gold")
+        yield connection
+
+
+def by_key(
+    connection: psycopg.Connection[Any], query: sql.Composed
+) -> dict[str, tuple[Any, ...]]:
+    return {row[0]: tuple(row[1:]) for row in connection.execute(query).fetchall()}
+
+
+@pytest.mark.parametrize(
+    ("table", "key"),
+    [("supplier_totals", "supplier_cnpj"), ("agency_totals", "buyer_cnpj")],
+)
+def test_totals_on_the_fixture_match_a_count_over_silver(
+    built_fixture: psycopg.Connection[Any], table: str, key: str
+) -> None:
+    column = sql.Identifier(key)
+    awards = by_key(built_fixture, AWARD_COUNTS.format(key=column))
+    contracts = by_key(built_fixture, CONTRACT_TOTALS.format(key=column))
+    assert awards
+    assert contracts
+    found = by_key(
+        built_fixture,
+        GOLD_TOTALS.format(key=column, table=sql.Identifier("gold", table)),
+    )
+    assert set(found) == set(awards) | set(contracts)
+    for cnpj, (award_count, contract_count, *contract_rest) in found.items():
+        assert award_count == awards.get(cnpj, (0,))[0], cnpj
+        expected = contracts.get(cnpj, (0, None, None, None))
+        assert (contract_count, *contract_rest) == expected, cnpj

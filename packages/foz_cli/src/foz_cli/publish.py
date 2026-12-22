@@ -36,6 +36,10 @@ sync columns, with ``row_hash``. Publishing turns them into changes:
 
 A run with nothing to change writes nothing, so replaying the same candidates
 is a no-op.
+
+Internal registry datasets, hidden from every public listing, are published
+here too, as full tables: the registry gives them no hot window, so every
+batch row reaches Postgres.
 """
 
 import json
@@ -877,7 +881,7 @@ def publish_command(
         FOZ_DBT_LAKE_PREFIX, the test-isolation knob of `foz transform`, is
         read here too.
         """
-        registry = used.registry()
+        registry = used.registry().with_internal()
         try:
             spec = registry.get(dataset)
         except KeyError as error:

@@ -762,6 +762,41 @@ def test_the_command_publishes_and_prints_the_result(
     assert "recorded abandoned" in resolved.output
 
 
+@pytest.fixture
+def internal(request: pytest.FixtureRequest) -> Iterator[Scene]:
+    for built in build_scene(request, None):
+        built.spec = built.spec.model_copy(update={"internal": True})
+        yield built
+
+
+def test_the_command_publishes_an_internal_dataset_as_a_full_table(
+    internal: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows: list[Row] = [
+        ("recent", "x", recent()),
+        ("ancient", "y", window_start() - timedelta(days=4000)),
+        ("undated", "z", None),
+    ]
+    internal.candidates(rows)
+    monkeypatch.setenv(PREFIX_VARIABLE, internal.root)
+    registry = DatasetRegistry([internal.spec])
+    assert registry.names() == []
+    tools = PublishTools(
+        settings=lambda: internal.settings,
+        lake=lambda _: internal.lake,
+        registry=lambda: registry,
+    )
+
+    result = CliRunner().invoke(
+        publish_command(connect_postgres, tools), [internal.spec.name]
+    )
+
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.output.strip().splitlines()[-1])
+    assert (document["inserted"], document["postgres_rows"]) == (THREE, THREE)
+    assert sorted(internal.rows()) == ["ancient", "recent", "undated"]
+
+
 class RacingPublisher(Publisher):
     """Writes a rival batch right after the table lock is taken."""
 
