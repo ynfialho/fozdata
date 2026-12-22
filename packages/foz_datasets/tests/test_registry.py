@@ -13,6 +13,7 @@ from foz_datasets.registry import (
     ORIGIN_COLUMNS,
     SYNC_COLUMNS,
     HotWindow,
+    PrunedWith,
     RegistryError,
     load_registry,
     parse_registry,
@@ -382,3 +383,147 @@ def test_shipped_registry_holds_the_internal_totals_tables() -> None:
     assert not set(internal) & set(shipped.names())
     assert every.get("supplier_totals").primary_key == ("supplier_cnpj",)
     assert every.get("agency_totals").primary_key == ("buyer_cnpj",)
+
+
+def parent_entry(**overrides: Any) -> dict[str, Any]:
+    base = {
+        "name": "procurements",
+        "table": "gold.procurements",
+        "primary_key": ["procurement_id"],
+        "entity_keys": [],
+        "filters": [],
+        "fields": ["procurement_id", "published_at", *ORIGIN_COLUMNS],
+        "hot_window": {"column": "published_at", "null_is_hot": False},
+    }
+    return entry(**{**base, **overrides})
+
+
+def child_entry(**overrides: Any) -> dict[str, Any]:
+    base = {
+        "name": "procurement_items",
+        "table": "gold.procurement_items",
+        "primary_key": ["procurement_id", "item_no"],
+        "entity_keys": [],
+        "filters": [],
+        "fields": ["procurement_id", "item_no", *ORIGIN_COLUMNS],
+        "pruned_with": {"dataset": "procurements", "columns": ["procurement_id"]},
+    }
+    return entry(**{**base, **overrides})
+
+
+def test_pruned_with_is_parsed_and_listed_as_a_child() -> None:
+    registry = parse_registry(dump(parent_entry(), child_entry()))
+    child = registry.get("procurement_items")
+    assert child.pruned_with == PrunedWith(
+        dataset="procurements", columns=("procurement_id",)
+    )
+    assert registry.children_of("procurements") == [child]
+    assert registry.children_of("procurement_items") == []
+    assert registry.get("procurements").pruned_with is None
+
+
+def test_pruned_with_is_optional() -> None:
+    assert parse_registry(dump(entry())).get("awards").pruned_with is None
+
+
+@pytest.mark.parametrize(
+    ("parent", "child", "message"),
+    [
+        (
+            {},
+            {"pruned_with": {"dataset": "missing", "columns": ["procurement_id"]}},
+            "pruned with 'missing', which does not exist",
+        ),
+        (
+            {"hot_window": None},
+            {},
+            "which has no hot_window to prune by",
+        ),
+        (
+            {},
+            {"pruned_with": {"dataset": "procurements", "columns": ["item_no"]}},
+            "which must be the primary key",
+        ),
+        (
+            {},
+            {
+                "pruned_with": {
+                    "dataset": "procurements",
+                    "columns": ["procurement_id", "item_no"],
+                }
+            },
+            "which must be the primary key",
+        ),
+        (
+            {},
+            {"pruned_with": {"dataset": "procurements", "columns": ["missing"]}},
+            "pruned_with.columns names columns that are not fields",
+        ),
+        (
+            {},
+            {"pruned_with": {"dataset": "procurements", "columns": []}},
+            "columns",
+        ),
+        (
+            {},
+            {
+                "pruned_with": {
+                    "dataset": "procurements",
+                    "columns": ["procurement_id", "procurement_id"],
+                }
+            },
+            "pruned_with.columns repeats",
+        ),
+        (
+            {},
+            {"pruned_with": {"dataset": "procurements", "columns": ["a"], "extra": 1}},
+            "extra",
+        ),
+        (
+            {},
+            {"pruned_with": {"dataset": "procurement_items", "columns": ["item_no"]}},
+            "pruned_with must name another dataset",
+        ),
+    ],
+)
+def test_invalid_pruned_with_is_rejected(
+    parent: dict[str, Any], child: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(RegistryError, match=message):
+        parse_registry(dump({**parent_entry(), **parent}, child_entry(**child)))
+
+
+def test_a_child_cannot_have_a_hot_window_of_its_own() -> None:
+    child = child_entry(
+        fields=["procurement_id", "item_no", "awarded_at", *ORIGIN_COLUMNS],
+        hot_window={"column": "awarded_at", "null_is_hot": False},
+    )
+    with pytest.raises(RegistryError, match="pruned_with and hot_window are exclusive"):
+        parse_registry(dump(parent_entry(), child))
+
+
+def test_a_child_of_a_child_is_rejected() -> None:
+    grandchild = entry(
+        name="grandchildren",
+        table="gold.grandchildren",
+        primary_key=["procurement_id", "item_no"],
+        entity_keys=[],
+        filters=[],
+        fields=["procurement_id", "item_no", *ORIGIN_COLUMNS],
+        pruned_with={"dataset": "procurement_items", "columns": ["procurement_id"]},
+    )
+    with pytest.raises(RegistryError, match="which has no hot_window to prune by"):
+        parse_registry(dump(parent_entry(), child_entry(), grandchild))
+
+
+def test_shipped_procurement_items_are_pruned_with_procurements() -> None:
+    registry = load_registry()
+    assert registry.get("procurement_items").pruned_with == PrunedWith(
+        dataset="procurements", columns=("procurement_id",)
+    )
+    assert [spec.name for spec in registry.children_of("procurements")] == [
+        "procurement_items"
+    ]
+    assert [spec.name for spec in registry if spec.pruned_with is not None] == [
+        "procurement_items"
+    ]

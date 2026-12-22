@@ -102,6 +102,7 @@
   license: "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence."
   attribution: "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br."
   redistributable: false
+  pruned_with: {dataset: procurements, columns: [procurement_id]}
 
 - name: awards
   table: gold.awards
