@@ -124,8 +124,9 @@ def test_rejects_a_minimum_age_below_one_day(
 ) -> None:
     _, before = seed(run_lake, root)
     code, output = invoke(run_lake, root, "--min-age-days", age, "--apply")
-    assert code != 0
-    assert "--min-age-days" in output
+    assert code == 1
+    assert output.count("\n") == 1
+    assert "min_age_days must be at least 1" in output
     assert set(run_lake.list(root)) == before
 
 

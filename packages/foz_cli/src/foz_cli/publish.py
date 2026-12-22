@@ -57,7 +57,13 @@ from foz_common.errors import FozError
 from foz_common.logging import get_logger
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetRegistry, DatasetSpec, load_registry
-from foz_lake import KeyExistsError, KeyNotFoundError, LakeClient, gold_key
+from foz_lake import (
+    KeyExistsError,
+    KeyNotFoundError,
+    LakeClient,
+    current_silver,
+    gold_key,
+)
 from foz_lake.duckdb import connect as duckdb_connect
 from foz_lake.duckdb import lake_url
 from foz_lake.history import (
@@ -73,6 +79,7 @@ from foz_lake.history import (
     uncommitted_batches,
     write_batch_record,
 )
+from foz_lake.silver import StaleRunError, check_run_fresh, utc_now
 from psycopg import Connection, Error, sql
 
 from foz_cli.transform import PREFIX_VARIABLE, lake_prefix, new_lake_id
@@ -166,6 +173,7 @@ class Stores:
     new_id: Callable[[], str] = new_lake_id
     root: str = ""
     timezone: str = DEFAULT_TIMEZONE
+    now: Callable[[], datetime] = utc_now
 
 
 def _ident(name: str) -> str:
@@ -227,6 +235,12 @@ class Publisher:
     def postgres(self) -> Connection[Any]:
         """Return the Postgres connection."""
         return self.stores.postgres
+
+    def _check_fresh(self) -> None:
+        stores = self.stores
+        release = current_silver(stores.lake, stores.root)
+        if release is not None:
+            check_run_fresh(release.run_id, stores.now())
 
     def _records(self) -> list[BatchRecord]:
         stores = self.stores
@@ -693,6 +707,7 @@ class Publisher:
 
     def publish(self, *, allow_mass_delete: bool = False) -> PublishResult:
         """Publish the dataset's candidates; see the module docstring."""
+        self._check_fresh()
         records = self._records()
         base = records[-1].batch_id if records else None
         self.duck.execute("set timezone = 'UTC'")
@@ -842,6 +857,7 @@ class PublishTools:
     duck: DuckFactory = duckdb_connect
     registry: Callable[[], DatasetRegistry] = load_registry
     new_id: Callable[[], str] = new_lake_id
+    now: Callable[[], datetime] = utc_now
 
 
 def _reason(error: BaseException) -> str:
@@ -895,6 +911,7 @@ def publish_command(
                 new_id=used.new_id,
                 root=root,
                 timezone=settings.timezone,
+                now=used.now,
             )
             publisher = Publisher(spec, stores)
             try:
@@ -905,6 +922,7 @@ def publish_command(
                 result = publisher.publish(allow_mass_delete=allow_mass_delete)
             except (
                 PublishError,
+                StaleRunError,
                 Error,
                 duckdb.Error,
                 BotoCoreError,

@@ -18,9 +18,8 @@ from foz_lake.retention import (
     check_run_keys,
     plan_gc,
     sweep,
-    ulid_time,
 )
-from foz_lake.silver import ULID_DIGITS, SilverRelease, published_key
+from foz_lake.silver import ULID_DIGITS, SilverRelease, published_key, ulid_time
 
 NOW = datetime(2026, 12, 18, 12, tzinfo=UTC)
 ROOT = "tests/gc/"
@@ -171,8 +170,29 @@ def test_rejects_invalid_limits() -> None:
     lake = MemoryLake()
     with pytest.raises(ValueError, match="keep_releases"):
         plan_gc(lake, NOW, keep_releases=0, min_age_days=7)
-    with pytest.raises(ValueError, match="min_age_days"):
-        plan_gc(lake, NOW, keep_releases=1, min_age_days=-1)
+
+
+@pytest.mark.parametrize("age", [0, -1])
+def test_rejects_a_minimum_age_below_one_day(age: int) -> None:
+    lake = MemoryLake()
+    with pytest.raises(GcRefusedError, match="min_age_days must be at least 1"):
+        plan_gc(lake, NOW, keep_releases=1, min_age_days=age)
+
+
+def test_a_run_younger_than_one_day_is_never_doomed() -> None:
+    lake = MemoryLake()
+    fresh = days_ago(0, 1)
+    older = ulid_at(NOW - timedelta(days=1, seconds=1), 2)
+    for run_id in (fresh, older):
+        for prefix in ("silver", "gold"):
+            lake.put_bytes(f"{prefix}/_runs/{run_id}/x.parquet", b"x")
+    release = SilverRelease(
+        publish_id=days_ago(0, 9), run_id="live", files={"gold/x": "gold/_runs/live/x"}
+    )
+    lake.put_bytes(published_key(release.publish_id), release.to_json())
+    plan = plan_gc(lake, NOW, keep_releases=1, min_age_days=1)
+    assert plan.kept[fresh] == YOUNG
+    assert [run.run_id for run in plan.doomed] == [older]
 
 
 def test_non_ulid_folders_are_left_alone_and_reported() -> None:

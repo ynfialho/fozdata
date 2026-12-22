@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from foz_lake import (
@@ -13,8 +14,11 @@ from foz_lake import (
 )
 from foz_lake.silver import (
     PUBLISH_ATTEMPTS,
+    ULID_DIGITS,
     PublishConflictError,
     SilverRelease,
+    StaleRunError,
+    check_run_fresh,
     gold_run_prefix,
     is_ulid,
     publish_silver,
@@ -26,10 +30,18 @@ from foz_lake.silver import (
 
 ROOT = "tests/r/"
 PUBLISHED = "silver/_published/"
+NOW = datetime(2026, 12, 18, 12, tzinfo=UTC)
 
 
 def ulid(number: int) -> str:
     return f"{number:026d}"
+
+
+def ulid_at(when: datetime, serial: int = 0) -> str:
+    value = (int(when.timestamp() * 1000) << 80) | serial
+    return "".join(
+        ULID_DIGITS[(value >> (5 * shift)) & 31] for shift in range(25, -1, -1)
+    )
 
 
 class Ids:
@@ -380,3 +392,26 @@ def test_a_silver_source_named_gold_is_refused() -> None:
     write_run(lake, "RUN1", "gold/awards")
     with pytest.raises(ValueError, match="clashes"):
         run_files(lake, "RUN1")
+
+
+def test_a_run_a_day_old_or_more_is_refused() -> None:
+    lake = MemoryLake()
+    run_id = ulid_at(NOW - timedelta(days=1))
+    write_gold(lake, run_id, "awards")
+    with pytest.raises(StaleRunError, match=f"run {run_id} started 24.0 hours ago"):
+        publish_silver(lake, run_id, Ids(), now=lambda: NOW)
+    assert current_silver(lake) is None
+
+
+def test_a_run_just_under_a_day_old_publishes() -> None:
+    lake = MemoryLake()
+    run_id = ulid_at(NOW - timedelta(days=1) + timedelta(seconds=1))
+    write_gold(lake, run_id, "awards")
+    release = publish_silver(lake, run_id, Ids(), now=lambda: NOW)
+    assert release is not None
+    assert release.run_id == run_id
+
+
+def test_a_run_without_a_start_time_is_not_judged() -> None:
+    check_run_fresh("RUN1", NOW)
+    check_run_fresh(ulid_at(NOW + timedelta(days=3)), NOW)

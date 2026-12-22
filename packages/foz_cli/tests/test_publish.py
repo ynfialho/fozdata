@@ -9,7 +9,7 @@ import json
 import threading
 import time
 import uuid
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -52,6 +52,7 @@ from foz_lake.history import (
     uncommitted_batches,
     write_batch_record,
 )
+from foz_lake.silver import MAX_RUN_AGE, StaleRunError
 from psycopg import Connection, OperationalError, sql
 
 FIELDS = ("item_id", "label", "event_date", "source_name", "source_record_id", "run_id")
@@ -133,13 +134,18 @@ class Scene:
     def table(self) -> sql.Identifier:
         return sql.Identifier("gold", self.spec.name)
 
-    def stores(self, duck: duckdb.DuckDBPyConnection) -> Stores:
+    def stores(
+        self,
+        duck: duckdb.DuckDBPyConnection,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> Stores:
         return Stores(
             lake=self.lake,
             duck=duck,
             postgres=self.db,
             url=lambda key: lake_url(self.settings, key),
             root=self.root,
+            now=now,
         )
 
     def parquet(
@@ -641,6 +647,24 @@ def test_a_failed_postgres_write_abandons_the_batch(strict: Scene) -> None:
     assert strict.rows()["a"][0] == TWO
 
 
+def test_a_run_a_day_old_is_not_published(scene: Scene) -> None:
+    scene.candidates([("a", "one", recent())])
+    with connect(scene.settings) as duck:
+        late = scene.stores(duck, lambda: datetime.now(UTC) + MAX_RUN_AGE)
+        with pytest.raises(StaleRunError, match=r"run \w{26} started 24\.\d hours ago"):
+            Publisher(scene.spec, late).publish()
+    assert scene.rows() == {}
+    assert staging_batches(scene.lake, scene.spec.name, scene.root) == []
+
+
+def test_a_fresh_run_is_published(scene: Scene) -> None:
+    scene.candidates([("a", "one", recent())])
+    with connect(scene.settings) as duck:
+        soon = scene.stores(duck, lambda: datetime.now(UTC) + MAX_RUN_AGE / 2)
+        result = Publisher(scene.spec, soon).publish()
+    assert result.inserted == 1
+
+
 def test_publish_without_candidates_or_table_explains(
     scene: Scene, settings: Settings, db: Connection[Any]
 ) -> None:
@@ -742,6 +766,26 @@ def test_the_command_publishes_and_prints_the_result(
     resolved = runner.invoke(command, [scene.spec.name, "--resolve", orphan])
     assert resolved.exit_code == 0, resolved.output
     assert "recorded abandoned" in resolved.output
+
+
+def test_the_command_refuses_a_stale_run_in_one_line(
+    scene: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene.candidates([("a", "one", recent())])
+    monkeypatch.setenv(PREFIX_VARIABLE, scene.root)
+    tools = PublishTools(
+        settings=lambda: scene.settings,
+        lake=lambda _: scene.lake,
+        registry=lambda: DatasetRegistry([scene.spec]),
+        now=lambda: datetime.now(UTC) + 2 * MAX_RUN_AGE,
+    )
+    result = CliRunner().invoke(
+        publish_command(connect_postgres, tools), [scene.spec.name]
+    )
+    assert result.exit_code == EXIT_FAILED
+    lines = result.output.strip().splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith(f"Error: cannot publish {scene.spec.name}: run ")
 
 
 class RacingPublisher(Publisher):
