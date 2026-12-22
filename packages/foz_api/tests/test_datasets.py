@@ -31,6 +31,8 @@ LOOKUP_PAGE = 5
 QUOTA = 100
 QUOTA_LEFT = 5
 FIVE = 5
+FOUND_AWARDS = 3
+FOUND_VALUE = 1234.5
 
 
 @pytest.fixture
@@ -318,6 +320,87 @@ async def test_company_hub_returns_one_company_with_an_etag(stack: Stack) -> Non
     missing = await call(stack.app, f"/v1/companies/{BUYER}", key=issued.key)
     assert missing.status == HTTPStatus.NOT_FOUND
     assert gold.registry.get("company")
+
+
+async def create_totals(stack: Stack) -> None:
+    await stack.pool.execute("CREATE SCHEMA IF NOT EXISTS gold")
+    await stack.pool.execute("DROP TABLE IF EXISTS gold.supplier_totals")
+    await stack.pool.execute(
+        "CREATE TABLE gold.supplier_totals (supplier_cnpj text, award_count integer, "
+        "awarded_value numeric, first_awarded_at timestamptz, "
+        "last_awarded_at timestamptz, contract_count integer, "
+        "contracted_value numeric, first_signed_at timestamptz, "
+        "last_signed_at timestamptz, source_name text, source_record_id text, "
+        "run_id text, internal_note text DEFAULT 'secret', "
+        "row_id bigint GENERATED ALWAYS AS IDENTITY, "
+        "updated_at timestamptz NOT NULL DEFAULT now(), deleted_at timestamptz)"
+    )
+    await stack.pool.execute(
+        "INSERT INTO gold.supplier_totals (supplier_cnpj, award_count, awarded_value, "
+        "contract_count, contracted_value, source_name, source_record_id, run_id) "
+        "VALUES ($1, 3, 1234.50, 0, NULL, 'pncp', $1, 'run')",
+        SUPPLIER,
+    )
+
+
+async def test_company_totals_returns_the_all_time_totals_of_a_supplier(
+    stack: Stack,
+) -> None:
+    await make_gold(stack)
+    await create_totals(stack)
+    issued = await stack.key()
+    url = f"/v1/companies/{SUPPLIER}/totals"
+    first = await call(stack.app, url, key=issued.key)
+    assert first.status == HTTPStatus.OK
+    body = first.json()
+    assert body["supplier_cnpj"] == SUPPLIER
+    assert body["award_count"] == FOUND_AWARDS
+    assert float(body["awarded_value"]) == FOUND_VALUE
+    assert body["contract_count"] == 0
+    assert "internal_note" not in body
+    assert "deleted_at" not in body
+    masked = await call(
+        stack.app, "/v1/companies/11.222.333.000181/totals", key=issued.key
+    )
+    assert masked.status == HTTPStatus.OK
+    before = await stack.meter.month_records(issued.account_id)
+    again = await call(
+        stack.app,
+        url,
+        key=issued.key,
+        headers=[("if-none-match", first.headers["etag"])],
+    )
+    assert again.status == HTTPStatus.NOT_MODIFIED
+    assert await stack.meter.month_records(issued.account_id) == before
+
+
+async def test_company_totals_answers_404_for_an_unknown_cnpj(stack: Stack) -> None:
+    await make_gold(stack)
+    await create_totals(stack)
+    issued = await stack.key()
+    missing = await call(stack.app, f"/v1/companies/{BUYER}/totals", key=issued.key)
+    assert missing.status == HTTPStatus.NOT_FOUND
+    assert missing.json()["type"].endswith("not-found")
+    await stack.pool.execute("UPDATE gold.supplier_totals SET deleted_at = now()")
+    hidden = await call(stack.app, f"/v1/companies/{SUPPLIER}/totals", key=issued.key)
+    assert hidden.status == HTTPStatus.NOT_FOUND
+
+
+async def test_company_totals_rejects_a_bad_cnpj_a_query_and_a_missing_key(
+    stack: Stack,
+) -> None:
+    await make_gold(stack)
+    await create_totals(stack)
+    issued = await stack.key()
+    bad = await call(stack.app, "/v1/companies/123/totals", key=issued.key)
+    assert bad.status == HTTPStatus.UNPROCESSABLE_ENTITY
+    assert bad.json()["type"].endswith("invalid-cnpj")
+    query = await call(
+        stack.app, f"/v1/companies/{SUPPLIER}/totals?uf=SP", key=issued.key
+    )
+    assert query.status == HTTPStatus.UNPROCESSABLE_ENTITY
+    anonymous = await call(stack.app, f"/v1/companies/{SUPPLIER}/totals")
+    assert anonymous.status == HTTPStatus.UNAUTHORIZED
 
 
 async def test_errors_are_problems_with_rate_headers(stack: Stack) -> None:

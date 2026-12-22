@@ -3,7 +3,9 @@
 A dataset is reachable by company when the registry gives it an ``entity_keys``
 entry of type ``cnpj``; the rows returned are those where any of those columns
 equals the CNPJ (an award is found by its supplier or its buyer). The hub is
-the dataset named ``company``. Lookups hide soft-deleted rows and answer with
+the dataset named ``company``. ``/v1/companies/{cnpj}/totals`` reads the
+internal ``supplier_totals`` table: the all-time totals of a supplier, kept out
+of the OpenAPI document. Lookups hide soft-deleted rows and answer with
 an ``ETag``; ``If-None-Match`` gets a 304 that meters nothing.
 """
 
@@ -35,6 +37,7 @@ from foz_api.http.openapi import filter_parameters, route_responses
 from foz_api.http.routes.datasets import JSON_TYPE, access_of, within_quota
 
 HUB = "company"
+TOTALS = "supplier_totals"
 LOOKUP_RESERVED = frozenset({"limit"})
 CACHE_CONTROL = "private, no-cache"
 Handler = Callable[..., Awaitable[Response]]
@@ -121,6 +124,35 @@ def hub_handler(spec: DatasetSpec) -> Handler:
     return handler
 
 
+def totals_handler(spec: DatasetSpec) -> Handler:
+    """Return the handler of ``/v1/companies/{cnpj}/totals``."""
+
+    async def handler(request: Request, cnpj: str) -> Response:
+        if request.query_params:
+            msg = "This route takes no query parameters."
+            raise invalid(msg)
+        require_plan(spec, principal_of(request).plan.tier)
+        match = Match(company_columns(spec), parse_cnpj(cnpj))
+        query = lookup_query(spec, match, limit=1)
+        found = await access_of(request).pool.fetch(query.sql, *query.args)
+        if not found:
+            raise ApiError(
+                Problem(
+                    HTTPStatus.NOT_FOUND,
+                    "not-found",
+                    "No totals are recorded for that CNPJ.",
+                )
+            )
+        response = conditional(
+            request, encode_json(record_dict(spec, found[0], sync=False))
+        )
+        if response.status_code == HTTPStatus.OK:
+            await charge(request, 1)
+        return response
+
+    return handler
+
+
 def install_company_routes(app: FastAPI, registry: DatasetRegistry) -> None:
     """Add the company hub and one lookup route per CNPJ-linked dataset."""
     names = registry.names()
@@ -136,6 +168,19 @@ def install_company_routes(app: FastAPI, registry: DatasetRegistry) -> None:
             summary="Get a company",
             response_model=None,
             responses=route_responses(hub, page="hub"),
+        )
+    internal = registry.with_internal()
+    if TOTALS in internal.names():
+        app.add_api_route(
+            "/v1/companies/{cnpj}/totals",
+            totals_handler(internal.get(TOTALS)),
+            methods=["GET"],
+            name="company_totals",
+            operation_id="company_totals",
+            tags=["companies"],
+            summary="All-time totals of a supplier",
+            response_model=None,
+            include_in_schema=False,
         )
     for spec in registry:
         if spec.name == HUB or not company_columns(spec):

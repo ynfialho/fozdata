@@ -1,7 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import type { Award } from "./api";
+import type { Award, SupplierTotals } from "./api";
 import { summarize } from "./summary";
+
+vi.mock("server-only", () => ({}));
+
+const { supplierSummary } = await import("./profile");
 
 function award(overrides: Partial<Award>): Award {
   return {
@@ -44,5 +48,34 @@ describe("summarize", () => {
 
   it("treats a missing value as zero", () => {
     expect(summarize([award({ total_value: null })], "buyer_cnpj").total).toBe(0);
+  });
+});
+
+function totals(overrides: Partial<SupplierTotals>): SupplierTotals {
+  return {
+    supplier_cnpj: "00000000000191",
+    award_count: 3,
+    awarded_value: "123456.78",
+    first_awarded_at: null,
+    last_awarded_at: null,
+    contract_count: 0,
+    contracted_value: null,
+    first_signed_at: null,
+    last_signed_at: null,
+    ...overrides,
+  };
+}
+
+describe("supplierSummary", () => {
+  it("takes the total from the all-time totals, not from the awards listed", () => {
+    const result = supplierSummary([award({ total_value: "10.00" })], totals({}));
+    expect(result.total).toBeCloseTo(123456.78);
+    expect(result.recent).toHaveLength(1);
+    expect(result.counterparties).toBe(1);
+  });
+
+  it("is zero without totals or without an awarded value", () => {
+    expect(supplierSummary([], null).total).toBe(0);
+    expect(supplierSummary([], totals({ awarded_value: null })).total).toBe(0);
   });
 });

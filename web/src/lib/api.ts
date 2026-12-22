@@ -43,6 +43,18 @@ export interface Award {
   cancelled_at: string | null;
 }
 
+export interface SupplierTotals {
+  supplier_cnpj: string;
+  award_count: number;
+  awarded_value: string | null;
+  first_awarded_at: string | null;
+  last_awarded_at: string | null;
+  contract_count: number;
+  contracted_value: string | null;
+  first_signed_at: string | null;
+  last_signed_at: string | null;
+}
+
 export interface Sanction {
   sanction_id: string;
   sanction_list: string | null;
@@ -100,6 +112,17 @@ export async function findCompany(cnpj: string): Promise<Company | null> {
     return await get<Company>(`/v1/companies/${cnpj}`);
   } catch (error) {
     if (error instanceof ApiError && (error.status === 404 || error.status === 422)) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export async function findSupplierTotals(cnpj: string): Promise<SupplierTotals | null> {
+  try {
+    return await get<SupplierTotals>(`/v1/companies/${cnpj}/totals`);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
       return null;
     }
     throw error;

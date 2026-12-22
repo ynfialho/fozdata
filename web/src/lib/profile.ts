@@ -1,10 +1,10 @@
 import "server-only";
 
-import { findCompany, listAwards, listSanctions } from "./api";
-import type { Company, Sanction } from "./api";
+import { findCompany, findSupplierTotals, listAwards, listSanctions } from "./api";
+import type { Award, Company, Sanction, SupplierTotals } from "./api";
 import { loadConfig } from "./config";
 import { displayName, isCnpj, maskCnpj, money, shortMoney } from "./format";
-import { summarize } from "./summary";
+import { parseValue, summarize } from "./summary";
 import type { AwardSummary } from "./summary";
 
 export type Role = "supplier" | "buyer";
@@ -52,6 +52,11 @@ export interface Profile {
   alertsUrl: string | null;
 }
 
+export function supplierSummary(awards: Award[], totals: SupplierTotals | null): AwardSummary {
+  const recent = summarize(awards, "buyer_cnpj");
+  return { ...recent, total: totals === null ? 0 : parseValue(totals.awarded_value) };
+}
+
 export async function loadProfile(role: Role, cnpj: string): Promise<Profile | null> {
   if (!isCnpj(cnpj)) {
     return null;
@@ -62,15 +67,21 @@ export async function loadProfile(role: Role, cnpj: string): Promise<Profile | n
   }
   const copy = ROLES[role];
   const config = loadConfig();
-  const awards = await listAwards(cnpj, copy.filter);
+  const [awards, totals] = await Promise.all([
+    listAwards(cnpj, copy.filter),
+    role === "supplier" ? findSupplierTotals(cnpj) : Promise.resolve(null),
+  ]);
   const sanctions =
     role === "supplier" && config.showSanctions ? (await listSanctions(cnpj)).data : null;
   return {
     cnpj,
     company,
     name: displayName(company, cnpj),
-    summary: summarize(awards.data, copy.counterpartKey),
-    partial: awards.has_more,
+    summary:
+      role === "supplier"
+        ? supplierSummary(awards.data, totals)
+        : summarize(awards.data, copy.counterpartKey),
+    partial: role === "supplier" ? false : awards.has_more,
     sanctions,
     siteUrl: config.siteUrl,
     apiDocsUrl: config.apiDocsUrl,
