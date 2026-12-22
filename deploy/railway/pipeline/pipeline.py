@@ -37,7 +37,8 @@ When ``FOZ_JOBS_MAX_RECORDS`` is set, every ingest passes ``--max-records``,
 so each partition is a sample of at most that many records (for dev). A sample
 leaves rows without their parent, so every ``foz transform`` of that run gets
 ``FOZ_DBT_SAMPLE=true``, which turns the gold ``relationships`` tests into
-warnings; no other step sees it.
+warnings; no other step sees it, and a value set by hand in the environment is
+dropped, so the cap alone decides.
 
 The exit status is 1 if any step failed. Every command writes to the logs.
 """
@@ -382,8 +383,9 @@ class Pipeline:
 def run_command(args: Sequence[str], environment: Mapping[str, str]) -> int:
     """Run a command with its output going to the logs; return its exit status."""
     sys.stdout.flush()
+    inherited = {k: v for k, v in os.environ.items() if k not in SAMPLE_ENVIRONMENT}
     return subprocess.run(  # noqa: S603
-        list(args), env={**os.environ, **environment}, check=False
+        list(args), env={**inherited, **environment}, check=False
     ).returncode
 
 

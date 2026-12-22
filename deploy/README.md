@@ -136,7 +136,8 @@ day.
 With `FOZ_JOBS_MAX_RECORDS` set (dev only), every `foz transform` of the run gets
 `FOZ_DBT_SAMPLE=true`, so a sample's child rows without a parent (`procurement_items`
 without their `procurements`) make the gold `relationships` tests warn instead of
-fail; without a cap those tests still fail the transform.
+fail; without a cap those tests still fail the transform. The pipeline drops a
+`FOZ_DBT_SAMPLE` set by hand, so the cap alone decides.
 
 A failed step is recorded and the run moves on. The run exits 1 if any daily
 step or queue day failed. Every command writes straight to the service logs.

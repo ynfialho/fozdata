@@ -234,6 +234,15 @@ def test_run_command_adds_its_environment_to_the_inherited_one(
     assert job.run_command(check, {}) == 1
 
 
+def test_a_hand_set_sample_flag_never_reaches_a_step_without_a_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("FOZ_DBT_SAMPLE", "true")
+    check = ["sh", "-c", 'test "$FOZ_DBT_SAMPLE" = true']
+    assert job.run_command(check, {}) == 1
+    assert job.run_command(check, job.SAMPLE_ENVIRONMENT) == 0
+
+
 def test_failed_daily_step_still_transforms_and_exits_1() -> None:
     fake = FakeFoz(at(DAILY_HOUR), failing=frozenset({"ingest acme readings --"}))
     assert run(make(fake)) == 1
