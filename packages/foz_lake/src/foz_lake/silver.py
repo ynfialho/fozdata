@@ -47,12 +47,12 @@ from typing import Protocol
 from foz_common.errors import FozError
 from foz_common.logging import get_logger
 
+from foz_lake import release as lake_release
 from foz_lake.client import KeyExistsError, KeyNotFoundError
+from foz_lake.release import GOLD_RUNS, SILVER_RUNS, put_publication
 
-SILVER_RUNS = "silver/_runs/"
-GOLD_RUNS = "gold/_runs/"
 GOLD = "gold"
-SILVER_PUBLISHED = "silver/_published/"
+SILVER_PUBLISHED = lake_release.SILVER_PUBLISHED
 PUBLISHED_SUFFIX = ".json"
 PARQUET_SUFFIX = ".parquet"
 ULID_DIGITS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -400,8 +400,8 @@ def publish_silver(
         if not written:
             check_run_fresh(run_id, now())
         try:
-            lake.put_bytes(
-                f"{root}{published_key(release.publish_id)}", release.to_json()
+            put_publication(
+                lake, published_key(release.publish_id), release.to_json(), root
             )
         except KeyExistsError:
             logger.warning(

@@ -13,8 +13,8 @@ failed runs kept for debugging. ``min_age_days`` is at least
 published, so a collection never deletes files of a run that is still
 publishing. Folders whose name is not a ULID are left alone and reported.
 Nothing outside those two prefixes is ever deleted:
-``delete_run_objects`` refuses any key that is not inside a ULID run folder,
-and it is the only delete call in foz_lake.
+``foz_lake.release.delete_run_objects`` refuses any key that is not inside a
+ULID run folder, and it is the only delete call in foz_lake.
 """
 
 import re
@@ -25,13 +25,11 @@ from typing import TYPE_CHECKING, Protocol
 
 from foz_common.errors import FozError
 
+from foz_lake import release as lake_release
 from foz_lake.client import PART_SIZE, LakeClient
+from foz_lake.release import GOLD_RUNS, SILVER_RUNS, delete_run_objects
 from foz_lake.silver import (
-    GOLD_RUNS,
     MIN_GC_AGE_DAYS,
-    SILVER_RUNS,
-    ULID_DIGITS,
-    ULID_LENGTH,
     SilverRelease,
     is_ulid,
     published_ids,
@@ -42,20 +40,17 @@ from foz_lake.silver import (
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
 
+ForbiddenKeyError = lake_release.ForbiddenKeyError
+check_run_keys = lake_release.check_run_keys
 RUN_PREFIXES = (SILVER_RUNS, GOLD_RUNS)
 DELETE_BATCH = 1000
 REFERENCED = "referenced"
 YOUNG = "young"
-RUN_KEY = re.compile(rf"(silver|gold)/_runs/[{ULID_DIGITS}]{{{ULID_LENGTH}}}/")
 RUN_FOLDER = re.compile(r"(silver|gold)/_runs/([^/]+)/")
 
 
 class GcRefusedError(FozError):
     """Raised when the publication records do not allow a safe collection."""
-
-
-class ForbiddenKeyError(ValueError):
-    """Raised when a key to delete is not inside a ULID run folder."""
 
 
 @dataclass(frozen=True)
@@ -119,15 +114,6 @@ class GcPlan:
     def size(self) -> int:
         """Return how many bytes the plan deletes."""
         return sum(run.size for run in self.doomed)
-
-
-def check_run_keys(keys: Sequence[str], root: str = "") -> None:
-    """Raise ForbiddenKeyError unless every key is inside a ULID run folder."""
-    for key in keys:
-        relative = key.removeprefix(root)
-        if not key.startswith(root) or RUN_KEY.match(relative) is None:
-            msg = f"refusing to delete {key!r}: not under (silver|gold)/_runs/<ULID>/"
-            raise ForbiddenKeyError(msg)
 
 
 def _run_of(key: str) -> str | None:
@@ -254,14 +240,7 @@ class RunLake(LakeClient):
         check_run_keys(keys, root)
         for start in range(0, len(keys), DELETE_BATCH):
             batch = keys[start : start + DELETE_BATCH]
-            response = self._s3.delete_objects(
-                Bucket=self._bucket,
-                Delete={"Objects": [{"Key": key} for key in batch], "Quiet": True},
-            )
-            errors = response.get("Errors", [])
-            if errors:
-                msg = f"the lake refused to delete {len(errors)} objects: {errors[0]}"
-                raise RuntimeError(msg)
+            delete_run_objects(self._s3, self._bucket, batch, root)
 
 
 def sweep(lake: RunLake, plan: GcPlan) -> int:
