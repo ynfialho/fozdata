@@ -53,6 +53,8 @@ export interface Profile {
   alertsUrl: string | null;
 }
 
+const CENT = 0.005;
+
 export interface TotalSummary {
   summary: AwardSummary;
   totalPartial: boolean;
@@ -66,10 +68,11 @@ export function supplierSummary(
   if (totals === null) {
     return { summary, totalPartial: awards.has_more };
   }
-  return {
-    summary: { ...summary, total: parseValue(totals.awarded_value) },
-    totalPartial: false,
-  };
+  const recorded = parseValue(totals.awarded_value);
+  if (recorded + CENT >= summary.total) {
+    return { summary: { ...summary, total: recorded }, totalPartial: false };
+  }
+  return { summary, totalPartial: awards.has_more };
 }
 
 async function optionalTotals(cnpj: string): Promise<SupplierTotals | null> {

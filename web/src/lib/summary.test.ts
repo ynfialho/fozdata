@@ -96,6 +96,28 @@ describe("supplierSummary", () => {
     expect(result.summary.counterparties).toBe(1);
   });
 
+  it("never shows less than the awards listed when the recorded total lags or is null", () => {
+    const awards = [award({ total_value: "10.00" }), award({ total_value: "5.00", item_no: 2 })];
+    const lagging = supplierSummary(page(awards, false), totals({ awarded_value: "4.00" }));
+    expect(lagging.summary.total).toBeCloseTo(15);
+    expect(lagging.totalPartial).toBe(false);
+    const missing = supplierSummary(page(awards, false), totals({ awarded_value: null }));
+    expect(missing.summary.total).toBeCloseTo(15);
+    expect(missing.totalPartial).toBe(false);
+    const overflowing = supplierSummary(page(awards, true), totals({ awarded_value: "4.00" }));
+    expect(overflowing.summary.total).toBeCloseTo(15);
+    expect(overflowing.totalPartial).toBe(true);
+  });
+
+  it("keeps a recorded total above the listed awards, as after a prune", () => {
+    const result = supplierSummary(
+      page([award({ total_value: "10.00" })], false),
+      totals({ awarded_value: "500.00" }),
+    );
+    expect(result.summary.total).toBeCloseTo(500);
+    expect(result.totalPartial).toBe(false);
+  });
+
   it("is zero but exact for a supplier whose totals hold no awarded value", () => {
     const result = supplierSummary(page([], false), totals({ awarded_value: null }));
     expect(result.summary.total).toBe(0);
