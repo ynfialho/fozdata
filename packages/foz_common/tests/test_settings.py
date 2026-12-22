@@ -60,6 +60,23 @@ def test_blank_endpoint_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
     assert Settings.load(env_file=None).lake_endpoint_url is None
 
 
+def test_jobs_engine_defaults_to_postgres(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("FOZ_JOBS_ENGINE", raising=False)
+    assert Settings.load(env_file=None).jobs_engine == "postgres"
+
+
+def test_jobs_engine_accepts_lake(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FOZ_JOBS_ENGINE", "lake")
+    assert Settings.load(env_file=None).jobs_engine == "lake"
+
+
+def test_unknown_jobs_engine_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("FOZ_JOBS_ENGINE", "duckdb")
+    with pytest.raises(ValidationError, match="jobs_engine") as caught:
+        Settings.load(env_file=None)
+    assert "duckdb" not in str(caught.value)
+
+
 def test_configure_logging_sets_level() -> None:
     root = logging.getLogger()
     saved_handlers, saved_level = root.handlers, root.level

@@ -40,6 +40,7 @@ FOZ_JOBS_QUEUE = "pncp:procurement_items pncp:awards"
 FOZ_JOBS_QUEUE_SINCE = "2026-12-08"
 FOZ_JOBS_DAILY_HOUR = "9"
 FOZ_JOBS_TIME_BUDGET_SECONDS = "3000"
+FOZ_JOBS_ENGINE = "postgres"
 
 [services.web]
 public_domain = true
