@@ -698,6 +698,39 @@ def test_a_publish_after_a_prune_brings_back_only_corrections(scene: Scene) -> N
     assert scene.ids() == ["later", "new", "old"]
 
 
+def test_a_tombstone_fills_a_column_added_after_the_prune_with_null(
+    scene: Scene,
+) -> None:
+    scene.seed_exported([("old", 1, "o", OLD), ("new", 2, "n", recent())])
+    scene.prune()
+    scene.db.execute(
+        sql.SQL("alter table {} add column extra text").format(scene.table)
+    )
+    run_id = new_lake_id()
+    path = scene.tmp / f"extra-{uuid.uuid4().hex[:6]}.parquet"
+    con = duckdb.connect()
+    con.execute(
+        f"copy ({CANDIDATE_COLUMNS}, 'e'::varchar as extra from "
+        "(select 'new' as item_id, 'n' as label, ?::date as event_date)) "
+        "to ? (format parquet)",
+        [recent(), str(path)],
+    )
+    con.close()
+    key = f"{scene.root}gold/_runs/{run_id}/{scene.spec.name}.parquet"
+    scene.lake.put_bytes(key, path.read_bytes())
+    publish_silver(scene.lake, run_id, new_lake_id, scene.root)
+
+    result = scene.publish()
+
+    assert result.deleted == 1
+    found = scene.db.execute(
+        sql.SQL(
+            "select label, extra, deleted_at is not null from {} where item_id = 'old'"
+        ).format(scene.table)
+    ).fetchone()
+    assert found == ("o", None, True)
+
+
 def test_sync_clients_get_corrections_and_deletions_of_pruned_rows(
     scene: Scene,
 ) -> None:
@@ -1287,7 +1320,7 @@ def test_orphans_go_in_batches(family: Family) -> None:
     assert result.children[0].orphans == THREE
 
 
-def test_the_children_of_a_deleted_parent_row_are_not_orphans(
+def test_the_children_of_a_parent_deleted_only_in_postgres_are_kept(
     family: Family,
 ) -> None:
     family.parent.seed_exported([("gone", 1, "g", recent())])
@@ -1298,7 +1331,23 @@ def test_the_children_of_a_deleted_parent_row_are_not_orphans(
 
     assert family.children() == [("gone", 1)]
     assert result.children[0].orphans == 0
-    assert result.children[0].orphans_kept == 0
+    assert result.children[0].orphans_kept == 1
+
+
+def test_the_live_children_of_a_published_parent_tombstone_are_pruned(
+    family: Family,
+) -> None:
+    family.parent.seed_exported([("gone", 1, "g", OLD), ("new", 2, "n", recent())])
+    family.seed_child("gone", 1)
+    family.parent.publish([("new", "n", recent())])
+    family.parent.export()
+    assert family.parent.row("gone")[3] is not None
+
+    result = family.prune()
+
+    assert family.children() == []
+    assert result.children[0].orphans == 1
+    assert family.parent.ids() == ["gone", "new"]
 
 
 def test_orphans_of_a_hot_parent_or_one_without_history_are_kept(

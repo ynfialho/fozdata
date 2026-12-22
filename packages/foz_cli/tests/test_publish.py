@@ -546,9 +546,7 @@ def test_lake_only_versions_keep_their_row_ids(scene: Scene) -> None:
     first = scene.publish([("cold", "v1", cold)])
     assert scene.rows() == {}
 
-    second = scene.publish(
-        [("cold", "v2", cold), ("hot", "h", recent())], allow_cold_rewrite=True
-    )
+    second = scene.publish([("cold", "v2", cold), ("hot", "h", recent())])
 
     assert (second.inserted, second.changed) == (1, 1)
     assert scene.rows()["cold"][:2] == (1, "v2")
@@ -558,9 +556,7 @@ def test_lake_only_versions_keep_their_row_ids(scene: Scene) -> None:
         ("cold", 1, "v2", False),
         ("hot", 2, "h", False),
     ]
-    third = scene.publish(
-        [("hot", "h", recent())], allow_mass_delete=True, allow_cold_rewrite=True
-    )
+    third = scene.publish([("hot", "h", recent())], allow_mass_delete=True)
     assert third.batch_id is not None
     assert scene.staged(third.batch_id) == [("cold", 1, "v2", True)]
     assert scene.rows()["cold"][4] is not None
@@ -583,7 +579,6 @@ def test_history_files_are_known_versions(scene: Scene) -> None:
 
     changed = scene.publish(
         [("h", "edited", recent(700)), ("n", "new", recent())],
-        allow_cold_rewrite=True,
     )
 
     assert changed.batch_id is not None
@@ -804,6 +799,12 @@ def test_the_command_publishes_and_prints_the_result(
     assert "recorded abandoned" in resolved.output
 
 
+@pytest.fixture
+def no_minimum(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("foz_cli.publish.COLD_REWRITE_MINIMUM", 0)
+
+
+@pytest.mark.usefixtures("no_minimum")
 def test_the_command_needs_the_flag_to_write_back_many_cold_rows(
     scene: Scene, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1241,6 +1242,7 @@ def test_a_deletion_of_a_cold_known_key_reaches_postgres_as_a_tombstone(
     assert sorted(scene.rows()) == ["c000"]
 
 
+@pytest.mark.usefixtures("no_minimum")
 def test_writing_back_more_than_five_percent_cold_rows_needs_the_flag(
     scene: Scene,
 ) -> None:
@@ -1269,6 +1271,7 @@ def test_new_and_hot_rows_do_not_count_as_cold_rewrites(scene: Scene) -> None:
     assert scene.rows()["cold"][0] == 1
 
 
+@pytest.mark.usefixtures("no_minimum")
 def test_a_correction_of_a_child_of_a_cold_parent_is_written(
     scene: Scene, follower: Scene
 ) -> None:
@@ -1284,6 +1287,7 @@ def test_a_correction_of_a_child_of_a_cold_parent_is_written(
     assert follower.rows()["cold"][:2] == (first.last_row_id, "two")
 
 
+@pytest.mark.usefixtures("no_minimum")
 def test_an_undated_cold_rewrite_counts_when_null_is_not_hot(
     cold_nulls: Scene,
 ) -> None:
@@ -1293,3 +1297,42 @@ def test_an_undated_cold_rewrite_counts_when_null_is_not_hot(
         cold_nulls.publish([("undated", "two", None)])
 
     assert cold_nulls.rows() == {}
+
+
+def test_cold_rewrites_under_the_minimum_need_no_flag(scene: Scene) -> None:
+    rows = cold_rows(20)
+    scene.publish(rows)
+    edited = [("c000", "x", recent(900)), ("c001", "y", recent(900)), *rows[2:]]
+
+    result = scene.publish(edited)
+
+    assert result.postgres_rows == TWO
+    assert sorted(scene.rows()) == ["c000", "c001"]
+
+
+@pytest.mark.usefixtures("no_minimum")
+def test_cold_deletions_are_left_to_the_mass_delete_guard(scene: Scene) -> None:
+    rows = cold_rows(20)
+    scene.publish(rows)
+
+    with pytest.raises(MassDeleteError, match="delete 2 of 20"):
+        scene.publish(rows[2:])
+    result = scene.publish(allow_mass_delete=True)
+
+    assert (result.deleted, result.postgres_rows) == (TWO, TWO)
+    assert all(row[4] is not None for row in scene.rows().values())
+
+
+def test_a_cold_parent_back_in_postgres_does_not_reconcile_its_children(
+    scene: Scene, follower: Scene
+) -> None:
+    old = recent(900)
+    scene.candidates([("p", "v1", old)])
+    follower.publish([("p", "kid", recent())], allow_mass_delete=True)
+    assert follower.rows() == {}
+    scene.seed("p", 1, "v1", old)
+
+    result = follower.publish(allow_mass_delete=True)
+
+    assert (result.batch_id, result.changed) == (None, 0)
+    assert follower.rows() == {}

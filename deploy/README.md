@@ -108,6 +108,23 @@ skips that dataset's remaining steps and its prune (and its parent's), the
 other datasets go on, and the run exits 1. Every `foz` step, in either engine,
 logs one line, `step foz <arguments>: exit <code> in <seconds>s`.
 
+**Publish guards:** the job runs `foz publish <dataset>` without flags, so two
+guards can stop a dataset's publish, and with it its history and prune, until
+someone reruns it by hand:
+
+- Deleting more than 5% of the live keys stops the publish. If those deletions
+  are right, run `foz publish <dataset> --allow-mass-delete`.
+- Writing back to Postgres more corrected cold rows (rows outside the hot
+  window, already pruned or never hot) than 5% of the live keys and more than
+  1,000 rows stops the publish. This happens when a change rewrites every
+  version, such as a new gold column. If the rewrite is expected, run
+  `foz publish <dataset> --allow-cold-rewrite`, then `foz history <dataset>`
+  and `foz prune <dataset>`, which take the rows out of Postgres again.
+
+Each guard names its own flag in the one-line error. The cold-rewrite guard
+does not count deletions, so a run that trips both asks for
+`--allow-mass-delete` first.
+
 Before setting `FOZ_JOBS_ENGINE=lake` on an environment (tracked on FOZ-36):
 
 - Every bronze source listed in `transform/models/sources.yml` must have Parquet in the lake.

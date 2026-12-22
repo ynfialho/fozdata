@@ -44,9 +44,12 @@ sync columns, with ``row_hash``. Publishing turns them into changes:
    sync client may hold since before ``foz prune`` removed it, and it reaches
    clients through the same ``(updated_at, row_id)`` cursor. A live one leaves
    Postgres again at the next prune, once ``foz history`` has exported the
-   batch; a tombstone stays. Writing back more cold rows than 5% of the live
-   keys aborts unless allowed, so a change that rewrites every version, such
-   as a new column, does not refill the hot store unnoticed. The row_id
+   batch; a tombstone stays. Writing back more live cold rows than 5% of the
+   live keys and more than 1,000 rows aborts unless allowed, so a change that
+   rewrites every version, such as a new column, does not refill the hot store
+   unnoticed; deletions are left to the mass-delete guard. Reconciliation
+   skips children of a parent that is cold in the release, so a cold parent
+   written back does not bring its unchanged children with it. The row_id
    sequence is raised to the counter so the Postgres-target gold build never
    hands out a published id. The batch id, its base and counter go to the
    ``_foz_publish_batches`` log of the dataset's schema in that transaction
@@ -109,6 +112,7 @@ from foz_cli.transform import PREFIX_VARIABLE, lake_prefix, new_lake_id
 
 MASS_DELETE_SHARE = 0.05
 COLD_REWRITE_SHARE = 0.05
+COLD_REWRITE_MINIMUM = 1000
 FETCH_ROWS = 10_000
 CHUNK_BYTES = 8 * 1024 * 1024
 ROW_HASH = "row_hash"
@@ -787,10 +791,12 @@ class Publisher:
                 "from candidates c join known k on $match "
                 "where k.deleted_at is null and k.row_hash = c.row_hash "
                 "and not exists (select 1 from pg_known p where $pg) "
-                "and exists (select 1 from parent_live q where $parent)",
+                "and exists (select 1 from parent_live q where $parent) "
+                "and not exists (select 1 from cold_parents d where $cold)",
                 match=_match("c", "k", self.key),
                 pg=_match("p", "c", self.key),
                 parent=_match("q", "c", link.columns),
+                cold=_match("d", "c", link.columns),
             ),
             [stamp],
         )
@@ -818,7 +824,7 @@ class Publisher:
             self._scalar(
                 _sql(
                     "select count(*) from batch b where not coalesce($hot, false) "
-                    "and $known "
+                    "and b.deleted_at is null and $known "
                     "and not exists (select 1 from pg_known p where $match)",
                     hot=self._wanted(stamp),
                     known=self._known_key(),
@@ -830,11 +836,13 @@ class Publisher:
     def _guard_cold(self, stamp: datetime, *, allow_cold_rewrite: bool) -> None:
         cold = self._cold_rewrites(stamp)
         live = int(self._scalar("select count(*) from known where deleted_at is null"))
-        if cold > live * COLD_REWRITE_SHARE and not allow_cold_rewrite:
+        many = cold > live * COLD_REWRITE_SHARE and cold > COLD_REWRITE_MINIMUM
+        if many and not allow_cold_rewrite:
             msg = (
                 f"publish would write {cold} cold rows of {self.spec.name} back to "
                 f"Postgres, more than {COLD_REWRITE_SHARE:.0%} of its {live} live "
-                "keys; rerun with --allow-cold-rewrite if that is right"
+                f"keys and more than {COLD_REWRITE_MINIMUM}; rerun with "
+                "--allow-cold-rewrite if that is right"
             )
             raise ColdRewriteError(msg)
 
@@ -1114,7 +1122,8 @@ def publish_command(
         "--allow-cold-rewrite",
         is_flag=True,
         help=f"Publish even when more cold rows than {COLD_REWRITE_SHARE:.0%} of "
-        "the live keys would be written back to Postgres.",
+        f"the live keys and {COLD_REWRITE_MINIMUM} rows would be written back to "
+        "Postgres.",
     )
     @click.option(
         "--resolve",

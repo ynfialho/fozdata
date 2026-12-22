@@ -53,9 +53,9 @@ stays, like a parent's. The command locks the child tables as it locks the
 parent's. ``--dry-run`` counts the child rows and how many are in history too.
 
 After the parent rows, the same transactions-per-batch pass removes the orphans
-of every child: live child rows whose join key has no row in the parent table,
-left by a parent pruned before the child followed it or written back by a
-publish. They need the same history proof and the same refusal, and
+of every child: live child rows whose join key has no live row in the parent
+table, left by a parent pruned before the child followed it, written back by a
+publish, or whose parent is now a tombstone. They need the same history proof and the same refusal, and
 ``--dry-run`` counts them (``orphans``).
 An orphan goes only when its parent is cold, or deleted, in the latest history
 version and also in the parent's current gold file and committed staging
@@ -543,7 +543,8 @@ class Pruner:
         )
         query = sql.SQL(
             "select {columns} from {table} c where c.{deleted} is null "
-            "and not exists (select 1 from {parent} p where {matches}) "
+            "and not exists (select 1 from {parent} p where {matches} "
+            "and p.{deleted} is null) "
             "and (c.{row_id} > %s or %s::bigint is null) "
             "order by c.{row_id} limit %s"
         ).format(
