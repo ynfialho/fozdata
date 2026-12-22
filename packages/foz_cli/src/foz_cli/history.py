@@ -454,7 +454,7 @@ def history_command(
         FOZ_DBT_LAKE_PREFIX, the test-isolation knob of `foz transform`, is
         read here too.
         """
-        registry = used.registry()
+        registry = used.registry().with_internal()
         try:
             spec = registry.get(dataset)
         except KeyError as error:
