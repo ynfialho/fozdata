@@ -39,7 +39,12 @@ from foz_cli.publish import (
 from foz_cli.transform import PREFIX_VARIABLE, new_lake_id
 from foz_common.clock import local_date, zone_of
 from foz_common.settings import Settings
-from foz_datasets.registry import DatasetRegistry, DatasetSpec, HotWindow
+from foz_datasets.registry import (
+    DatasetRegistry,
+    DatasetSpec,
+    HotWindow,
+    PrunedWith,
+)
 from foz_lake import LakeClient, publish_silver
 from foz_lake.duckdb import connect, lake_url
 from foz_lake.history import (
@@ -316,6 +321,24 @@ def lean(request: pytest.FixtureRequest) -> Iterator[Scene]:
 @pytest.fixture
 def numeric(request: pytest.FixtureRequest) -> Iterator[Scene]:
     yield from build_scene(request, None, label_type="numeric")
+
+
+@pytest.fixture
+def follower(request: pytest.FixtureRequest, scene: Scene) -> Iterator[Scene]:
+    name = f"f{uuid.uuid4().hex[:12]}"
+    create_table(scene.db, name, strict_label=False)
+    link = PrunedWith(dataset=scene.spec.name, columns=("item_id",))
+    try:
+        yield Scene(
+            spec=make_spec(name, None).model_copy(update={"pruned_with": link}),
+            lake=scene.lake,
+            settings=scene.settings,
+            db=scene.db,
+            root=f"tests/publish/{uuid.uuid4().hex}/",
+            tmp=scene.tmp,
+        )
+    finally:
+        drop_table(scene.db, name)
 
 
 class CrashingPublisher(Publisher):
@@ -990,3 +1013,53 @@ def test_resolve_is_unaffected_by_a_silver_publish_landing_meanwhile(
     assert sorted(scene.rows()) == ["a"]
     assert scene.publish().inserted == 1
     assert sorted(scene.rows()) == ["a", "b"]
+
+
+def test_rows_of_a_pruned_parent_are_not_written_back(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.seed("pruned", 1, "p", recent())
+    scene.seed("hot", 2, "h", recent())
+    scene.seed("hot2", 3, "h", recent())
+    follower.publish(
+        [("pruned", "a", recent()), ("hot", "h", recent())], allow_mass_delete=True
+    )
+    assert sorted(follower.rows()) == ["hot", "pruned"]
+    scene.db.execute(
+        sql.SQL("delete from {} where item_id = 'pruned'").format(scene.table)
+    )
+    follower.db.execute(
+        sql.SQL("delete from {} where item_id = 'pruned'").format(follower.table)
+    )
+
+    corrected = follower.publish(
+        [
+            ("pruned", "corrected", recent()),
+            ("hot", "h2", recent()),
+            ("hot2", "new", recent()),
+            ("orphan", "new", recent()),
+        ],
+        allow_mass_delete=True,
+    )
+
+    assert (corrected.inserted, corrected.changed) == (THREE - 1, 2)
+    rows = follower.rows()
+    assert sorted(rows) == ["hot", "hot2"]
+    assert rows["hot"][1] == "h2"
+    assert rows["hot2"][1] == "new"
+    deleted = follower.publish(
+        [("hot", "h2", recent()), ("hot2", "new", recent())], allow_mass_delete=True
+    )
+    assert deleted.deleted == TWO
+    assert sorted(follower.rows()) == ["hot", "hot2"]
+    assert follower.rows()["hot2"][-1] is None
+
+
+def test_a_row_already_in_postgres_still_gets_its_changes_without_a_parent(
+    scene: Scene, follower: Scene
+) -> None:
+    follower.seed("kept", 1, "before", recent())
+
+    follower.publish([("kept", "after", recent())], allow_mass_delete=True)
+
+    assert follower.rows()["kept"][1] == "after"

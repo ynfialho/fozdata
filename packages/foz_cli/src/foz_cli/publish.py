@@ -22,8 +22,14 @@ sync columns, with ``row_hash``. Publishing turns them into changes:
 4. The batch is written to ``staging/<dataset>/<batch_id>.parquet``. In the
    same Postgres transaction, the batch rows inside the hot window, or whose
    key is already in Postgres, are upserted where ``row_hash`` or
-   ``deleted_at`` differ, and the row_id sequence is raised to the counter so
-   the Postgres-target gold build never hands out a published id. The batch
+   ``deleted_at`` differ. A dataset the registry says is ``pruned_with`` a
+   parent has no window of its own: its batch rows are upserted when their key
+   is already in Postgres or their parent key is in the parent table, so the
+   rows of a pruned parent are not written back, a change to one included.
+   Publish the parent first: a child row skipped for want of its parent is
+   in the lake as published and is not retried. The row_id sequence is raised
+   to the counter so the Postgres-target gold build never hands out a
+   published id. The batch
    id, its base and counter go to the ``_foz_publish_batches`` log of the
    dataset's schema in that transaction too, so a batch with only cold rows
    still leaves proof that it committed. The hot window is measured from the
@@ -60,7 +66,13 @@ from foz_common.clock import zone_of
 from foz_common.errors import FozError
 from foz_common.logging import get_logger
 from foz_common.settings import Settings
-from foz_datasets.registry import DatasetRegistry, DatasetSpec, load_registry
+from foz_datasets.registry import (
+    GOLD_SCHEMA,
+    DatasetRegistry,
+    DatasetSpec,
+    PrunedWith,
+    load_registry,
+)
 from foz_lake import KeyExistsError, KeyNotFoundError, LakeClient, gold_key
 from foz_lake.duckdb import connect as duckdb_connect
 from foz_lake.duckdb import lake_url
@@ -598,9 +610,34 @@ class Publisher:
             with path.open("rb") as stream:
                 stores.lake.put_stream(key, _chunks(stream))
 
+    def _load_parent_keys(self, link: PrunedWith) -> None:
+        columns = link.columns
+        self.duck.execute(
+            _sql(
+                "create or replace temp table parent_keys as "
+                "select $columns from batch limit 0",
+                columns=", ".join(_ident(c) for c in columns),
+            )
+        )
+        query = sql.SQL("select {columns} from {table}").format(
+            columns=sql.SQL(", ").join(sql.Identifier(c) for c in columns),
+            table=sql.Identifier(GOLD_SCHEMA, link.dataset),
+        )
+        self._copy_in("parent_keys", query, ())
+
+    def _wanted(self, stamp: datetime) -> str:
+        link = self.spec.pruned_with
+        if link is None:
+            return hot_condition(self.spec, stamp, zone_of(self.stores.timezone), "b")
+        self._load_parent_keys(link)
+        return _sql(
+            "exists (select 1 from parent_keys q where $match)",
+            match=_match("q", "b", link.columns),
+        )
+
     def _upsert(self, columns: Sequence[str], stamp: datetime) -> int:
         selected = ", ".join(f"b.{_ident(c)}" for c in columns)
-        hot = hot_condition(self.spec, stamp, zone_of(self.stores.timezone), "b")
+        hot = self._wanted(stamp)
         rows = self.duck.execute(
             _sql(
                 "select $selected from batch b where $hot or exists "

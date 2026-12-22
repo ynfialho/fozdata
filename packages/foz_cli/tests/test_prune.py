@@ -972,7 +972,13 @@ def test_the_children_of_a_pruned_row_leave_postgres_with_it(family: Family) -> 
     assert family.children() == [("new", 1), ("new", 2)]
     assert (result.cold, result.in_history, result.deleted) == (2, 2, 2)
     assert [asdict(child) for child in result.children] == [
-        {"dataset": family.child.name, "cold": 4, "in_history": 4, "deleted": 4}
+        {
+            "dataset": family.child.name,
+            "cold": 4,
+            "in_history": 4,
+            "deleted": 4,
+            "orphans": 0,
+        }
     ]
 
 
@@ -1118,7 +1124,13 @@ def test_the_command_prunes_the_children_the_registry_names(
     assert dry.exit_code == 0, dry.output
     document = json.loads(dry.output.strip().splitlines()[-1])
     assert document["children"] == [
-        {"dataset": family.child.name, "cold": 4, "in_history": 4, "deleted": 0}
+        {
+            "dataset": family.child.name,
+            "cold": 4,
+            "in_history": 4,
+            "deleted": 0,
+            "orphans": 0,
+        }
     ]
     real = runner.invoke(command, [scene.spec.name])
     assert real.exit_code == 0, real.output
@@ -1148,3 +1160,67 @@ def test_the_command_reports_a_child_missing_from_history_in_one_line(
     assert f"foz history {family.child.name}" in result.output
     assert len(result.output.strip().splitlines()) == 1
     assert scene.ids() == ["old"]
+
+
+def test_orphans_of_an_earlier_prune_are_pruned_too(family: Family) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.seed_child("new", 1, exported=False)
+    family.seed_child("ghost", 1, exported=False)
+    family.seed_child("ghost", 2, exported=False)
+    family.export_child()
+
+    result = family.prune()
+
+    assert family.children() == [("new", 1)]
+    assert result.children == (ChildResult(family.child.name, 2, 2, 2, orphans=2),)
+    assert result.cold == 0
+
+
+def test_dry_run_counts_the_orphans_and_deletes_nothing(family: Family) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.seed_child("ghost", 1)
+    family.seed_child("lost", 1, exported=False)
+
+    result = family.prune(dry_run=True)
+
+    assert result.children == (ChildResult(family.child.name, 2, 1, 0, orphans=2),)
+    assert family.children() == [("ghost", 1), ("lost", 1)]
+
+
+def test_an_orphan_missing_from_history_blocks_the_prune(family: Family) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.seed_child("ghost", 1)
+    family.seed_child("lost", 1, exported=False)
+
+    with pytest.raises(NotInHistoryError) as caught:
+        family.prune()
+
+    text = str(caught.value)
+    assert f"foz history {family.child.name}" in text
+    assert f"orphans of {family.parent.spec.name}" in text
+    assert family.children() == [("ghost", 1), ("lost", 1)]
+
+
+def test_orphans_go_in_batches(family: Family) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    for number in range(1, 4):
+        family.seed_child("ghost", number, exported=False)
+    family.export_child()
+
+    result = family.prune(batch_size=2)
+
+    assert family.children() == []
+    assert result.children[0].orphans == THREE
+
+
+def test_the_children_of_a_deleted_parent_row_are_not_orphans(
+    family: Family,
+) -> None:
+    family.parent.seed_exported([("gone", 1, "g", recent())])
+    family.seed_child("gone", 1)
+    family.parent.update(sql.SQL("deleted_at = now()"), "gone")
+
+    result = family.prune()
+
+    assert family.children() == [("gone", 1)]
+    assert result.children[0].orphans == 0

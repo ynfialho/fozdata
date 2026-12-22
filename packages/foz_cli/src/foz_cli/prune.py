@@ -49,10 +49,18 @@ message points to ``foz history <child>``. A child row with ``deleted_at`` set
 stays, like a parent's. The command locks the child tables as it locks the
 parent's. ``--dry-run`` counts the child rows and how many are in history too.
 
+After the parent rows, the same transactions-per-batch pass removes the orphans
+of every child: live child rows whose join key has no row in the parent table,
+left by a parent pruned before the child followed it or written back by a
+publish. They need the same history proof and the same refusal, and
+``--dry-run`` counts them (``orphans``).
+
 A publish after a prune brings nothing back: the lake still holds the latest
 version of every pruned key, so an unchanged candidate is not a change, a
 changed one keeps its ``row_id``, and a cold row is written to Postgres only
-when its key is already there.
+when its key is already there. A dataset pruned with a parent is written only
+when its key is already there or its parent key is in the parent table, so a
+new or corrected child row of a pruned parent stays out of Postgres too.
 """
 
 import json
@@ -124,6 +132,7 @@ class ChildResult:
     cold: int
     in_history: int
     deleted: int
+    orphans: int = 0
 
 
 @dataclass(frozen=True)
@@ -272,10 +281,13 @@ class _Child:
         self.join = list(link.columns)
         self.positions = [parent.primary_key.index(c) for c in self.join]
         self.versions = _Versions(spec, stores, f"_{spec.name}")
-        self.cold = self.confirmed = self.deleted = 0
+        self.parent_table = sql.Identifier(parent.schema_name, parent.table_name)
+        self.cold = self.confirmed = self.deleted = self.orphans = 0
 
     def result(self) -> ChildResult:
-        return ChildResult(self.spec.name, self.cold, self.confirmed, self.deleted)
+        return ChildResult(
+            self.spec.name, self.cold, self.confirmed, self.deleted, self.orphans
+        )
 
 
 class Pruner:
@@ -416,11 +428,13 @@ class Pruner:
         missing: Sequence[int],
         total: int,
         deleted: int,
+        what: str = "",
     ) -> None:
         name = spec.name
-        what = "cold rows"
-        if spec is not self.spec:
-            what = f"rows pruned with {self.spec.name}"
+        if not what:
+            what = "cold rows"
+            if spec is not self.spec:
+                what = f"rows pruned with {self.spec.name}"
         msg = (
             f"{len(missing)} of {total} {what} of a batch of {spec.table} "
             f"are not in history at their current version (first row_id "
@@ -470,6 +484,59 @@ class Pruner:
             found.append((child, rows))
         return found
 
+    def _read_orphans(
+        self, child: _Child, after: int | None, limit: int
+    ) -> list[_Cold]:
+        columns = sql.SQL(", ").join(
+            sql.Identifier(c) for c in [*child.key, ROW_ID, UPDATED_AT, ROW_HASH]
+        )
+        matches = sql.SQL(" and ").join(
+            sql.SQL("p.{column} = c.{column}").format(column=sql.Identifier(c))
+            for c in child.join
+        )
+        query = sql.SQL(
+            "select {columns} from {table} c where c.{deleted} is null "
+            "and not exists (select 1 from {parent} p where {matches}) "
+            "and (c.{row_id} > %s or %s::bigint is null) "
+            "order by c.{row_id} limit %s"
+        ).format(
+            columns=columns,
+            table=child.table,
+            deleted=sql.Identifier(DELETED_AT),
+            parent=child.parent_table,
+            matches=matches,
+            row_id=sql.Identifier(ROW_ID),
+        )
+        rows = self.postgres.execute(query, (after, after, limit)).fetchall()
+        width = len(child.key)
+        return [
+            _Cold(tuple(row[:width]), int(row[width]), row[width + 1], row[width + 2])
+            for row in rows
+        ]
+
+    def _prune_orphans(self, *, dry_run: bool, deleted: int) -> None:
+        for child in self._children:
+            after: int | None = None
+            while True:
+                with self.postgres.transaction():
+                    self.postgres.execute("set local timezone to 'UTC'")
+                    if not dry_run:
+                        self._lock()
+                    rows = self._read_orphans(child, after, self.stores.batch_size)
+                    if not rows:
+                        break
+                    missing = child.versions.unconfirmed(rows)
+                    if missing and not dry_run:
+                        total = deleted + sum(c.deleted for c in self._children)
+                        what = f"orphans of {self.spec.name}"
+                        self._refuse(child.spec, missing, len(rows), total, what)
+                    child.cold += len(rows)
+                    child.orphans += len(rows)
+                    child.confirmed += len(rows) - len(missing)
+                    if not dry_run:
+                        child.deleted += self._delete(rows, child.table, child.spec)
+                    after = rows[-1].row_id
+
     def prune(self, *, dry_run: bool = False) -> PruneResult:
         """Delete the cold rows already in history, or only count them."""
         window = self.spec.hot_window
@@ -504,6 +571,7 @@ class Pruner:
                         child.deleted += self._delete(children, child.table, child.spec)
                     deleted += self._delete(rows)
                 after = rows[-1].row_id
+        self._prune_orphans(dry_run=dry_run, deleted=deleted)
         return PruneResult(
             name,
             dry_run,
