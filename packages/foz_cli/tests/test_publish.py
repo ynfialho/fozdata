@@ -52,6 +52,7 @@ from foz_lake.history import (
     uncommitted_batches,
     write_batch_record,
 )
+from foz_lake.silver import ULID_DIGITS, ulid_time
 from psycopg import Connection, OperationalError, sql
 
 FIELDS = ("item_id", "label", "event_date", "source_name", "source_record_id", "run_id")
@@ -639,6 +640,22 @@ def test_a_failed_postgres_write_abandons_the_batch(strict: Scene) -> None:
     retry = strict.publish([("a", "fixed", recent())])
     assert retry.inserted == 1
     assert strict.rows()["a"][0] == TWO
+
+
+def test_an_old_current_release_still_publishes(scene: Scene) -> None:
+    value = (int((datetime.now(UTC) - timedelta(days=30)).timestamp() * 1000) << 80) | 1
+    old = "".join(
+        ULID_DIGITS[(value >> (5 * shift)) & 31] for shift in range(25, -1, -1)
+    )
+    path = scene.parquet([("a", "one", recent())], "candidates")
+    scene.lake.put_bytes(
+        f"{scene.root}gold/_runs/{old}/{scene.spec.name}.parquet", path.read_bytes()
+    )
+    release = publish_silver(
+        scene.lake, old, new_lake_id, scene.root, now=lambda: ulid_time(old)
+    )
+    assert release is not None
+    assert scene.publish().inserted == 1
 
 
 def test_publish_without_candidates_or_table_explains(

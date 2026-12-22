@@ -348,7 +348,9 @@ To run a cron job outside its schedule, use *Run now* in the dashboard or the
    and costs nothing while it has no deployment.
 5. **Lake:** the lake never deletes anything, with one exception: `foz lake gc`
    deletes superseded silver and gold run folders older than the minimum age
-   (`--min-age-days`, at least 1, default 7) and nothing else. A bad ingest run is replaced by running
+   (`--min-age-days`, at least 3, default 7) and nothing else. A lake transform
+   must finish within 2 days of its start, or its run is refused at publish.
+   A bad ingest run is replaced by running
    `foz ingest --force` for the affected partitions. Readers use the latest
    complete run.
 

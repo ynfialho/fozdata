@@ -8,8 +8,11 @@ folders may go; ``sweep`` deletes them.
 A run is kept when any file of one of the newest ``keep_releases`` valid
 publication records lives under its prefixes, or when its run id, a ULID, is
 younger than ``min_age_days``, which protects runs still in flight and recent
-failed runs kept for debugging. Folders whose name is not a ULID are left
-alone and reported. Nothing outside those two prefixes is ever deleted:
+failed runs kept for debugging. ``min_age_days`` is at least
+``MIN_GC_AGE_DAYS``, one day more than the age from which a run can no longer be
+published, so a collection never deletes files of a run that is still
+publishing. Folders whose name is not a ULID are left alone and reported.
+Nothing outside those two prefixes is ever deleted:
 ``delete_run_objects`` refuses any key that is not inside a ULID run folder,
 and it is the only delete call in foz_lake.
 """
@@ -17,7 +20,7 @@ and it is the only delete call in foz_lake.
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Protocol
 
 from foz_common.errors import FozError
@@ -25,6 +28,7 @@ from foz_common.errors import FozError
 from foz_lake.client import PART_SIZE, LakeClient
 from foz_lake.silver import (
     GOLD_RUNS,
+    MIN_GC_AGE_DAYS,
     SILVER_RUNS,
     ULID_DIGITS,
     ULID_LENGTH,
@@ -32,6 +36,7 @@ from foz_lake.silver import (
     is_ulid,
     published_ids,
     read_release,
+    ulid_time,
 )
 
 if TYPE_CHECKING:
@@ -39,9 +44,6 @@ if TYPE_CHECKING:
 
 RUN_PREFIXES = (SILVER_RUNS, GOLD_RUNS)
 DELETE_BATCH = 1000
-ULID_TIME_LENGTH = 10
-ULID_BITS = 5
-MS_PER_SECOND = 1000
 REFERENCED = "referenced"
 YOUNG = "young"
 RUN_KEY = re.compile(rf"(silver|gold)/_runs/[{ULID_DIGITS}]{{{ULID_LENGTH}}}/")
@@ -128,17 +130,6 @@ def check_run_keys(keys: Sequence[str], root: str = "") -> None:
             raise ForbiddenKeyError(msg)
 
 
-def ulid_time(value: str) -> datetime:
-    """Return the creation time a ULID carries in its first ten characters."""
-    if not is_ulid(value):
-        msg = f"not a ULID: {value!r}"
-        raise ValueError(msg)
-    millis = 0
-    for character in value[:ULID_TIME_LENGTH]:
-        millis = (millis << ULID_BITS) | ULID_DIGITS.index(character)
-    return datetime.fromtimestamp(millis / MS_PER_SECOND, UTC)
-
-
 def _run_of(key: str) -> str | None:
     found = RUN_FOLDER.match(key)
     return None if found is None else found.group(2)
@@ -184,13 +175,19 @@ def plan_gc(
 ) -> GcPlan:
     """Return which run folders a collection deletes.
 
-    Raises GcRefusedError when no publication record exists or the newest one
-    is malformed, and ValueError when keep_releases is below one or
-    min_age_days is negative.
+    Raises GcRefusedError when min_age_days is below MIN_GC_AGE_DAYS, when no
+    publication record exists or the newest one is malformed, and ValueError
+    when keep_releases is below one.
     """
-    if keep_releases < 1 or min_age_days < 0:
-        msg = "keep_releases must be at least 1 and min_age_days at least 0"
+    if keep_releases < 1:
+        msg = "keep_releases must be at least 1"
         raise ValueError(msg)
+    if min_age_days < MIN_GC_AGE_DAYS:
+        msg = (
+            f"min_age_days must be at least {MIN_GC_AGE_DAYS}, got {min_age_days}: "
+            "a younger run may still be publishing"
+        )
+        raise GcRefusedError(msg)
     releases = _recent_releases(store, keep_releases, root)
     referenced = _referenced(releases)
     cutoff = now - timedelta(days=min_age_days)

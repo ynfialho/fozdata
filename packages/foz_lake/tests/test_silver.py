@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from foz_lake import (
@@ -12,9 +13,15 @@ from foz_lake import (
     silver_key,
 )
 from foz_lake.silver import (
+    MAX_RUN_AGE,
+    MAX_RUN_AGE_DAYS,
+    MIN_GC_AGE_DAYS,
     PUBLISH_ATTEMPTS,
+    ULID_DIGITS,
     PublishConflictError,
     SilverRelease,
+    StaleRunError,
+    check_run_fresh,
     gold_run_prefix,
     is_ulid,
     publish_silver,
@@ -26,10 +33,19 @@ from foz_lake.silver import (
 
 ROOT = "tests/r/"
 PUBLISHED = "silver/_published/"
+NOW = datetime(2026, 12, 18, 12, tzinfo=UTC)
+TWO_CHECKS = 2
 
 
 def ulid(number: int) -> str:
     return f"{number:026d}"
+
+
+def ulid_at(when: datetime, serial: int = 0) -> str:
+    value = (int(when.timestamp() * 1000) << 80) | serial
+    return "".join(
+        ULID_DIGITS[(value >> (5 * shift)) & 31] for shift in range(25, -1, -1)
+    )
 
 
 class Ids:
@@ -380,3 +396,59 @@ def test_a_silver_source_named_gold_is_refused() -> None:
     write_run(lake, "RUN1", "gold/awards")
     with pytest.raises(ValueError, match="clashes"):
         run_files(lake, "RUN1")
+
+
+def test_a_run_two_days_old_is_refused() -> None:
+    lake = MemoryLake()
+    run_id = ulid_at(NOW - MAX_RUN_AGE)
+    write_gold(lake, run_id, "awards")
+    with pytest.raises(StaleRunError, match=f"run {run_id} started 48.0 hours ago"):
+        publish_silver(lake, run_id, Ids(), now=lambda: NOW)
+    assert current_silver(lake) is None
+
+
+def test_a_run_just_under_two_days_old_publishes() -> None:
+    lake = MemoryLake()
+    run_id = ulid_at(NOW - MAX_RUN_AGE + timedelta(seconds=1))
+    write_gold(lake, run_id, "awards")
+    release = publish_silver(lake, run_id, Ids(), now=lambda: NOW)
+    assert release is not None
+    assert release.run_id == run_id
+
+
+def test_the_limit_is_checked_again_before_the_record_is_written() -> None:
+    lake = MemoryLake()
+    run_id = ulid_at(NOW - MAX_RUN_AGE + timedelta(minutes=1))
+    write_gold(lake, run_id, "awards")
+    times = iter([NOW, NOW + timedelta(minutes=2)])
+    with pytest.raises(StaleRunError, match=f"run {run_id} started"):
+        publish_silver(lake, run_id, Ids(), now=lambda: next(times))
+    assert current_silver(lake) is None
+    assert not any(key.startswith(PUBLISHED) for key in lake.objects)
+
+
+def test_a_retry_after_a_record_landed_never_raises_stale() -> None:
+    lake, ids = concurrent_lake()
+    run_id = ulid_at(NOW - MAX_RUN_AGE + timedelta(minutes=1))
+    write_run(lake, run_id, "pncp/awards")
+    calls: list[int] = []
+
+    def clock() -> datetime:
+        calls.append(1)
+        return NOW if len(calls) <= TWO_CHECKS else NOW + timedelta(days=1)
+
+    lake.meanwhile = lambda: publish_silver(lake, "RUNB", ids)
+    release = publish_silver(lake, run_id, ids, now=clock)
+    assert release is not None
+    assert release.run_id == run_id
+    assert len(calls) == TWO_CHECKS
+    assert published(lake).run_id == run_id
+
+
+def test_the_gc_minimum_leaves_a_day_over_the_publish_limit() -> None:
+    assert MIN_GC_AGE_DAYS == MAX_RUN_AGE_DAYS + 1
+
+
+def test_a_run_without_a_start_time_is_not_judged() -> None:
+    check_run_fresh("RUN1", NOW)
+    check_run_fresh(ulid_at(NOW + timedelta(days=3)), NOW)

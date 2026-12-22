@@ -23,6 +23,11 @@ silver it reads (``foz transform`` adds those parents to the selection), so each
 gold file sits beside the silver files it was built from, under the same run id.
 Merged releases can mix runs across datasets, never within one gold file.
 
+A run that started ``MAX_RUN_AGE_DAYS`` or more ago is never published
+(``check_run_fresh``, checked again right before its first record is written), and
+retention never deletes a run younger than ``MIN_GC_AGE_DAYS``, one day more,
+so a run that passes the check is never collected while it publishes.
+
 Publishes are serialized by the single pipeline job (the cron runs one
 instance), and ULIDs from different hosts order only as well as their clocks.
 For the rare overlap, a publisher re-reads the records after writing its own.
@@ -36,6 +41,7 @@ publisher it raced does the same for its run.
 import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from foz_common.errors import FozError
@@ -53,13 +59,23 @@ ULID_DIGITS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 ULID_ALPHABET = frozenset(ULID_DIGITS)
 ULID_LENGTH = 26
 ULID_BITS = 5
+ULID_TIME_LENGTH = 10
+MS_PER_SECOND = 1000
 PUBLISH_ATTEMPTS = 5
+MAX_RUN_AGE_DAYS = 2
+MAX_RUN_AGE = timedelta(days=MAX_RUN_AGE_DAYS)
+MIN_GC_AGE_DAYS = MAX_RUN_AGE_DAYS + 1
+SECONDS_PER_HOUR = 3600
 
 logger = get_logger(__name__)
 
 
 class PublishConflictError(FozError):
     """Raised when concurrent publishes keep racing past the retry budget."""
+
+
+class StaleRunError(FozError):
+    """Raised when a run is too old to publish."""
 
 
 class SilverStore(Protocol):
@@ -101,6 +117,41 @@ class SilverRelease:
 def is_ulid(value: str) -> bool:
     """Return whether value is 26 upper-case Crockford base32 characters."""
     return len(value) == ULID_LENGTH and set(value) <= ULID_ALPHABET
+
+
+def utc_now() -> datetime:
+    """Return the current time in UTC."""
+    return datetime.now(UTC)
+
+
+def ulid_time(value: str) -> datetime:
+    """Return the creation time a ULID carries in its first ten characters."""
+    if not is_ulid(value):
+        msg = f"not a ULID: {value!r}"
+        raise ValueError(msg)
+    millis = 0
+    for character in value[:ULID_TIME_LENGTH]:
+        millis = (millis << ULID_BITS) | ULID_DIGITS.index(character)
+    return datetime.fromtimestamp(millis / MS_PER_SECOND, UTC)
+
+
+def check_run_fresh(run_id: str, now: datetime) -> None:
+    """Raise StaleRunError when the run started MAX_RUN_AGE or more before now.
+
+    A run id that is not a ULID carries no start time and passes; retention
+    never deletes such a run folder either.
+    """
+    if not is_ulid(run_id):
+        return
+    age = now - ulid_time(run_id)
+    if age >= MAX_RUN_AGE:
+        hours = age.total_seconds() / SECONDS_PER_HOUR
+        msg = (
+            f"run {run_id} started {hours:.1f} hours ago; a run of "
+            f"{MAX_RUN_AGE_DAYS} days or more cannot be published, run the "
+            "transform again"
+        )
+        raise StaleRunError(msg)
 
 
 def ulid_after(value: str) -> str:
@@ -309,9 +360,13 @@ def publish_silver(
     run_id: str,
     new_id: Callable[[], str],
     root: str = "",
+    now: Callable[[], datetime] = utc_now,
 ) -> SilverRelease | None:
     """Publish the files a run wrote on top of the current release.
 
+    Raises StaleRunError when the run started MAX_RUN_AGE or more before
+    ``now()``, at the start and again right before its first record is
+    written; once a record of the run is live, a retry never raises it.
     Returns the new release, or None when the run wrote no silver or gold
     file. Each
     record is a new key named by a ULID above every record listed or written
@@ -322,6 +377,7 @@ def publish_silver(
     first counts as a lost race too. Raises PublishConflictError
     after PUBLISH_ATTEMPTS tries.
     """
+    check_run_fresh(run_id, now())
     built = run_files(lake, run_id, root)
     if not built:
         return None
@@ -341,6 +397,8 @@ def publish_silver(
             files=files,
             base=None if previous is None else previous.publish_id,
         )
+        if not written:
+            check_run_fresh(run_id, now())
         try:
             lake.put_bytes(
                 f"{root}{published_key(release.publish_id)}", release.to_json()
