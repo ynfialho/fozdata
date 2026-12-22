@@ -72,6 +72,15 @@ class HotWindow(BaseModel):
         return date(year, month_index + 1, 1)
 
 
+class PrunedWith(BaseModel):
+    """The dataset whose pruned rows take this dataset's rows with them."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    dataset: str = Name
+    columns: tuple[str, ...] = Field(min_length=1)
+
+
 class DatasetSpec(BaseModel):
     """One gold dataset as the registry declares it."""
 
@@ -89,6 +98,7 @@ class DatasetSpec(BaseModel):
     attribution: str = Field(min_length=1)
     redistributable: bool
     hot_window: HotWindow | None = None
+    pruned_with: PrunedWith | None = None
     internal: bool = False
 
     @model_validator(mode="before")
@@ -155,6 +165,27 @@ class DatasetSpec(BaseModel):
             raise ValueError(msg)
         return self
 
+    @model_validator(mode="after")
+    def _pruned_with_parent(self) -> Self:
+        parent = self.pruned_with
+        if parent is None:
+            return self
+        if self.hot_window is not None:
+            msg = (
+                "pruned_with and hot_window are exclusive: a dataset pruned with "
+                "its parent has no window of its own"
+            )
+            raise ValueError(msg)
+        if parent.dataset == self.name:
+            msg = "pruned_with must name another dataset"
+            raise ValueError(msg)
+        _check_unique("pruned_with.columns", parent.columns)
+        unknown = [c for c in parent.columns if c not in self.fields]
+        if unknown:
+            msg = f"pruned_with.columns names columns that are not fields: {unknown}"
+            raise ValueError(msg)
+        return self
+
 
 def _as_mapping(value: object) -> dict[str, Any]:
     if isinstance(value, dict):
@@ -180,6 +211,7 @@ class DatasetRegistry:
     ) -> None:
         """Index ``datasets`` by name, rejecting repeated names."""
         _check_names(datasets)
+        _check_parents(datasets)
         self._every = tuple(datasets)
         self._datasets = {
             dataset.name: dataset
@@ -199,6 +231,14 @@ class DatasetRegistry:
         """Return the number of datasets."""
         return len(self._datasets)
 
+    def children_of(self, name: str) -> list[DatasetSpec]:
+        """Return the datasets pruned together with ``name``, in file order."""
+        return [
+            dataset
+            for dataset in self._every
+            if dataset.pruned_with is not None and dataset.pruned_with.dataset == name
+        ]
+
     def get(self, name: str) -> DatasetSpec:
         """Return the dataset called ``name``, raising KeyError if unknown."""
         return self._datasets[name]
@@ -217,6 +257,31 @@ def _check_names(datasets: Sequence[DatasetSpec]) -> None:
         _check_unique("dataset names", [dataset.name for dataset in datasets])
     except ValueError as error:
         raise RegistryError(str(error)) from error
+
+
+def _check_parents(datasets: Sequence[DatasetSpec]) -> None:
+    by_name = {dataset.name: dataset for dataset in datasets}
+    for child in datasets:
+        link = child.pruned_with
+        if link is None:
+            continue
+        parent = by_name.get(link.dataset)
+        if parent is None:
+            msg = f"{child.name} is pruned with {link.dataset!r}, which does not exist"
+            raise RegistryError(msg)
+        if parent.hot_window is None:
+            msg = (
+                f"{child.name} is pruned with {parent.name}, which has no "
+                "hot_window to prune by"
+            )
+            raise RegistryError(msg)
+        if set(link.columns) != set(parent.primary_key):
+            msg = (
+                f"{child.name} is pruned with {parent.name} on columns "
+                f"{list(link.columns)}, which must be the primary key "
+                f"{list(parent.primary_key)} of {parent.name}"
+            )
+            raise RegistryError(msg)
 
 
 def parse_registry(text: str) -> DatasetRegistry:

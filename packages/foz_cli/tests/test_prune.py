@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -24,6 +24,7 @@ from fake_source.lake import minio_settings
 from foz_cli.history import HistoryExporter, HistoryStores
 from foz_cli.main import FozGroup
 from foz_cli.prune import (
+    ChildResult,
     NotInHistoryError,
     PruneError,
     Pruner,
@@ -37,7 +38,7 @@ from foz_cli.transform import PREFIX_VARIABLE, new_lake_id
 from foz_common.clock import zone_of
 from foz_common.errors import ConfigurationError
 from foz_common.settings import Settings
-from foz_datasets.registry import DatasetRegistry, DatasetSpec, HotWindow
+from foz_datasets.registry import DatasetRegistry, DatasetSpec, HotWindow, PrunedWith
 from foz_lake import LakeClient, publish_silver
 from foz_lake.duckdb import connect, lake_url
 from foz_lake.history import history_keys, staging_key
@@ -831,3 +832,471 @@ def test_the_command_reports_an_unreachable_postgres_in_one_line(
     assert result.output.strip().splitlines() == [
         "Error: cannot connect to Postgres: connection refused"
     ]
+
+
+CHILD_FIELDS = (
+    "item_id",
+    "child_no",
+    "label",
+    "source_name",
+    "source_record_id",
+    "run_id",
+)
+
+
+def make_child_spec(name: str, parent: str) -> DatasetSpec:
+    return DatasetSpec(
+        name=name,
+        table=f"gold.{name}",
+        primary_key=("item_id", "child_no"),
+        fields=CHILD_FIELDS,
+        min_plan="free",
+        sources=("fake",),
+        license="test",
+        attribution="test",
+        redistributable=False,
+        pruned_with=PrunedWith(dataset=parent, columns=("item_id",)),
+    )
+
+
+def create_child_table(db: Connection[Any], name: str) -> None:
+    table = sql.Identifier("gold", name)
+    db.execute(
+        sql.SQL(
+            "create table {} (item_id text, child_no integer, label text, "
+            "source_name text, source_record_id text, run_id text, row_hash text, "
+            "row_id bigint not null, updated_at timestamptz not null, "
+            "deleted_at timestamptz)"
+        ).format(table)
+    )
+    db.execute(sql.SQL("create unique index on {} (item_id, child_no)").format(table))
+
+
+@dataclass
+class Family:
+    parent: Scene
+    child: DatasetSpec
+    next_row_id: int = 100
+    published: bool = False
+
+    def publish_candidates(self) -> None:
+        parent = self.parent
+        run_id = new_lake_id()
+        path = parent.tmp / f"child-{uuid.uuid4().hex[:6]}.parquet"
+        con = duckdb.connect()
+        con.execute(
+            "copy (select 'x'::varchar as item_id, 1::integer as child_no, "
+            "'c'::varchar as label, 'fake'::varchar as source_name, "
+            "'x'::varchar as source_record_id, 'r1'::varchar as run_id, "
+            "md5('c')::varchar as row_hash) to ? (format parquet)",
+            [str(path)],
+        )
+        con.close()
+        key = f"{parent.root}gold/_runs/{run_id}/{self.child.name}.parquet"
+        parent.lake.put_bytes(key, path.read_bytes())
+        publish_silver(parent.lake, run_id, new_lake_id, parent.root)
+        self.published = True
+
+    @property
+    def table(self) -> sql.Identifier:
+        return sql.Identifier("gold", self.child.name)
+
+    def seed_child(
+        self, item_id: str, child_no: int, label: str = "c", *, exported: bool = True
+    ) -> None:
+        self.next_row_id += 1
+        self.parent.db.execute(
+            sql.SQL(
+                "insert into {} (item_id, child_no, label, source_name, "
+                "source_record_id, run_id, row_hash, row_id, updated_at) values "
+                "(%s, %s, %s, 'fake', %s, 'r0', md5(%s), %s, "
+                "now() - interval '1 day')"
+            ).format(self.table),
+            (item_id, child_no, label, item_id, label, self.next_row_id),
+        )
+        if exported:
+            self.export_child()
+
+    def export_child(self) -> None:
+        parent = self.parent
+        if not self.published:
+            self.publish_candidates()
+        with connect(parent.settings) as duck:
+            HistoryExporter(self.child, parent.history_stores(duck)).backfill(parent.db)
+
+    def forget_parent(self, item_id: str, day: date | None, row_id: int) -> None:
+        parent = self.parent
+        parent.seed_exported([(item_id, row_id, "p", day)])
+        parent.db.execute(
+            sql.SQL("delete from {} where item_id = %s").format(parent.table),
+            (item_id,),
+        )
+
+    def children(self) -> list[tuple[str, int]]:
+        found = self.parent.db.execute(
+            sql.SQL(
+                "select item_id, child_no from {} order by item_id, child_no"
+            ).format(self.table)
+        ).fetchall()
+        return [(str(row[0]), int(row[1])) for row in found]
+
+    def prune(self, *, dry_run: bool = False, batch_size: int = 100) -> PruneResult:
+        parent = self.parent
+        with connect(parent.settings) as duck:
+            stores = parent.stores(duck, batch_size=batch_size)
+            return Pruner(parent.spec, stores, [self.child]).prune(dry_run=dry_run)
+
+
+@pytest.fixture
+def family(request: pytest.FixtureRequest) -> Iterator[Family]:
+    window = HotWindow(column="event_date", months=12, null_is_hot=True)
+    for parent in build_scene(request, window):
+        name = f"c{uuid.uuid4().hex[:12]}"
+        create_child_table(parent.db, name)
+        try:
+            yield Family(parent, make_child_spec(name, parent.spec.name))
+        finally:
+            parent.db.execute(
+                sql.SQL("drop table if exists {}").format(sql.Identifier("gold", name))
+            )
+
+
+def seed_family(family: Family) -> None:
+    family.parent.seed_exported(
+        [("old", 1, "o", OLD), ("older", 2, "p", OLDER), ("new", 3, "n", recent())]
+    )
+    for item_id in ("old", "older", "new"):
+        family.seed_child(item_id, 1, exported=False)
+        family.seed_child(item_id, 2, exported=False)
+    family.export_child()
+
+
+def test_the_children_of_a_pruned_row_leave_postgres_with_it(family: Family) -> None:
+    seed_family(family)
+
+    result = family.prune()
+
+    assert family.parent.ids() == ["new"]
+    assert family.children() == [("new", 1), ("new", 2)]
+    assert (result.cold, result.in_history, result.deleted) == (2, 2, 2)
+    assert [asdict(child) for child in result.children] == [
+        {
+            "dataset": family.child.name,
+            "cold": 4,
+            "in_history": 4,
+            "deleted": 4,
+            "orphans": 0,
+            "orphans_kept": 0,
+        }
+    ]
+
+
+def test_the_children_of_a_hot_row_stay(family: Family) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.seed_child("new", 1)
+
+    result = family.prune()
+
+    assert family.children() == [("new", 1)]
+    assert result.children == (ChildResult(family.child.name, 0, 0, 0),)
+
+
+def test_children_go_batch_by_batch_with_their_parent(family: Family) -> None:
+    seed_family(family)
+
+    result = family.prune(batch_size=1)
+
+    assert family.parent.ids() == ["new"]
+    assert family.children() == [("new", 1), ("new", 2)]
+    assert result.children[0].deleted == len(("old", "older")) * 2
+
+
+def test_a_child_missing_from_history_blocks_the_prune(family: Family) -> None:
+    seed_family(family)
+    family.seed_child("old", 3, exported=False)
+
+    with pytest.raises(NotInHistoryError) as caught:
+        family.prune()
+
+    text = str(caught.value)
+    assert f"foz history {family.child.name}" in text
+    assert "--backfill" in text
+    assert f"pruned with {family.parent.spec.name}" in text
+    assert "nothing was deleted in this batch" in text
+    assert family.parent.ids() == ["new", "old", "older"]
+    assert len(family.children()) == len(("old", "older", "new")) * 2 + 1
+
+
+def test_a_child_changed_after_its_export_blocks_the_prune(family: Family) -> None:
+    seed_family(family)
+    family.parent.db.execute(
+        sql.SQL(
+            "update {} set updated_at = now(), label = 'changed' "
+            "where item_id = 'old' and child_no = 1"
+        ).format(family.table)
+    )
+
+    with pytest.raises(NotInHistoryError, match="not in history"):
+        family.prune()
+
+    assert family.parent.ids() == ["new", "old", "older"]
+
+
+def test_a_child_with_no_history_at_all_blocks_the_prune(family: Family) -> None:
+    family.parent.seed_exported([("old", 1, "o", OLD)])
+    family.seed_child("old", 1, exported=False)
+
+    with pytest.raises(NotInHistoryError, match="not in history"):
+        family.prune()
+
+    assert family.parent.ids() == ["old"]
+    assert family.children() == [("old", 1)]
+
+
+def test_a_blocked_batch_leaves_earlier_batches_deleted(family: Family) -> None:
+    family.parent.seed_exported([("old", 1, "o", OLD), ("older", 2, "p", OLDER)])
+    family.seed_child("old", 1)
+    family.seed_child("older", 1, exported=False)
+
+    with pytest.raises(NotInHistoryError, match="1 rows were deleted before it"):
+        family.prune(batch_size=1)
+
+    assert family.parent.ids() == ["older"]
+    assert family.children() == [("older", 1)]
+
+
+def test_dry_run_counts_the_children_and_deletes_nothing(family: Family) -> None:
+    seed_family(family)
+    family.seed_child("old", 3, exported=False)
+
+    result = family.prune(dry_run=True)
+
+    assert result.deleted == 0
+    assert result.children == (ChildResult(family.child.name, 5, 4, 0),)
+    assert family.parent.ids() == ["new", "old", "older"]
+    assert len(family.children()) == len(("old", "older", "new")) * 2 + 1
+
+
+def test_a_deleted_child_stays_for_sync_clients(family: Family) -> None:
+    seed_family(family)
+    family.parent.db.execute(
+        sql.SQL(
+            "update {} set deleted_at = now() where item_id = 'old' and child_no = 2"
+        ).format(family.table)
+    )
+
+    result = family.prune()
+
+    assert ("old", 2) in family.children()
+    assert ("old", 1) not in family.children()
+    assert result.children[0].deleted == len(("old", "older")) * 2 - 1
+
+
+def test_a_child_table_without_the_sync_columns_is_refused(family: Family) -> None:
+    seed_family(family)
+    family.parent.db.execute(
+        sql.SQL("alter table {} drop column row_hash").format(family.table)
+    )
+
+    with pytest.raises(PruneError, match="lacks the columns"):
+        family.prune()
+
+    assert family.parent.ids() == ["new", "old", "older"]
+
+
+def test_a_missing_child_table_is_refused(family: Family) -> None:
+    seed_family(family)
+    family.parent.db.execute(sql.SQL("drop table {}").format(family.table))
+
+    with pytest.raises(PruneError, match="build it with `foz transform` first"):
+        family.prune(dry_run=True)
+
+    assert family.parent.ids() == ["new", "old", "older"]
+
+
+def test_the_command_prunes_the_children_the_registry_names(
+    family: Family, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = family.parent
+    monkeypatch.setenv(PREFIX_VARIABLE, scene.root)
+    tools = PruneTools(
+        settings=lambda: scene.settings,
+        lake=lambda _: scene.lake,
+        registry=lambda: DatasetRegistry([scene.spec, family.child]),
+    )
+    command = prune_command(connect_postgres, tools)
+    runner = CliRunner()
+    seed_family(family)
+
+    dry = runner.invoke(command, [scene.spec.name, "--dry-run"])
+
+    assert dry.exit_code == 0, dry.output
+    document = json.loads(dry.output.strip().splitlines()[-1])
+    assert document["children"] == [
+        {
+            "dataset": family.child.name,
+            "cold": 4,
+            "in_history": 4,
+            "deleted": 0,
+            "orphans": 0,
+            "orphans_kept": 0,
+        }
+    ]
+    real = runner.invoke(command, [scene.spec.name])
+    assert real.exit_code == 0, real.output
+    document = json.loads(real.output.strip().splitlines()[-1])
+    assert document["children"][0]["deleted"] == len(("old", "older")) * 2
+    assert family.children() == [("new", 1), ("new", 2)]
+
+
+def test_the_command_reports_a_child_missing_from_history_in_one_line(
+    family: Family, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scene = family.parent
+    monkeypatch.setenv(PREFIX_VARIABLE, scene.root)
+    tools = PruneTools(
+        settings=lambda: scene.settings,
+        lake=lambda _: scene.lake,
+        registry=lambda: DatasetRegistry([scene.spec, family.child]),
+    )
+    scene.seed_exported([("old", 1, "o", OLD)])
+    family.seed_child("old", 1, exported=False)
+
+    result = CliRunner().invoke(
+        prune_command(connect_postgres, tools), [scene.spec.name]
+    )
+
+    assert result.exit_code == EXIT_FAILED
+    assert f"foz history {family.child.name}" in result.output
+    assert len(result.output.strip().splitlines()) == 1
+    assert scene.ids() == ["old"]
+
+
+def test_orphans_of_an_earlier_prune_are_pruned_too(family: Family) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("ghost", OLD, 50)
+    family.seed_child("new", 1, exported=False)
+    family.seed_child("ghost", 1, exported=False)
+    family.seed_child("ghost", 2, exported=False)
+    family.export_child()
+
+    result = family.prune()
+
+    assert family.children() == [("new", 1)]
+    assert result.children == (ChildResult(family.child.name, 2, 2, 2, orphans=2),)
+    assert result.cold == 0
+
+
+def test_dry_run_counts_the_orphans_and_deletes_nothing(family: Family) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("ghost", OLD, 50)
+    family.forget_parent("lost", OLDER, 51)
+    family.parent.candidates(
+        [("new", "n", recent()), ("ghost", "p", OLD), ("lost", "p", OLDER)]
+    )
+    family.seed_child("ghost", 1)
+    family.seed_child("lost", 1, exported=False)
+
+    result = family.prune(dry_run=True)
+
+    assert result.children == (ChildResult(family.child.name, 2, 1, 0, orphans=2),)
+    assert family.children() == [("ghost", 1), ("lost", 1)]
+
+
+def test_an_orphan_missing_from_history_blocks_the_prune(family: Family) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("ghost", OLD, 50)
+    family.forget_parent("lost", OLDER, 51)
+    family.parent.candidates(
+        [("new", "n", recent()), ("ghost", "p", OLD), ("lost", "p", OLDER)]
+    )
+    family.seed_child("ghost", 1)
+    family.seed_child("lost", 1, exported=False)
+
+    with pytest.raises(NotInHistoryError) as caught:
+        family.prune()
+
+    text = str(caught.value)
+    assert f"foz history {family.child.name}" in text
+    assert f"orphans of {family.parent.spec.name}" in text
+    assert family.children() == [("ghost", 1), ("lost", 1)]
+
+
+def test_orphans_go_in_batches(family: Family) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("ghost", OLD, 50)
+    for number in range(1, 4):
+        family.seed_child("ghost", number, exported=False)
+    family.export_child()
+
+    result = family.prune(batch_size=2)
+
+    assert family.children() == []
+    assert result.children[0].orphans == THREE
+
+
+def test_the_children_of_a_deleted_parent_row_are_not_orphans(
+    family: Family,
+) -> None:
+    family.parent.seed_exported([("gone", 1, "g", recent())])
+    family.seed_child("gone", 1)
+    family.parent.update(sql.SQL("deleted_at = now()"), "gone")
+
+    result = family.prune()
+
+    assert family.children() == [("gone", 1)]
+    assert result.children[0].orphans == 0
+    assert result.children[0].orphans_kept == 0
+
+
+def test_orphans_of_a_hot_parent_or_one_without_history_are_kept(
+    family: Family,
+) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("warm", recent(), 50)
+    family.forget_parent("undated", None, 51)
+    family.seed_child("warm", 1, exported=False)
+    family.seed_child("undated", 1, exported=False)
+    family.seed_child("unknown", 1, exported=False)
+    family.export_child()
+
+    result = family.prune()
+
+    assert family.children() == [("undated", 1), ("unknown", 1), ("warm", 1)]
+    assert result.children == (
+        ChildResult(family.child.name, 0, 0, 0, orphans=0, orphans_kept=3),
+    )
+    dry = family.prune(dry_run=True)
+    assert dry.children[0].orphans_kept == THREE
+
+
+def test_the_orphans_of_a_deleted_parent_version_are_pruned(family: Family) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("gone", recent(), 50)
+    family.parent.candidates([("new", "n", recent())])
+    family.parent.publish(allow_mass_delete=True)
+    family.parent.export()
+    family.parent.db.execute(
+        sql.SQL("delete from {} where item_id = 'gone'").format(family.parent.table)
+    )
+    family.seed_child("gone", 1)
+
+    result = family.prune()
+
+    assert family.children() == []
+    assert result.children[0].orphans == 1
+
+
+def test_an_orphan_of_a_parent_hot_in_the_current_gold_is_kept(
+    family: Family,
+) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("back", OLD, 50)
+    family.parent.candidates([("new", "n", recent()), ("back", "p", recent())])
+    family.seed_child("back", 1)
+
+    result = family.prune()
+
+    assert family.children() == [("back", 1)]
+    assert result.children[0].orphans == 0
+    assert result.children[0].orphans_kept == 1

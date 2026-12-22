@@ -39,7 +39,12 @@ from foz_cli.publish import (
 from foz_cli.transform import PREFIX_VARIABLE, new_lake_id
 from foz_common.clock import local_date, zone_of
 from foz_common.settings import Settings
-from foz_datasets.registry import DatasetRegistry, DatasetSpec, HotWindow
+from foz_datasets.registry import (
+    DatasetRegistry,
+    DatasetSpec,
+    HotWindow,
+    PrunedWith,
+)
 from foz_lake import LakeClient, publish_silver
 from foz_lake.duckdb import connect, lake_url
 from foz_lake.history import (
@@ -130,6 +135,7 @@ class Scene:
     db: Connection[Any]
     root: str
     tmp: Path
+    parent: DatasetSpec | None = None
 
     @property
     def table(self) -> sql.Identifier:
@@ -171,7 +177,7 @@ class Scene:
         if rows is not None:
             self.candidates(rows)
         with connect(self.settings) as duck:
-            publisher = Publisher(self.spec, self.stores(duck))
+            publisher = Publisher(self.spec, self.stores(duck), self.parent)
             return publisher.publish(allow_mass_delete=allow_mass_delete)
 
     def resolve(self, batch_id: str) -> str:
@@ -316,6 +322,25 @@ def lean(request: pytest.FixtureRequest) -> Iterator[Scene]:
 @pytest.fixture
 def numeric(request: pytest.FixtureRequest) -> Iterator[Scene]:
     yield from build_scene(request, None, label_type="numeric")
+
+
+@pytest.fixture
+def follower(request: pytest.FixtureRequest, scene: Scene) -> Iterator[Scene]:
+    name = f"f{uuid.uuid4().hex[:12]}"
+    create_table(scene.db, name, strict_label=False)
+    link = PrunedWith(dataset=scene.spec.name, columns=("item_id",))
+    try:
+        yield Scene(
+            spec=make_spec(name, None).model_copy(update={"pruned_with": link}),
+            lake=scene.lake,
+            settings=scene.settings,
+            db=scene.db,
+            root=scene.root,
+            tmp=scene.tmp,
+            parent=scene.spec,
+        )
+    finally:
+        drop_table(scene.db, name)
 
 
 class CrashingPublisher(Publisher):
@@ -990,3 +1015,150 @@ def test_resolve_is_unaffected_by_a_silver_publish_landing_meanwhile(
     assert sorted(scene.rows()) == ["a"]
     assert scene.publish().inserted == 1
     assert sorted(scene.rows()) == ["a", "b"]
+
+
+def test_rows_are_written_before_their_parent_is_in_the_lake(
+    follower: Scene,
+) -> None:
+    result = follower.publish([("early", "e", recent())], allow_mass_delete=True)
+
+    assert result.inserted == 1
+    assert sorted(follower.rows()) == ["early"]
+
+
+def test_rows_of_a_hot_parent_are_written(scene: Scene, follower: Scene) -> None:
+    scene.candidates([("hot", "h", recent()), ("undated", "u", None)])
+
+    follower.publish(
+        [("hot", "a", recent()), ("undated", "b", None)], allow_mass_delete=True
+    )
+
+    assert sorted(follower.rows()) == ["hot", "undated"]
+
+
+def test_rows_of_a_cold_parent_are_not_written(scene: Scene, follower: Scene) -> None:
+    scene.candidates([("cold", "c", recent(900)), ("hot", "h", recent())])
+
+    result = follower.publish(
+        [("cold", "a", recent()), ("hot", "b", recent())], allow_mass_delete=True
+    )
+
+    assert result.inserted == TWO
+    assert result.postgres_rows == 1
+    assert sorted(follower.rows()) == ["hot"]
+    assert result.batch_id is not None
+    assert [row[0] for row in follower.staged(result.batch_id)] == ["cold", "hot"]
+
+
+def test_a_cold_parent_with_a_null_window_follows_null_is_hot(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.candidates([("undated", "u", None)])
+    cold_nulls = HotWindow(column="event_date", months=12, null_is_hot=False)
+    follower.parent = scene.spec.model_copy(update={"hot_window": cold_nulls})
+
+    follower.publish([("undated", "a", recent())], allow_mass_delete=True)
+
+    assert follower.rows() == {}
+
+
+def test_a_deleted_parent_keeps_its_rows_out(scene: Scene, follower: Scene) -> None:
+    scene.publish([("gone", "g", recent()), ("kept", "k", recent())])
+    scene.publish([("kept", "k", recent())], allow_mass_delete=True)
+
+    follower.publish(
+        [("gone", "a", recent()), ("kept", "b", recent())], allow_mass_delete=True
+    )
+
+    assert sorted(follower.rows()) == ["kept"]
+
+
+def test_a_parent_back_in_the_window_but_not_in_postgres_lets_only_changes_through(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.candidates([("back", "b", recent(900)), ("same", "s", recent(900))])
+    follower.publish(
+        [("back", "one", recent()), ("same", "one", recent())], allow_mass_delete=True
+    )
+    assert follower.rows() == {}
+    scene.candidates(
+        [("back", "b", recent()), ("same", "s", recent()), ("fresh", "f", recent())]
+    )
+
+    follower.publish(
+        [
+            ("back", "two", recent()),
+            ("same", "one", recent()),
+            ("fresh", "new", recent()),
+        ],
+        allow_mass_delete=True,
+    )
+
+    assert sorted(follower.rows()) == ["back", "fresh"]
+
+
+def test_a_row_already_in_postgres_still_gets_its_changes_without_a_parent(
+    scene: Scene, follower: Scene
+) -> None:
+    follower.seed("kept", 1, "before", recent())
+
+    follower.publish([("kept", "after", recent())], allow_mass_delete=True)
+
+    assert follower.rows()["kept"][1] == "after"
+
+
+def test_a_parent_back_in_postgres_gets_its_unchanged_rows_reconciled(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.candidates([("back", "b", recent(900))])
+    follower.publish([("back", "one", recent())], allow_mass_delete=True)
+    assert follower.rows() == {}
+    scene.publish([("back", "b", recent())])
+
+    result = follower.publish(allow_mass_delete=True)
+
+    assert (result.inserted, result.changed, result.postgres_rows) == (0, 1, 1)
+    row = follower.rows()["back"]
+    assert row[1] == "one"
+    again = follower.publish(allow_mass_delete=True)
+    assert again.batch_id is None
+
+
+def test_children_pruned_before_the_parent_came_back_are_reconciled(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.publish([("p", "x", recent())])
+    follower.publish([("p", "kid", recent())], allow_mass_delete=True)
+    row_id = follower.rows()["p"][0]
+    follower.db.execute(sql.SQL("delete from {}").format(follower.table))
+
+    result = follower.publish(allow_mass_delete=True)
+
+    assert result.changed == 1
+    assert follower.rows()["p"][0] == row_id
+
+
+def test_a_new_row_of_a_cold_parent_still_served_is_written(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.seed("served", 1, "s", recent(900))
+    scene.candidates([("served", "s", recent(900))])
+
+    follower.publish([("served", "new", recent())], allow_mass_delete=True)
+
+    assert sorted(follower.rows()) == ["served"]
+
+
+def test_reconciliation_writes_nothing_when_postgres_is_in_sync(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.publish([("hot", "h", recent()), ("cold", "c", recent(900))])
+    first = follower.publish(
+        [("hot", "a", recent()), ("cold", "b", recent())], allow_mass_delete=True
+    )
+    assert first.postgres_rows == 1
+
+    again = follower.publish(allow_mass_delete=True)
+
+    assert (again.batch_id, again.inserted, again.changed) == (None, 0, 0)
+    assert sorted(follower.rows()) == ["hot"]
