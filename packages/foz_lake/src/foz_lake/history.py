@@ -29,11 +29,13 @@ import duckdb
 from foz_common.errors import FozError
 from foz_common.logging import get_logger
 
+from foz_lake import release as lake_release
+from foz_lake.release import put_batch_record
 from foz_lake.silver import ULID_LENGTH, is_ulid
 
 STAGING = "staging/"
 HISTORY = "history/"
-BATCHES = "gold/_batches/"
+BATCHES = lake_release.BATCHES
 RECORD_SUFFIX = ".json"
 PARQUET_SUFFIX = ".parquet"
 COMMITTED = "committed"
@@ -245,11 +247,11 @@ def write_batch_record(lake: BatchStore, record: BatchRecord, root: str = "") ->
     because publish also raises it to the Postgres sequence and to every known
     row_id.
     """
-    key = f"{root}{batch_record_key(record.dataset, record.batch_id)}"
-    lake.put_bytes(key, record.to_json())
+    key = batch_record_key(record.dataset, record.batch_id)
+    put_batch_record(lake, key, record.to_json(), root)
     found = batch_records(lake, record.dataset, root)
     if record not in found:
-        msg = f"batch record {key} does not read back"
+        msg = f"batch record {root}{key} does not read back"
         raise ValueError(msg)
     floor = record.base or ""
     others = [

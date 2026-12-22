@@ -38,14 +38,16 @@ rules:
     severity: ERROR
     message: >-
       The lake never deletes, except retention (foz lake gc), which removes
-      superseded silver and gold run folders and lives only in
-      foz_lake/retention.py. Anywhere else in foz_lake, do not define or call
-      delete, remove, unlink, rmtree, rm or purge.
+      superseded silver and gold run folders: foz_lake/retention.py plans it
+      and foz_lake/release.py deletes. Anywhere else in foz_lake, do not define
+      or call delete, remove, unlink, rmtree, rm or purge.
     paths:
       include:
         - "**/foz_lake/**"
       exclude:
         - "packages/foz_lake/src/foz_lake/retention.py"
+        - "packages/foz_lake/src/foz_lake/release.py"
+        - "packages/foz_lake/tests/test_release.py"
     patterns:
       - pattern-either:
           - pattern: |
@@ -55,6 +57,47 @@ rules:
       - metavariable-regex:
           metavariable: $NAME
           regex: (?i)^(\w*_)?(delete|remove|unlink|rmtree|rm|purge)(_\w*)?$
+
+  - id: lake-release-writes
+    languages: [python]
+    mode: taint
+    severity: ERROR
+    message: Write or delete release keys only through foz_lake.release
+    paths:
+      exclude:
+        - "packages/foz_lake/src/foz_lake/release.py"
+        - "**/tests/**"
+    pattern-sources:
+      - pattern-either:
+          - pattern: published_key(...)
+          - pattern: $MODULE.published_key(...)
+          - pattern: batch_record_key(...)
+          - pattern: $MODULE.batch_record_key(...)
+          - pattern: silver_run_prefix(...)
+          - pattern: $MODULE.silver_run_prefix(...)
+          - pattern: gold_run_prefix(...)
+          - pattern: $MODULE.gold_run_prefix(...)
+          - pattern: SILVER_PUBLISHED
+          - pattern: $MODULE.SILVER_PUBLISHED
+          - pattern: SILVER_RUNS
+          - pattern: $MODULE.SILVER_RUNS
+          - pattern: GOLD_RUNS
+          - pattern: $MODULE.GOLD_RUNS
+          - pattern: BATCHES
+          - pattern: $MODULE.BATCHES
+          - pattern-regex: (silver|gold)/_(published|runs|batches)/
+          - patterns:
+              - pattern: $STRING
+              - metavariable-regex:
+                  metavariable: $STRING
+                  regex: ^"(silver|gold)/_(published|runs|batches)/
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $LAKE.put_bytes($KEY, ...)
+          - pattern: $LAKE.put_stream($KEY, ...)
+          - pattern: $LAKE.put_object(..., Key=$KEY, ...)
+          - pattern: $LAKE.delete_object(...)
+          - pattern: $LAKE.delete_objects(...)
 
   - id: cpf-identifier
     languages: [python]

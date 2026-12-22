@@ -65,7 +65,8 @@ CI. Paste their output in the PR using `.claude/templates/pr-body.md`.
 | An expected failure inherits `FozError` and reaches the user as one line with exit 1, never a traceback; a bug does not inherit it | `FozGroup` in `packages/foz_cli/src/foz_cli/main.py`; `packages/foz_cli/tests/test_error_boundary.py` runs every command found in the click group without `FOZ_LAKE_*` |
 | No CPF columns or fields anywhere | semgrep `cpf-identifier`, `cpf-column` in `.semgrep/fozdata.yml` |
 | Only `foz_http` uses an HTTP client library | semgrep `http-client-outside-foz-http` |
-| Only `foz_lake/retention.py` deletes lake objects | semgrep `delete-in-foz-lake` |
+| Only `foz_lake/retention.py` plans and `foz_lake/release.py` performs the deletion of lake objects | semgrep `delete-in-foz-lake` |
+| Only `foz_lake/release.py` writes or deletes keys under `_published/`, `_batches/` and `_runs/` (tests excluded) | semgrep `lake-release-writes`; `packages/foz_lake/tests/test_release.py` |
 | `print()` only in `foz_cli` | semgrep `print-outside-foz-cli` |
 | `foz_api` paginates on (updated_at, row_id), never OFFSET | semgrep `offset-in-foz-api-sql`, `offset-in-foz-api-sql-file` |
 | dbt macros quote values with `sql_string()`, never `'{{ env_var(...) }}'` or `'{{ var(...) }}'` | semgrep `dbt-unquoted-sql-string`; `tests/test_parsing_macros.py` |
