@@ -1191,6 +1191,9 @@ def test_dry_run_counts_the_orphans_and_deletes_nothing(family: Family) -> None:
     family.parent.seed_exported([("new", 1, "n", recent())])
     family.forget_parent("ghost", OLD, 50)
     family.forget_parent("lost", OLDER, 51)
+    family.parent.candidates(
+        [("new", "n", recent()), ("ghost", "p", OLD), ("lost", "p", OLDER)]
+    )
     family.seed_child("ghost", 1)
     family.seed_child("lost", 1, exported=False)
 
@@ -1204,6 +1207,9 @@ def test_an_orphan_missing_from_history_blocks_the_prune(family: Family) -> None
     family.parent.seed_exported([("new", 1, "n", recent())])
     family.forget_parent("ghost", OLD, 50)
     family.forget_parent("lost", OLDER, 51)
+    family.parent.candidates(
+        [("new", "n", recent()), ("ghost", "p", OLD), ("lost", "p", OLDER)]
+    )
     family.seed_child("ghost", 1)
     family.seed_child("lost", 1, exported=False)
 
@@ -1279,3 +1285,18 @@ def test_the_orphans_of_a_deleted_parent_version_are_pruned(family: Family) -> N
 
     assert family.children() == []
     assert result.children[0].orphans == 1
+
+
+def test_an_orphan_of_a_parent_hot_in_the_current_gold_is_kept(
+    family: Family,
+) -> None:
+    family.parent.seed_exported([("new", 1, "n", recent())])
+    family.forget_parent("back", OLD, 50)
+    family.parent.candidates([("new", "n", recent()), ("back", "p", recent())])
+    family.seed_child("back", 1)
+
+    result = family.prune()
+
+    assert family.children() == [("back", 1)]
+    assert result.children[0].orphans == 0
+    assert result.children[0].orphans_kept == 1

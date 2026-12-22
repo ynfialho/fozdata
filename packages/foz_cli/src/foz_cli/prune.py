@@ -54,9 +54,12 @@ of every child: live child rows whose join key has no row in the parent table,
 left by a parent pruned before the child followed it or written back by a
 publish. They need the same history proof and the same refusal, and
 ``--dry-run`` counts them (``orphans``).
-An orphan goes only when the latest history version of its parent is cold by
-the window rules, or deleted. One whose parent is hot, or has no history
-version, stays and is counted in ``orphans_kept``.
+An orphan goes only when its parent is cold, or deleted, in the latest history
+version and also in the parent's current gold file and committed staging
+batches, by the test ``foz publish`` uses to skip a child (``load_cold_parents``);
+a parent that is hot in the current release is expected back in Postgres.
+One whose parent is hot, or has no history version, stays and is counted in
+``orphans_kept``.
 
 A publish after a prune brings nothing back: the lake still holds the latest
 version of every pruned key, so an unchanged candidate is not a change, a
@@ -71,7 +74,7 @@ import json
 import os
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import date
+from datetime import date, datetime
 from string import Template
 from typing import Any, LiteralString
 from uuid import UUID
@@ -100,6 +103,7 @@ from foz_cli.publish import (
     ROW_HASH,
     ROW_ID,
     UPDATED_AT,
+    load_cold_parents,
 )
 from foz_cli.transform import PREFIX_VARIABLE, lake_prefix
 
@@ -107,6 +111,7 @@ DEFAULT_BATCH_SIZE = 5_000
 HISTORY_VERSIONS = "foz_prune_history"
 BATCH_ROWS = "foz_prune_rows"
 LATEST_VIEW = "foz_prune_latest"
+CURRENT_COLD = "foz_prune_cold_parents"
 DEFAULT_TIMEZONE: str = Settings.model_fields["timezone"].default
 _KEY_CASTS: dict[type, LiteralString] = {
     str: "text",
@@ -342,6 +347,8 @@ class Pruner:
         window = spec.hot_window
         extra = [] if window is None else [window.column]
         self._versions = _Versions(spec, stores, "", extra)
+        self._at: datetime | None = None
+        self._current = False
         self._children = [_Child(child, spec, stores) for child in children]
 
     @property
@@ -584,6 +591,36 @@ class Pruner:
             ).fetchall()
         finally:
             self.duck.unregister(name)
+        cold = {int(row[0]) for row in found}
+        return cold & self._cold_in_current(child, rows)
+
+    def _cold_in_current(self, child: _Child, rows: Sequence[_Cold]) -> set[int]:
+        if self._at is None:
+            return set()
+        if not self._current:
+            load_cold_parents(
+                self.stores, self.spec, self._at, self._versions.versions, CURRENT_COLD
+            )
+            self._current = True
+        columns = list(zip(*(row.parent for row in rows), strict=True))
+        batch = pa.Table.from_arrays(
+            [pa.array(values) for values in [*columns, [r.row_id for r in rows]]],
+            names=[*child.join, ROW_ID],
+        )
+        name = f"{BATCH_ROWS}_current"
+        self.duck.register(name, batch)
+        try:
+            match = " and ".join(f"q.{_ident(c)} = b.{_ident(c)}" for c in child.join)
+            found = self.duck.execute(
+                _sql(
+                    "select b.row_id from $batch b join $cold q on $match",
+                    batch=name,
+                    cold=CURRENT_COLD,
+                    match=match,
+                )
+            ).fetchall()
+        finally:
+            self.duck.unregister(name)
         return {int(row[0]) for row in found}
 
     def _prune_orphans(
@@ -633,9 +670,9 @@ class Pruner:
                     self._lock()
                 if start is None:
                     self._check_table()
-                    start = window.window_start(
-                        self._stamp(), zone_of(self.stores.timezone)
-                    )
+                    at = self._stamp()
+                    self._at = at
+                    start = window.window_start(at, zone_of(self.stores.timezone))
                 rows = self._read(window, start, after)
                 if not rows:
                     break

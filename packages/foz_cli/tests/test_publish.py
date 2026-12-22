@@ -1073,7 +1073,7 @@ def test_a_deleted_parent_keeps_its_rows_out(scene: Scene, follower: Scene) -> N
     assert sorted(follower.rows()) == ["kept"]
 
 
-def test_a_parent_back_in_the_window_lets_changed_and_new_rows_through(
+def test_a_parent_back_in_the_window_but_not_in_postgres_lets_only_changes_through(
     scene: Scene, follower: Scene
 ) -> None:
     scene.candidates([("back", "b", recent(900)), ("same", "s", recent(900))])
@@ -1105,3 +1105,60 @@ def test_a_row_already_in_postgres_still_gets_its_changes_without_a_parent(
     follower.publish([("kept", "after", recent())], allow_mass_delete=True)
 
     assert follower.rows()["kept"][1] == "after"
+
+
+def test_a_parent_back_in_postgres_gets_its_unchanged_rows_reconciled(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.candidates([("back", "b", recent(900))])
+    follower.publish([("back", "one", recent())], allow_mass_delete=True)
+    assert follower.rows() == {}
+    scene.publish([("back", "b", recent())])
+
+    result = follower.publish(allow_mass_delete=True)
+
+    assert (result.inserted, result.changed, result.postgres_rows) == (0, 1, 1)
+    row = follower.rows()["back"]
+    assert row[1] == "one"
+    again = follower.publish(allow_mass_delete=True)
+    assert again.batch_id is None
+
+
+def test_children_pruned_before_the_parent_came_back_are_reconciled(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.publish([("p", "x", recent())])
+    follower.publish([("p", "kid", recent())], allow_mass_delete=True)
+    row_id = follower.rows()["p"][0]
+    follower.db.execute(sql.SQL("delete from {}").format(follower.table))
+
+    result = follower.publish(allow_mass_delete=True)
+
+    assert result.changed == 1
+    assert follower.rows()["p"][0] == row_id
+
+
+def test_a_new_row_of_a_cold_parent_still_served_is_written(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.seed("served", 1, "s", recent(900))
+    scene.candidates([("served", "s", recent(900))])
+
+    follower.publish([("served", "new", recent())], allow_mass_delete=True)
+
+    assert sorted(follower.rows()) == ["served"]
+
+
+def test_reconciliation_writes_nothing_when_postgres_is_in_sync(
+    scene: Scene, follower: Scene
+) -> None:
+    scene.publish([("hot", "h", recent()), ("cold", "c", recent(900))])
+    first = follower.publish(
+        [("hot", "a", recent()), ("cold", "b", recent())], allow_mass_delete=True
+    )
+    assert first.postgres_rows == 1
+
+    again = follower.publish(allow_mass_delete=True)
+
+    assert (again.batch_id, again.inserted, again.changed) == (None, 0, 0)
+    assert sorted(follower.rows()) == ["hot"]

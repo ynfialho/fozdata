@@ -23,16 +23,22 @@ sync columns, with ``row_hash``. Publishing turns them into changes:
    same Postgres transaction, the batch rows inside the hot window, or whose
    key is already in Postgres, are upserted where ``row_hash`` or
    ``deleted_at`` differ. A dataset the registry says is ``pruned_with`` a
-   parent has no window of its own: the rows whose parent is cold in the
-   release being published are not written, unless their key is already in
-   Postgres. A parent is cold when its row in the parent's gold file is
-   outside the parent's hot window by the parent's own rules, or when the
-   parent's latest lake version is deleted and the gold file no longer holds
-   it. A parent that is hot, or that is not in the lake yet, lets its rows
-   through, so the publish order of the two datasets does not matter. A child
-   row skipped for a cold parent is in the lake as published: if the parent
-   later returns to the window, its changed and new child rows are written,
-   but the unchanged ones are not rewritten. The row_id sequence is raised
+   parent has no window of its own: a batch row is written when its parent is
+   not cold in the release being published, or its parent key is a live row
+   of the parent's Postgres table, or its key is already in Postgres. A parent
+   is cold when its row in the parent's gold file is outside the parent's hot
+   window by the parent's own rules, or when the parent's latest lake version
+   is deleted and the gold file no longer holds it. A parent that is hot, or
+   not in the lake yet, lets its rows through, so the publish order of the two
+   datasets does not matter. A row skipped for a cold parent is in the lake as
+   published, so the batch also reconciles: every live child candidate whose
+   lake version is unchanged, whose key is missing from Postgres and whose
+   parent key is live in the parent's Postgres table joins the batch with a new
+   ``updated_at`` and its own ``row_id``. That repairs children skipped while
+   the parent was cold, children pruned before the parent came back, and a
+   parent that returned to the window. It is one anti-join over the child
+   candidates, already read, plus one read of the parent's live keys; it
+   writes nothing once Postgres is in sync. The row_id sequence is raised
    to the counter so the Postgres-target gold build never hands out a
    published id. The batch id, its base and counter go to the
    ``_foz_publish_batches`` log of the dataset's schema in that transaction
@@ -79,6 +85,7 @@ from foz_lake.history import (
     ABANDONED,
     COMMITTED,
     BatchRecord,
+    BatchStore,
     Status,
     batch_records,
     history_keys,
@@ -104,6 +111,7 @@ INCOMING = "foz_publish_incoming"
 STAGED_ROWS = "foz_publish_rows"
 LAKE_LATEST = "foz_publish_lake_latest"
 PARENT_LATEST = "foz_publish_parent_latest"
+COLD_PARENTS = "cold_parents"
 BATCH_LOG = "_foz_publish_batches"
 DEFAULT_TIMEZONE: str = Settings.model_fields["timezone"].default
 
@@ -218,6 +226,119 @@ def hot_condition(spec: DatasetSpec, at: datetime, zone: tzinfo, alias: str) -> 
     if window.null_is_hot:
         condition = f"({condition} or {column} is null)"
     return condition
+
+
+class ParentLake(Protocol):
+    """What reading the cold parents of a dataset needs from the stores."""
+
+    @property
+    def lake(self) -> BatchStore:
+        """Return the lake the parent's files are read from."""
+        ...
+
+    @property
+    def duck(self) -> duckdb.DuckDBPyConnection:
+        """Return the DuckDB connection."""
+        ...
+
+    @property
+    def url(self) -> Callable[[str], str]:
+        """Return the function that turns a lake key into a DuckDB URL."""
+        ...
+
+    @property
+    def root(self) -> str:
+        """Return the key prefix of the lake objects."""
+        ...
+
+    @property
+    def timezone(self) -> str:
+        """Return the configured timezone."""
+        ...
+
+
+def load_cold_parents(
+    stores: ParentLake,
+    parent: DatasetSpec,
+    stamp: datetime,
+    like: str,
+    table: str = COLD_PARENTS,
+) -> None:
+    """Fill the DuckDB table ``table`` with the keys of the cold parents.
+
+    A parent is cold when its row in its current gold file is outside its hot
+    window, or when its latest lake version (history files and committed
+    staging batches) is deleted and the gold file no longer holds it. A key of
+    a parent that is hot, or unknown to the lake, is not listed. ``like`` is
+    a DuckDB relation whose key columns give the table its types.
+    """
+    duck = stores.duck
+    names = ", ".join(_ident(c) for c in parent.primary_key)
+    duck.execute(
+        _sql(
+            "create or replace temp table $table as select $names from $like limit 0",
+            table=table,
+            names=names,
+            like=like,
+        )
+    )
+    gold_url: str | None = None
+    try:
+        gold_url = stores.url(gold_key(stores.lake, parent.name, stores.root))
+    except KeyNotFoundError:
+        gold_url = None
+    if gold_url is not None:
+        duck.execute(
+            _sql(
+                "create or replace temp table parent_gold as "
+                "select * from read_parquet($url)",
+                url=_literal(gold_url),
+            )
+        )
+        hot = hot_condition(parent, stamp, zone_of(stores.timezone), "p")
+        duck.execute(
+            _sql(
+                "insert into $table select $names from parent_gold p "
+                "where not coalesce($hot, false)",
+                table=table,
+                names=names,
+                hot=hot,
+            )
+        )
+    records = batch_records(stores.lake, parent.name, stores.root)
+    keys = history_keys(stores.lake, parent.name, stores.root)
+    keys += [
+        staging_key(parent.name, record.batch_id)
+        for record in records
+        if record.status == COMMITTED
+    ]
+    relation = history_latest(
+        duck,
+        [f"{stores.root}{key}" for key in keys],
+        list(parent.primary_key),
+        stores.url,
+    )
+    if relation is None:
+        return
+    relation.create_view(PARENT_LATEST, replace=True)
+    absent = (
+        _sql(
+            "and not exists (select 1 from parent_gold g where $match)",
+            match=_match("g", "v", parent.primary_key),
+        )
+        if gold_url is not None
+        else ""
+    )
+    duck.execute(
+        _sql(
+            "insert into $table select $names from $view v "
+            "where v.deleted_at is not null $absent",
+            table=table,
+            names=names,
+            view=PARENT_LATEST,
+            absent=absent,
+        )
+    )
 
 
 class Publisher:
@@ -533,6 +654,7 @@ class Publisher:
             [top, stamp],
         )
         inserted = int(self._scalar("select count(*) from batch")) - changed
+        reconciled = self._reconcile(stamp)
         shared = [c for c in candidates if c in lake]
         self.duck.execute(
             _sql(
@@ -547,8 +669,9 @@ class Publisher:
             [stamp, stamp],
         )
         self._delete_postgres_rows(stamp, [c for c in candidates if c in postgres])
-        deleted = int(self._scalar("select count(*) from batch")) - changed - inserted
-        return inserted, changed, deleted
+        total = int(self._scalar("select count(*) from batch"))
+        deleted = total - changed - inserted - reconciled
+        return inserted, changed + reconciled, deleted
 
     def _delete_postgres_rows(self, stamp: datetime, shared: Sequence[str]) -> None:
         row_ids = [
@@ -613,84 +736,62 @@ class Publisher:
             with path.open("rb") as stream:
                 stores.lake.put_stream(key, _chunks(stream))
 
-    def _load_cold_parents(self, parent: DatasetSpec, stamp: datetime) -> None:
-        stores = self.stores
-        names = ", ".join(_ident(c) for c in parent.primary_key)
+    def _load_parent_state(self, stamp: datetime) -> None:
+        link = self.spec.pruned_with
+        parent = self.parent
+        if link is None or parent is None or parent.hot_window is None:
+            msg = f"{self.spec.name} is pruned with a parent that has no hot_window"
+            raise PublishError(msg)
+        load_cold_parents(self.stores, parent, stamp, "candidates")
+        names = ", ".join(_ident(c) for c in link.columns)
         self.duck.execute(
             _sql(
-                "create or replace temp table cold_parents as "
+                "create or replace temp table parent_live as "
                 "select $names from candidates limit 0",
                 names=names,
             )
         )
-        gold_url: str | None = None
-        try:
-            gold_url = stores.url(gold_key(stores.lake, parent.name, stores.root))
-        except KeyNotFoundError:
-            gold_url = None
-        gold = gold_url is not None
-        if gold_url is not None:
-            self.duck.execute(
-                _sql(
-                    "create or replace temp table parent_gold as "
-                    "select * from read_parquet($url)",
-                    url=_literal(gold_url),
-                )
-            )
-            hot = hot_condition(parent, stamp, zone_of(stores.timezone), "p")
-            self.duck.execute(
-                _sql(
-                    "insert into cold_parents select $names from parent_gold p "
-                    "where not coalesce($hot, false)",
-                    names=names,
-                    hot=hot,
-                )
-            )
-        records = batch_records(stores.lake, parent.name, stores.root)
-        keys = history_keys(stores.lake, parent.name, stores.root)
-        keys += [
-            staging_key(parent.name, record.batch_id)
-            for record in records
-            if record.status == COMMITTED
-        ]
-        relation = history_latest(
-            self.duck,
-            [f"{stores.root}{key}" for key in keys],
-            list(parent.primary_key),
-            stores.url,
+        query = sql.SQL("select {columns} from {table} where {deleted} is null")
+        self._copy_in(
+            "parent_live",
+            query.format(
+                columns=sql.SQL(", ").join(sql.Identifier(c) for c in link.columns),
+                table=sql.Identifier(parent.schema_name, parent.table_name),
+                deleted=sql.Identifier(DELETED_AT),
+            ),
+            (),
         )
-        if relation is None:
-            return
-        relation.create_view(PARENT_LATEST, replace=True)
-        absent = (
-            _sql(
-                "and not exists (select 1 from parent_gold g where $match)",
-                match=_match("g", "v", parent.primary_key),
-            )
-            if gold
-            else ""
-        )
+
+    def _reconcile(self, stamp: datetime) -> int:
+        link = self.spec.pruned_with
+        if link is None:
+            return 0
+        before = int(self._scalar("select count(*) from batch"))
         self.duck.execute(
             _sql(
-                "insert into cold_parents select $names from $view v "
-                "where v.deleted_at is not null $absent",
-                names=names,
-                view=PARENT_LATEST,
-                absent=absent,
-            )
+                "insert into batch by name select c.*, k.row_id, "
+                "?::timestamptz as updated_at, null::timestamptz as deleted_at "
+                "from candidates c join known k on $match "
+                "where k.deleted_at is null and k.row_hash = c.row_hash "
+                "and not exists (select 1 from pg_known p where $pg) "
+                "and exists (select 1 from parent_live q where $parent)",
+                match=_match("c", "k", self.key),
+                pg=_match("p", "c", self.key),
+                parent=_match("q", "c", link.columns),
+            ),
+            [stamp],
         )
+        return int(self._scalar("select count(*) from batch")) - before
 
     def _wanted(self, stamp: datetime) -> str:
         link = self.spec.pruned_with
         if link is None:
             return hot_condition(self.spec, stamp, zone_of(self.stores.timezone), "b")
-        if self.parent is None or self.parent.hot_window is None:
-            msg = f"{self.spec.name} is pruned with a parent that has no hot_window"
-            raise PublishError(msg)
-        self._load_cold_parents(self.parent, stamp)
         return _sql(
-            "not exists (select 1 from cold_parents q where $match)",
-            match=_match("q", "b", link.columns),
+            "(not exists (select 1 from cold_parents q where $cold) "
+            "or exists (select 1 from parent_live l where $live))",
+            cold=_match("q", "b", link.columns),
+            live=_match("l", "b", link.columns),
         )
 
     def _upsert(self, columns: Sequence[str], stamp: datetime) -> int:
@@ -861,6 +962,8 @@ class Publisher:
         lake = self._load_lake_versions(records)
         self._known()
         self._guard(allow_mass_delete=allow_mass_delete)
+        if self.spec.pruned_with is not None:
+            self._load_parent_state(stamp)
         top = self._counter(records)
         inserted, changed, deleted = self._build_batch(
             stamp, top, candidates, lake, postgres
