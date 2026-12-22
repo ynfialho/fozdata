@@ -67,7 +67,7 @@ retired = ["ingest-queue"]
 [environments.dev.services.pipeline.variables]
 FOZ_JOBS_LOOKBACK_DAYS = "2"
 FOZ_JOBS_MAX_RECORDS = "500"
-FOZ_JOBS_QUEUE_SINCE = "2026-12-10"
+FOZ_JOBS_QUEUE_SINCE = "2026-12-19"
 
 [environments.prod.services.pipeline.variables]
 FOZ_JOBS_DAILY = "pncp:procurements pncp:contracts receita_cnpj:companies receita_cnpj:establishments"
