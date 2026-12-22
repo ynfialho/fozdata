@@ -55,7 +55,7 @@ test = [
 ]
 
 [tool.deptry]
-known_first_party = ["foz_cli", "api_testing", "fake_source", "services"]
+known_first_party = ["foz_cli", "api_testing", "fake_source", "interleave", "services"]
 
 [tool.deptry.per_rule_ignores]
 DEP002 = ["vcrpy"]

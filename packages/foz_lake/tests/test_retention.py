@@ -19,7 +19,16 @@ from foz_lake.retention import (
     plan_gc,
     sweep,
 )
-from foz_lake.silver import ULID_DIGITS, SilverRelease, published_key, ulid_time
+from foz_lake.silver import (
+    MAX_RUN_AGE,
+    MIN_GC_AGE_DAYS,
+    ULID_DIGITS,
+    SilverRelease,
+    publish_silver,
+    published_key,
+    ulid_time,
+)
+from interleave import BEFORE_RECORD, Interleaved
 
 NOW = datetime(2026, 12, 18, 12, tzinfo=UTC)
 ROOT = "tests/gc/"
@@ -321,3 +330,41 @@ def test_minio_sweep_deletes_more_than_one_batch(
     )
     assert sweep(run_lake, plan) == len(names)
     assert keys(run_lake, prefix) == set()
+
+
+def test_minio_gc_at_the_minimum_age_spares_a_run_that_is_publishing(
+    run_lake: RunLake, prefix: str
+) -> None:
+    old = history(run_lake, [40, 30], prefix)
+    in_flight = ulid_at(NOW - MAX_RUN_AGE + timedelta(minutes=1), 5)
+    write_run(run_lake, in_flight, prefix)
+    swept: list[int] = []
+
+    def collect() -> None:
+        plan = plan_gc(
+            run_lake,
+            NOW,
+            keep_releases=1,
+            min_age_days=MIN_GC_AGE_DAYS,
+            root=prefix,
+        )
+        assert plan.kept[in_flight] == YOUNG
+        swept.append(sweep(run_lake, plan))
+
+    lake = Interleaved(run_lake, prefix)
+    lake.at(BEFORE_RECORD, collect)
+    release = publish_silver(
+        lake, in_flight, lambda: days_ago(0, 2000), prefix, now=lambda: NOW
+    )
+    lake.assert_all_fired()
+
+    assert swept == [RUN_OBJECTS]
+    assert release is not None
+    assert release.run_id == in_flight
+    assert not keys(run_lake, f"{prefix}silver/_runs/{old[0]}/")
+    assert not keys(run_lake, f"{prefix}gold/_runs/{old[0]}/")
+    assert {key for key in release.files.values() if in_flight in key} == {
+        f"silver/_runs/{in_flight}/pncp/procurements.parquet",
+        f"gold/_runs/{in_flight}/awards.parquet",
+    }
+    assert all(run_lake.exists(f"{prefix}{key}") for key in release.files.values())
