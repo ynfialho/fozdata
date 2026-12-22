@@ -89,10 +89,13 @@ daily part changes after the loads: every `foz load` also passes `--parquet`
    `postgres`.
 2. For each dataset of the registry, internal ones included, with the datasets
    that are `pruned_with` a parent after it: `foz publish <dataset>`, then
-   `foz history <dataset>`, then `foz history <dataset> --backfill`. The
-   backfill writes nothing once the lake holds every Postgres version, and
-   otherwise brings in rows that reached Postgres without a publish, so a
-   later prune can remove them.
+   `foz history <dataset>`, and, only for a dataset with a `hot_window` or
+   pruned with one, `foz history <dataset> --backfill`. The backfill writes
+   nothing once the lake holds every Postgres version, and otherwise brings in
+   rows that reached Postgres without a publish, so a later prune can remove
+   them. It reads the whole Postgres table and all history files, so datasets
+   that are never pruned (internal ones, `company`) skip it. A failed backfill
+   only skips the prune of its dataset and of the datasets pruned with it.
 3. `foz snapshot <dataset> --delta` for each redistributable dataset.
 4. For each dataset with a `hot_window`, `foz prune <dataset>`. A prune needs
    the history of every dataset pruned with it, so it comes after all the

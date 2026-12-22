@@ -394,10 +394,9 @@ def test_lake_engine_runs_the_lake_chain_in_order() -> None:
         f"load acme results {window} --parquet",
         "transform --target lake",
     ]
-    assert fake.calls[9:27] == [
+    assert fake.calls[9:25] == [
         "publish company",
         "history company",
-        "history company --backfill",
         "publish procurements",
         "history procurements",
         "history procurements --backfill",
@@ -406,7 +405,6 @@ def test_lake_engine_runs_the_lake_chain_in_order() -> None:
         "history contracts --backfill",
         "publish supplier_totals",
         "history supplier_totals",
-        "history supplier_totals --backfill",
         "publish procurement_items",
         "history procurement_items",
         "history procurement_items --backfill",
@@ -530,3 +528,14 @@ def test_real_registry_lists_internal_datasets_for_publishing() -> None:
 def test_engine_ignores_blank_and_padding(value: str, engine: str) -> None:
     environment = {**ENVIRONMENT, "FOZ_JOBS_ENGINE": value}
     assert job.Config.from_environment(environment).engine == engine
+
+
+def test_backfill_runs_only_for_datasets_a_prune_touches() -> None:
+    fake = FakeFoz(at(DAILY_HOUR))
+    assert run(make(fake, environment=LAKE, published=DATASETS)) == 0
+    backfills = [call for call in fake.calls if call.endswith("--backfill")]
+    assert backfills == [
+        "history procurements --backfill",
+        "history contracts --backfill",
+        "history procurement_items --backfill",
+    ]
