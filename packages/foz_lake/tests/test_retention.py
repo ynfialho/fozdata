@@ -172,17 +172,17 @@ def test_rejects_invalid_limits() -> None:
         plan_gc(lake, NOW, keep_releases=0, min_age_days=7)
 
 
-@pytest.mark.parametrize("age", [0, -1])
-def test_rejects_a_minimum_age_below_one_day(age: int) -> None:
+@pytest.mark.parametrize("age", [0, -1, 1, 2])
+def test_rejects_a_minimum_age_below_three_days(age: int) -> None:
     lake = MemoryLake()
-    with pytest.raises(GcRefusedError, match="min_age_days must be at least 1"):
+    with pytest.raises(GcRefusedError, match="min_age_days must be at least 3"):
         plan_gc(lake, NOW, keep_releases=1, min_age_days=age)
 
 
-def test_a_run_younger_than_one_day_is_never_doomed() -> None:
+def test_a_run_younger_than_three_days_is_never_doomed() -> None:
     lake = MemoryLake()
     fresh = days_ago(0, 1)
-    older = ulid_at(NOW - timedelta(days=1, seconds=1), 2)
+    older = ulid_at(NOW - timedelta(days=3, seconds=1), 2)
     for run_id in (fresh, older):
         for prefix in ("silver", "gold"):
             lake.put_bytes(f"{prefix}/_runs/{run_id}/x.parquet", b"x")
@@ -190,7 +190,7 @@ def test_a_run_younger_than_one_day_is_never_doomed() -> None:
         publish_id=days_ago(0, 9), run_id="live", files={"gold/x": "gold/_runs/live/x"}
     )
     lake.put_bytes(published_key(release.publish_id), release.to_json())
-    plan = plan_gc(lake, NOW, keep_releases=1, min_age_days=1)
+    plan = plan_gc(lake, NOW, keep_releases=1, min_age_days=3)
     assert plan.kept[fresh] == YOUNG
     assert [run.run_id for run in plan.doomed] == [older]
 

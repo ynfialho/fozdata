@@ -8,10 +8,11 @@ folders may go; ``sweep`` deletes them.
 A run is kept when any file of one of the newest ``keep_releases`` valid
 publication records lives under its prefixes, or when its run id, a ULID, is
 younger than ``min_age_days``, which protects runs still in flight and recent
-failed runs kept for debugging. ``min_age_days`` is at least one day, the age
-from which a run can no longer be published, so a collection never deletes
-files of a run that is still publishing. Folders whose name is not a ULID are left
-alone and reported. Nothing outside those two prefixes is ever deleted:
+failed runs kept for debugging. ``min_age_days`` is at least
+``MIN_GC_AGE_DAYS``, one day more than the age from which a run can no longer be
+published, so a collection never deletes files of a run that is still
+publishing. Folders whose name is not a ULID are left alone and reported.
+Nothing outside those two prefixes is ever deleted:
 ``delete_run_objects`` refuses any key that is not inside a ULID run folder,
 and it is the only delete call in foz_lake.
 """
@@ -27,7 +28,7 @@ from foz_common.errors import FozError
 from foz_lake.client import PART_SIZE, LakeClient
 from foz_lake.silver import (
     GOLD_RUNS,
-    MIN_RUN_AGE_DAYS,
+    MIN_GC_AGE_DAYS,
     SILVER_RUNS,
     ULID_DIGITS,
     ULID_LENGTH,
@@ -174,16 +175,16 @@ def plan_gc(
 ) -> GcPlan:
     """Return which run folders a collection deletes.
 
-    Raises GcRefusedError when min_age_days is below MIN_RUN_AGE_DAYS, when no
+    Raises GcRefusedError when min_age_days is below MIN_GC_AGE_DAYS, when no
     publication record exists or the newest one is malformed, and ValueError
     when keep_releases is below one.
     """
     if keep_releases < 1:
         msg = "keep_releases must be at least 1"
         raise ValueError(msg)
-    if min_age_days < MIN_RUN_AGE_DAYS:
+    if min_age_days < MIN_GC_AGE_DAYS:
         msg = (
-            f"min_age_days must be at least {MIN_RUN_AGE_DAYS}, got {min_age_days}: "
+            f"min_age_days must be at least {MIN_GC_AGE_DAYS}, got {min_age_days}: "
             "a younger run may still be publishing"
         )
         raise GcRefusedError(msg)

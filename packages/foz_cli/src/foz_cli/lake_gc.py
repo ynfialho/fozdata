@@ -16,7 +16,7 @@ from foz_lake.retention import (
     plan_gc,
     sweep,
 )
-from foz_lake.silver import MIN_RUN_AGE_DAYS
+from foz_lake.silver import MIN_GC_AGE_DAYS
 
 DEFAULT_KEEP_RELEASES = 3
 DEFAULT_MIN_AGE_DAYS = 7
@@ -85,7 +85,7 @@ def lake_command(
         default=DEFAULT_MIN_AGE_DAYS,
         show_default=True,
         help=f"Keep every run younger than N days, published or not; at least "
-        f"{MIN_RUN_AGE_DAYS}.",
+        f"{MIN_GC_AGE_DAYS}.",
     )
     @click.option(
         "--apply", is_flag=True, help="Delete the runs; without it, only report."

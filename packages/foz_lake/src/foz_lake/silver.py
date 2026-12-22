@@ -23,8 +23,10 @@ silver it reads (``foz transform`` adds those parents to the selection), so each
 gold file sits beside the silver files it was built from, under the same run id.
 Merged releases can mix runs across datasets, never within one gold file.
 
-A run that started a day or more ago is never published (``check_run_fresh``),
-and retention never deletes a run younger than that day.
+A run that started ``MAX_RUN_AGE_DAYS`` or more ago is never published
+(``check_run_fresh``, checked again right before the record is written), and
+retention never deletes a run younger than ``MIN_GC_AGE_DAYS``, one day more,
+so a run that passes the check is never collected while it publishes.
 
 Publishes are serialized by the single pipeline job (the cron runs one
 instance), and ULIDs from different hosts order only as well as their clocks.
@@ -60,8 +62,9 @@ ULID_BITS = 5
 ULID_TIME_LENGTH = 10
 MS_PER_SECOND = 1000
 PUBLISH_ATTEMPTS = 5
-MIN_RUN_AGE_DAYS = 1
-MAX_RUN_AGE = timedelta(days=MIN_RUN_AGE_DAYS)
+MAX_RUN_AGE_DAYS = 2
+MAX_RUN_AGE = timedelta(days=MAX_RUN_AGE_DAYS)
+MIN_GC_AGE_DAYS = MAX_RUN_AGE_DAYS + 1
 SECONDS_PER_HOUR = 3600
 
 logger = get_logger(__name__)
@@ -145,7 +148,7 @@ def check_run_fresh(run_id: str, now: datetime) -> None:
         hours = age.total_seconds() / SECONDS_PER_HOUR
         msg = (
             f"run {run_id} started {hours:.1f} hours ago; a run of "
-            f"{MIN_RUN_AGE_DAYS} day or more cannot be published, run the "
+            f"{MAX_RUN_AGE_DAYS} days or more cannot be published, run the "
             "transform again"
         )
         raise StaleRunError(msg)
@@ -361,7 +364,8 @@ def publish_silver(
 ) -> SilverRelease | None:
     """Publish the files a run wrote on top of the current release.
 
-    Raises StaleRunError when the run started a day or more before ``now()``.
+    Raises StaleRunError when the run started MAX_RUN_AGE or more before
+    ``now()``, at the start and again right before each record is written.
     Returns the new release, or None when the run wrote no silver or gold
     file. Each
     record is a new key named by a ULID above every record listed or written
@@ -392,6 +396,7 @@ def publish_silver(
             files=files,
             base=None if previous is None else previous.publish_id,
         )
+        check_run_fresh(run_id, now())
         try:
             lake.put_bytes(
                 f"{root}{published_key(release.publish_id)}", release.to_json()

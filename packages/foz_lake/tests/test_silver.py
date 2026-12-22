@@ -13,6 +13,9 @@ from foz_lake import (
     silver_key,
 )
 from foz_lake.silver import (
+    MAX_RUN_AGE,
+    MAX_RUN_AGE_DAYS,
+    MIN_GC_AGE_DAYS,
     PUBLISH_ATTEMPTS,
     ULID_DIGITS,
     PublishConflictError,
@@ -394,22 +397,37 @@ def test_a_silver_source_named_gold_is_refused() -> None:
         run_files(lake, "RUN1")
 
 
-def test_a_run_a_day_old_or_more_is_refused() -> None:
+def test_a_run_two_days_old_is_refused() -> None:
     lake = MemoryLake()
-    run_id = ulid_at(NOW - timedelta(days=1))
+    run_id = ulid_at(NOW - MAX_RUN_AGE)
     write_gold(lake, run_id, "awards")
-    with pytest.raises(StaleRunError, match=f"run {run_id} started 24.0 hours ago"):
+    with pytest.raises(StaleRunError, match=f"run {run_id} started 48.0 hours ago"):
         publish_silver(lake, run_id, Ids(), now=lambda: NOW)
     assert current_silver(lake) is None
 
 
-def test_a_run_just_under_a_day_old_publishes() -> None:
+def test_a_run_just_under_two_days_old_publishes() -> None:
     lake = MemoryLake()
-    run_id = ulid_at(NOW - timedelta(days=1) + timedelta(seconds=1))
+    run_id = ulid_at(NOW - MAX_RUN_AGE + timedelta(seconds=1))
     write_gold(lake, run_id, "awards")
     release = publish_silver(lake, run_id, Ids(), now=lambda: NOW)
     assert release is not None
     assert release.run_id == run_id
+
+
+def test_the_limit_is_checked_again_before_the_record_is_written() -> None:
+    lake = MemoryLake()
+    run_id = ulid_at(NOW - MAX_RUN_AGE + timedelta(minutes=1))
+    write_gold(lake, run_id, "awards")
+    times = iter([NOW, NOW + timedelta(minutes=2)])
+    with pytest.raises(StaleRunError, match=f"run {run_id} started"):
+        publish_silver(lake, run_id, Ids(), now=lambda: next(times))
+    assert current_silver(lake) is None
+    assert not any(key.startswith(PUBLISHED) for key in lake.objects)
+
+
+def test_the_gc_minimum_leaves_a_day_over_the_publish_limit() -> None:
+    assert MIN_GC_AGE_DAYS == MAX_RUN_AGE_DAYS + 1
 
 
 def test_a_run_without_a_start_time_is_not_judged() -> None:
