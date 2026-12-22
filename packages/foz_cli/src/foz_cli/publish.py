@@ -38,9 +38,27 @@ sync columns, with ``row_hash``. Publishing turns them into changes:
    the parent was cold, children pruned before the parent came back, and a
    parent that returned to the window. It is one anti-join over the child
    candidates, already read, plus one read of the parent's live keys; it
-   writes nothing once Postgres is in sync. The row_id sequence is raised
-   to the counter so the Postgres-target gold build never hands out a
-   published id. The batch id, its base and counter go to the
+   writes nothing once Postgres is in sync. A cold batch row whose key is
+   already known, in the lake or in Postgres, is written too: it is the
+   correction or the deletion (a tombstone, with ``deleted_at``) of a row a
+   sync client may hold since before ``foz prune`` removed it, and it reaches
+   clients through the same ``(updated_at, row_id)`` cursor. A live one leaves
+   Postgres again at the next prune, once ``foz history`` has exported the
+   batch; a tombstone stays. Known means any version the lake holds, which can be
+   a key first published already cold that Postgres never served, so a
+   client may get a correction or a tombstone of a row it never held. That is
+   accepted: neither history nor Postgres records which keys were served
+   without a table that grows by one row per pruned key, such source changes
+   of old rows are rare, a client upserts or ignores an id it does not hold,
+   and moving old tombstones out of Postgres is left to FOZ-76. Writing back
+   more live cold rows than 5% of the live keys and more than 1,000 rows
+   aborts unless allowed, so a change that rewrites every version, such as a
+   new column, does not refill the hot store unnoticed; deletions are left
+   to the mass-delete guard. Reconciliation skips children of a parent that is
+   cold in the release, so a cold parent written back does not bring its
+   unchanged children with it. The row_id
+   sequence is raised to the counter so the Postgres-target gold build never
+   hands out a published id. The batch id, its base and counter go to the
    ``_foz_publish_batches`` log of the dataset's schema in that transaction
    too, so a batch with only cold rows still leaves proof that it committed.
    The hot window is measured from the stamp's date in the configured
@@ -100,6 +118,8 @@ from psycopg import Connection, Error, sql
 from foz_cli.transform import PREFIX_VARIABLE, lake_prefix, new_lake_id
 
 MASS_DELETE_SHARE = 0.05
+COLD_REWRITE_SHARE = 0.05
+COLD_REWRITE_MINIMUM = 1000
 FETCH_ROWS = 10_000
 CHUNK_BYTES = 8 * 1024 * 1024
 ROW_HASH = "row_hash"
@@ -132,6 +152,10 @@ class MassDeleteError(PublishError):
 
 class ConcurrentPublishError(PublishError):
     """Raised when another publish of the dataset ran while this one waited."""
+
+
+class ColdRewriteError(PublishError):
+    """Raised when a batch would write back more cold rows than allowed."""
 
 
 class RowIdMismatchError(PublishError):
@@ -774,10 +798,12 @@ class Publisher:
                 "from candidates c join known k on $match "
                 "where k.deleted_at is null and k.row_hash = c.row_hash "
                 "and not exists (select 1 from pg_known p where $pg) "
-                "and exists (select 1 from parent_live q where $parent)",
+                "and exists (select 1 from parent_live q where $parent) "
+                "and not exists (select 1 from cold_parents d where $cold)",
                 match=_match("c", "k", self.key),
                 pg=_match("p", "c", self.key),
                 parent=_match("q", "c", link.columns),
+                cold=_match("d", "c", link.columns),
             ),
             [stamp],
         )
@@ -794,16 +820,47 @@ class Publisher:
             live=_match("l", "b", link.columns),
         )
 
+    def _known_key(self) -> str:
+        return _sql(
+            "exists (select 1 from known k where $match)",
+            match=_match("k", "b", self.key),
+        )
+
+    def _cold_rewrites(self, stamp: datetime) -> int:
+        return int(
+            self._scalar(
+                _sql(
+                    "select count(*) from batch b where not coalesce($hot, false) "
+                    "and b.deleted_at is null and $known "
+                    "and not exists (select 1 from pg_known p where $match)",
+                    hot=self._wanted(stamp),
+                    known=self._known_key(),
+                    match=_match("p", "b", self.key),
+                )
+            )
+        )
+
+    def _guard_cold(self, stamp: datetime, *, allow_cold_rewrite: bool) -> None:
+        cold = self._cold_rewrites(stamp)
+        live = int(self._scalar("select count(*) from known where deleted_at is null"))
+        many = cold > live * COLD_REWRITE_SHARE and cold > COLD_REWRITE_MINIMUM
+        if many and not allow_cold_rewrite:
+            msg = (
+                f"publish would write {cold} cold rows of {self.spec.name} back to "
+                f"Postgres, more than {COLD_REWRITE_SHARE:.0%} of its {live} live "
+                f"keys and more than {COLD_REWRITE_MINIMUM}; rerun with "
+                "--allow-cold-rewrite if that is right"
+            )
+            raise ColdRewriteError(msg)
+
     def _upsert(self, columns: Sequence[str], stamp: datetime) -> int:
         selected = ", ".join(f"b.{_ident(c)}" for c in columns)
-        hot = self._wanted(stamp)
         rows = self.duck.execute(
             _sql(
-                "select $selected from batch b where $hot or exists "
-                "(select 1 from pg_known p where $match) order by b.row_id",
+                "select $selected from batch b where $hot or $known order by b.row_id",
                 selected=selected,
-                hot=hot,
-                match=_match("p", "b", self.key),
+                hot=self._wanted(stamp),
+                known=self._known_key(),
             )
         )
         identifiers = sql.SQL(", ").join(sql.Identifier(c) for c in columns)
@@ -891,7 +948,9 @@ class Publisher:
         )
         write_batch_record(self.stores.lake, record, self.stores.root)
 
-    def publish(self, *, allow_mass_delete: bool = False) -> PublishResult:
+    def publish(
+        self, *, allow_mass_delete: bool = False, allow_cold_rewrite: bool = False
+    ) -> PublishResult:
         """Publish the dataset's candidates; see the module docstring."""
         records = self._records()
         base = records[-1].batch_id if records else None
@@ -912,6 +971,7 @@ class Publisher:
                     stamp,
                     allow_mass_delete=allow_mass_delete,
                 )
+                self._guard_cold(stamp, allow_cold_rewrite=allow_cold_rewrite)
                 if result.batch_id is not None:
                     rows = int(self._scalar("select count(*) from batch"))
                     self._stage(result.batch_id)
@@ -1066,13 +1126,23 @@ def publish_command(
         "keys would be deleted.",
     )
     @click.option(
+        "--allow-cold-rewrite",
+        is_flag=True,
+        help=f"Publish even when more cold rows than {COLD_REWRITE_SHARE:.0%} of "
+        f"the live keys and {COLD_REWRITE_MINIMUM} rows would be written back to "
+        "Postgres.",
+    )
+    @click.option(
         "--resolve",
         "resolve_batch",
         metavar="BATCH_ID",
         help="Record whether an uncommitted staging batch committed, and exit.",
     )
     def publish(
-        dataset: str, allow_mass_delete: bool, resolve_batch: str | None
+        dataset: str,
+        allow_mass_delete: bool,
+        allow_cold_rewrite: bool,
+        resolve_batch: str | None,
     ) -> None:
         """Publish DATASET's gold candidates: staging batch and Postgres hot window.
 
@@ -1106,7 +1176,10 @@ def publish_command(
                     status = publisher.resolve(resolve_batch)
                     click.echo(f"batch {resolve_batch} of {dataset} recorded {status}")
                     return
-                result = publisher.publish(allow_mass_delete=allow_mass_delete)
+                result = publisher.publish(
+                    allow_mass_delete=allow_mass_delete,
+                    allow_cold_rewrite=allow_cold_rewrite,
+                )
             except (
                 PublishError,
                 Error,

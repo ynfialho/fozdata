@@ -171,7 +171,11 @@ class Scene:
         publish_silver(self.lake, run_id, new_lake_id, self.root)
 
     def publish(
-        self, rows: Sequence[Row] | None = None, *, allow_mass_delete: bool = True
+        self,
+        rows: Sequence[Row] | None = None,
+        *,
+        allow_mass_delete: bool = True,
+        allow_cold_rewrite: bool = True,
     ) -> PublishResult:
         if rows is not None:
             self.candidates(rows)
@@ -184,7 +188,8 @@ class Scene:
                 root=self.root,
             )
             return Publisher(self.spec, stores).publish(
-                allow_mass_delete=allow_mass_delete
+                allow_mass_delete=allow_mass_delete,
+                allow_cold_rewrite=allow_cold_rewrite,
             )
 
     def history_stores(self, duck: duckdb.DuckDBPyConnection) -> HistoryStores:
@@ -658,7 +663,7 @@ def test_history_exported_meanwhile_is_picked_up_in_the_next_batch(
     assert scene.ids() == []
 
 
-def test_a_publish_after_a_prune_does_not_bring_rows_back(scene: Scene) -> None:
+def test_a_publish_after_a_prune_brings_back_only_corrections(scene: Scene) -> None:
     rows: list[Row] = [("old", "o", OLD), ("new", "n", recent())]
     scene.seed_exported([("old", 1, "o", OLD), ("new", 2, "n", recent())])
     scene.prune()
@@ -669,8 +674,9 @@ def test_a_publish_after_a_prune_does_not_bring_rows_back(scene: Scene) -> None:
     assert scene.ids() == ["new"]
 
     changed = scene.publish([("old", "o2", OLD), ("new", "n", recent())])
-    assert (changed.inserted, changed.changed, changed.postgres_rows) == (0, 1, 0)
-    assert scene.ids() == ["new"]
+    assert (changed.inserted, changed.changed, changed.postgres_rows) == (0, 1, 1)
+    assert scene.ids() == ["new", "old"]
+    assert scene.row("old")[:2] == (1, "o2")
     assert changed.batch_id is not None
     with connect(scene.settings) as duck:
         staged = duck.execute(
@@ -689,7 +695,86 @@ def test_a_publish_after_a_prune_does_not_bring_rows_back(scene: Scene) -> None:
     )
     assert (added.inserted, added.last_row_id) == (1, THREE)
     assert scene.row("later")[0] == THREE
-    assert scene.ids() == ["later", "new"]
+    assert scene.ids() == ["later", "new", "old"]
+
+
+def test_a_tombstone_fills_a_column_added_after_the_prune_with_null(
+    scene: Scene,
+) -> None:
+    scene.seed_exported([("old", 1, "o", OLD), ("new", 2, "n", recent())])
+    scene.prune()
+    scene.db.execute(
+        sql.SQL("alter table {} add column extra text").format(scene.table)
+    )
+    run_id = new_lake_id()
+    path = scene.tmp / f"extra-{uuid.uuid4().hex[:6]}.parquet"
+    con = duckdb.connect()
+    con.execute(
+        f"copy ({CANDIDATE_COLUMNS}, 'e'::varchar as extra from "
+        "(select 'new' as item_id, 'n' as label, ?::date as event_date)) "
+        "to ? (format parquet)",
+        [recent(), str(path)],
+    )
+    con.close()
+    key = f"{scene.root}gold/_runs/{run_id}/{scene.spec.name}.parquet"
+    scene.lake.put_bytes(key, path.read_bytes())
+    publish_silver(scene.lake, run_id, new_lake_id, scene.root)
+
+    result = scene.publish()
+
+    assert result.deleted == 1
+    found = scene.db.execute(
+        sql.SQL(
+            "select label, extra, deleted_at is not null from {} where item_id = 'old'"
+        ).format(scene.table)
+    ).fetchone()
+    assert found == ("o", None, True)
+
+
+def test_sync_clients_get_corrections_and_deletions_of_pruned_rows(
+    scene: Scene,
+) -> None:
+    scene.seed_exported(
+        [("old", 1, "o", OLD), ("gone", 2, "g", OLD), ("new", 3, "n", recent())]
+    )
+    scene.prune()
+    assert scene.ids() == ["new"]
+    cursor = scene.row("new")[2]
+
+    result = scene.publish(
+        [("old", "o2", OLD), ("new", "n", recent())], allow_cold_rewrite=True
+    )
+
+    assert (result.changed, result.deleted, result.postgres_rows) == (1, 1, 2)
+    fixed = scene.row("old")
+    gone = scene.row("gone")
+    assert fixed[:2] == (1, "o2")
+    assert fixed[3] is None
+    assert gone[:2] == (2, "g")
+    assert gone[3] == gone[2]
+    assert fixed[2] == gone[2]
+    assert fixed[2] > cursor
+    replay = scene.publish(allow_cold_rewrite=False)
+    assert (replay.batch_id, replay.postgres_rows) == (None, 0)
+
+
+def test_a_correction_is_pruned_again_once_history_has_it(scene: Scene) -> None:
+    scene.seed_exported(
+        [("old", 1, "o", OLD), ("gone", 2, "g", OLD), ("new", 3, "n", recent())]
+    )
+    scene.prune()
+    scene.publish([("old", "o2", OLD), ("new", "n", recent())])
+
+    with pytest.raises(NotInHistoryError, match=f"foz history {scene.spec.name}"):
+        scene.prune()
+    assert scene.ids() == ["gone", "new", "old"]
+
+    scene.export()
+    result = scene.prune()
+
+    assert (result.cold, result.deleted) == (1, 1)
+    assert scene.ids() == ["gone", "new"]
+    assert scene.row("gone")[3] is not None
 
 
 def test_the_command_prunes_counts_and_reports(
@@ -1235,7 +1320,7 @@ def test_orphans_go_in_batches(family: Family) -> None:
     assert result.children[0].orphans == THREE
 
 
-def test_the_children_of_a_deleted_parent_row_are_not_orphans(
+def test_the_children_of_a_parent_deleted_only_in_postgres_are_kept(
     family: Family,
 ) -> None:
     family.parent.seed_exported([("gone", 1, "g", recent())])
@@ -1246,7 +1331,23 @@ def test_the_children_of_a_deleted_parent_row_are_not_orphans(
 
     assert family.children() == [("gone", 1)]
     assert result.children[0].orphans == 0
-    assert result.children[0].orphans_kept == 0
+    assert result.children[0].orphans_kept == 1
+
+
+def test_the_live_children_of_a_published_parent_tombstone_are_pruned(
+    family: Family,
+) -> None:
+    family.parent.seed_exported([("gone", 1, "g", OLD), ("new", 2, "n", recent())])
+    family.seed_child("gone", 1)
+    family.parent.publish([("new", "n", recent())])
+    family.parent.export()
+    assert family.parent.row("gone")[3] is not None
+
+    result = family.prune()
+
+    assert family.children() == []
+    assert result.children[0].orphans == 1
+    assert family.parent.ids() == ["gone", "new"]
 
 
 def test_orphans_of_a_hot_parent_or_one_without_history_are_kept(
@@ -1300,3 +1401,53 @@ def test_an_orphan_of_a_parent_hot_in_the_current_gold_is_kept(
     assert family.children() == [("back", 1)]
     assert result.children[0].orphans == 0
     assert result.children[0].orphans_kept == 1
+
+
+def publish_children(family: Family, rows: Sequence[tuple[str, int, str]]) -> None:
+    parent = family.parent
+    run_id = new_lake_id()
+    path = parent.tmp / f"child-{uuid.uuid4().hex[:6]}.parquet"
+    con = duckdb.connect()
+    con.execute("create table kids (item_id varchar, child_no integer, label varchar)")
+    con.executemany("insert into kids values (?, ?, ?)", rows)
+    con.execute(
+        "copy (select item_id, child_no, label, 'fake'::varchar as source_name, "
+        "item_id as source_record_id, 'r1'::varchar as run_id, "
+        "md5(label)::varchar as row_hash from kids) to ? (format parquet)",
+        [str(path)],
+    )
+    con.close()
+    key = f"{parent.root}gold/_runs/{run_id}/{family.child.name}.parquet"
+    parent.lake.put_bytes(key, path.read_bytes())
+    publish_silver(parent.lake, run_id, new_lake_id, parent.root)
+    with connect(parent.settings) as duck:
+        stores = Stores(
+            lake=parent.lake,
+            duck=duck,
+            postgres=parent.db,
+            url=lambda key: lake_url(parent.settings, key),
+            root=parent.root,
+        )
+        Publisher(family.child, stores, parent.spec).publish(
+            allow_mass_delete=True, allow_cold_rewrite=True
+        )
+
+
+def test_a_child_correction_of_a_pruned_parent_comes_back_and_leaves_again(
+    family: Family,
+) -> None:
+    family.parent.seed_exported([("old", 1, "o", OLD), ("new", 2, "n", recent())])
+    family.seed_child("old", 1)
+    family.prune()
+    assert family.children() == []
+
+    publish_children(family, [("old", 1, "c2")])
+
+    assert family.children() == [("old", 1)]
+    with pytest.raises(NotInHistoryError, match=f"foz history {family.child.name}"):
+        family.prune()
+    with connect(family.parent.settings) as duck:
+        HistoryExporter(family.child, family.parent.history_stores(duck)).export()
+    result = family.prune()
+    assert family.children() == []
+    assert result.children[0].orphans == 1

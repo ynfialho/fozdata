@@ -34,9 +34,12 @@ Run it only for a dataset whose Postgres gold is fed by ``foz publish`` alone:
 a Postgres-target ``foz transform`` after a prune re-inserts the pruned rows
 with new row_ids.
 
-After a row is pruned, a later upstream deletion or correction of it reaches
-history but not Postgres, so sync clients that already hold the row never
-receive it.
+After a row is pruned, a later upstream correction or deletion of it comes
+back: ``foz publish`` writes it to Postgres, as a corrected row or a tombstone,
+with a new ``updated_at``, so sync clients that already hold the row receive
+it through the same cursor. A corrected live row is cold again and goes at the
+next prune once ``foz history`` has exported its batch; until then it aborts
+its batch like any row missing from history. A tombstone stays.
 
 A dataset without a hot_window that the registry says is ``pruned_with`` a
 windowed dataset, such as procurement_items, follows its parent: the live rows
@@ -50,10 +53,10 @@ stays, like a parent's. The command locks the child tables as it locks the
 parent's. ``--dry-run`` counts the child rows and how many are in history too.
 
 After the parent rows, the same transactions-per-batch pass removes the orphans
-of every child: live child rows whose join key has no row in the parent table,
-left by a parent pruned before the child followed it or written back by a
-publish. They need the same history proof and the same refusal, and
-``--dry-run`` counts them (``orphans``).
+of every child: live child rows whose join key has no live row in the parent
+table, left by a parent pruned before the child followed it, written back by a
+publish, or whose parent is now a tombstone. They need the same history proof
+and the same refusal, and ``--dry-run`` counts them (``orphans``).
 An orphan goes only when its parent is cold, or deleted, in the latest history
 version and also in the parent's current gold file and committed staging
 batches, by the test ``foz publish`` uses to skip a child (``load_cold_parents``);
@@ -61,13 +64,12 @@ a parent that is hot in the current release is expected back in Postgres.
 One whose parent is hot, or has no history version, stays and is counted in
 ``orphans_kept``.
 
-A publish after a prune brings nothing back: the lake still holds the latest
-version of every pruned key, so an unchanged candidate is not a change, a
-changed one keeps its ``row_id``, and a cold row is written to Postgres only
-when its key is already there. A dataset pruned with a parent is written
-unless its parent is cold in the release being published, or its key is
-already there, so a new or corrected child row of a pruned parent stays out of
-Postgres too.
+A publish after a prune brings back only changes: the lake still holds the
+latest version of every pruned key, so an unchanged candidate is not a change,
+a changed one keeps its ``row_id``, and a new cold key is never written to
+Postgres. The same holds for a dataset pruned with a parent: a new row of a
+cold parent stays out of Postgres, while a correction or deletion of a known
+child row is written and leaves again as an orphan.
 """
 
 import json
@@ -541,7 +543,8 @@ class Pruner:
         )
         query = sql.SQL(
             "select {columns} from {table} c where c.{deleted} is null "
-            "and not exists (select 1 from {parent} p where {matches}) "
+            "and not exists (select 1 from {parent} p where {matches} "
+            "and p.{deleted} is null) "
             "and (c.{row_id} > %s or %s::bigint is null) "
             "order by c.{row_id} limit %s"
         ).format(
