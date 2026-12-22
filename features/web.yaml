@@ -16,7 +16,7 @@
   url: /fornecedor/{sample.supplier_cnpj}
   expect:
     status: 200
-    contains: ["vendeu", "Total vendido ao governo", "Últimos 10 resultados", "Consultar estes dados pela API"]
+    contains: ["vendeu R$", "Total vendido ao governo", "Últimos 10 resultados", "Consultar estes dados pela API"]
     title_contains: ["vendeu R$"]
     description_contains: ["R$"]
     screenshot: true

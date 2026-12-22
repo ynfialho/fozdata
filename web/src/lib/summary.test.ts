@@ -1,7 +1,28 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import type { Award } from "./api";
+import type { Award, SupplierTotals } from "./api";
 import { summarize } from "./summary";
+
+vi.mock("server-only", () => ({}));
+vi.mock("./api", () => ({
+  findCompany: vi.fn(),
+  findSupplierTotals: vi.fn(),
+  listAwards: vi.fn(),
+  listSanctions: vi.fn(),
+}));
+vi.mock("./config", () => ({
+  loadConfig: () => ({
+    siteUrl: "https://foz.example",
+    apiDocsUrl: "https://api.example/docs",
+    alertsUrl: null,
+    showSanctions: false,
+  }),
+}));
+
+const api = await import("./api");
+const { loadProfile, supplierSummary } = await import("./profile");
+
+const SUPPLIER = "11222333000181";
 
 function award(overrides: Partial<Award>): Award {
   return {
@@ -44,5 +65,119 @@ describe("summarize", () => {
 
   it("treats a missing value as zero", () => {
     expect(summarize([award({ total_value: null })], "buyer_cnpj").total).toBe(0);
+  });
+});
+
+function totals(overrides: Partial<SupplierTotals>): SupplierTotals {
+  return {
+    supplier_cnpj: "00000000000191",
+    award_count: 3,
+    awarded_value: "123456.78",
+    first_awarded_at: null,
+    last_awarded_at: null,
+    contract_count: 0,
+    contracted_value: null,
+    first_signed_at: null,
+    last_signed_at: null,
+    ...overrides,
+  };
+}
+
+function page(awards: Award[], hasMore: boolean) {
+  return { data: awards, has_more: hasMore };
+}
+
+describe("supplierSummary", () => {
+  it("takes an exact total from the all-time totals, not from the awards listed", () => {
+    const result = supplierSummary(page([award({ total_value: "10.00" })], true), totals({}));
+    expect(result.summary.total).toBeCloseTo(123456.78);
+    expect(result.totalPartial).toBe(false);
+    expect(result.summary.recent).toHaveLength(1);
+    expect(result.summary.counterparties).toBe(1);
+  });
+
+  it("never shows less than the awards listed when the recorded total lags or is null", () => {
+    const awards = [award({ total_value: "10.00" }), award({ total_value: "5.00", item_no: 2 })];
+    const lagging = supplierSummary(page(awards, false), totals({ awarded_value: "4.00" }));
+    expect(lagging.summary.total).toBeCloseTo(15);
+    expect(lagging.totalPartial).toBe(false);
+    const missing = supplierSummary(page(awards, false), totals({ awarded_value: null }));
+    expect(missing.summary.total).toBeCloseTo(15);
+    expect(missing.totalPartial).toBe(false);
+    const overflowing = supplierSummary(page(awards, true), totals({ awarded_value: "4.00" }));
+    expect(overflowing.summary.total).toBeCloseTo(15);
+    expect(overflowing.totalPartial).toBe(true);
+  });
+
+  it("keeps a recorded total above the listed awards, as after a prune", () => {
+    const result = supplierSummary(
+      page([award({ total_value: "10.00" })], false),
+      totals({ awarded_value: "500.00" }),
+    );
+    expect(result.summary.total).toBeCloseTo(500);
+    expect(result.totalPartial).toBe(false);
+  });
+
+  it("is zero but exact for a supplier whose totals hold no awarded value", () => {
+    const result = supplierSummary(page([], false), totals({ awarded_value: null }));
+    expect(result.summary.total).toBe(0);
+    expect(result.totalPartial).toBe(false);
+  });
+
+  it("falls back to the award sum, partial when more awards exist, without totals", () => {
+    const awards = [award({ total_value: "10.00" }), award({ total_value: "5.00", item_no: 2 })];
+    const whole = supplierSummary(page(awards, false), null);
+    expect(whole.summary.total).toBeCloseTo(15);
+    expect(whole.totalPartial).toBe(false);
+    expect(supplierSummary(page(awards, true), null).totalPartial).toBe(true);
+  });
+});
+
+describe("loadProfile of a supplier", () => {
+  function arrange(awards: Award[], hasMore: boolean) {
+    vi.mocked(api.findCompany).mockResolvedValue({
+      cnpj: SUPPLIER,
+      legal_name: "ACME",
+      trade_name: null,
+      uf: "SP",
+      registration_status_code: null,
+    });
+    vi.mocked(api.listAwards).mockResolvedValue(page(awards, hasMore));
+  }
+
+  it("keeps the total exact and the list partial when the totals exist and awards overflow", async () => {
+    arrange([award({ total_value: "10.00" })], true);
+    vi.mocked(api.findSupplierTotals).mockResolvedValue(totals({}));
+    const profile = await loadProfile("supplier", SUPPLIER);
+    expect(profile?.summary.total).toBeCloseTo(123456.78);
+    expect(profile?.totalPartial).toBe(false);
+    expect(profile?.partial).toBe(true);
+  });
+
+  it("falls back to the award sum when the totals are missing", async () => {
+    arrange([award({ total_value: "10.00" })], true);
+    vi.mocked(api.findSupplierTotals).mockResolvedValue(null);
+    const profile = await loadProfile("supplier", SUPPLIER);
+    expect(profile?.summary.total).toBeCloseTo(10);
+    expect(profile?.totalPartial).toBe(true);
+    expect(profile?.partial).toBe(true);
+  });
+
+  it("falls back to the award sum when the totals lookup fails", async () => {
+    arrange([award({ total_value: "10.00" })], false);
+    vi.mocked(api.findSupplierTotals).mockRejectedValue(new Error("API answered 500"));
+    const profile = await loadProfile("supplier", SUPPLIER);
+    expect(profile?.summary.total).toBeCloseTo(10);
+    expect(profile?.totalPartial).toBe(false);
+    expect(profile?.partial).toBe(false);
+  });
+
+  it("never reads the totals of a buyer", async () => {
+    arrange([award({ total_value: "10.00" })], true);
+    vi.mocked(api.findSupplierTotals).mockClear();
+    const profile = await loadProfile("buyer", SUPPLIER);
+    expect(api.findSupplierTotals).not.toHaveBeenCalled();
+    expect(profile?.totalPartial).toBe(true);
+    expect(profile?.partial).toBe(true);
   });
 });

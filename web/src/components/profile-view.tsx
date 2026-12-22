@@ -2,6 +2,17 @@ import type { Profile, Role } from "@/lib/profile";
 import { ROLES, headline } from "@/lib/profile";
 import { date, maskCnpj, money } from "@/lib/format";
 
+const PARTIAL_TOTAL = " Valores parciais: há mais resultados do que os exibidos.";
+const PARTIAL_LIST =
+  " Há mais resultados do que os exibidos: a contagem e a lista podem estar incompletas.";
+
+function footnote(role: Role, profile: Profile): string {
+  if (profile.totalPartial) {
+    return PARTIAL_TOTAL;
+  }
+  return role === "supplier" && profile.partial ? PARTIAL_LIST : "";
+}
+
 export function ProfileView({ role, profile }: { role: Role; profile: Profile }) {
   const copy = ROLES[role];
   const { summary } = profile;
@@ -23,11 +34,14 @@ export function ProfileView({ role, profile }: { role: Role; profile: Profile })
           <dl>
             <dt>{copy.totalLabel}</dt>
             <dd>
-              {profile.partial ? "mais de " : ""}
+              {profile.totalPartial ? "mais de " : ""}
               {money(summary.total)}
             </dd>
             <dt>{copy.counterpartLabel}</dt>
-            <dd>{summary.counterparties}</dd>
+            <dd>
+              {role === "supplier" && profile.partial ? "pelo menos " : ""}
+              {summary.counterparties}
+            </dd>
           </dl>
         </section>
 
@@ -99,7 +113,7 @@ export function ProfileView({ role, profile }: { role: Role; profile: Profile })
           <p>
             Fonte: Portal Nacional de Contratações Públicas (PNCP) e Receita Federal do Brasil.
             Atualizado diariamente.
-            {profile.partial ? " Valores parciais: há mais resultados do que os exibidos." : ""}
+            {footnote(role, profile)}
           </p>
         </footer>
       </article>
