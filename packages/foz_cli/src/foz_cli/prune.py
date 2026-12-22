@@ -34,9 +34,12 @@ Run it only for a dataset whose Postgres gold is fed by ``foz publish`` alone:
 a Postgres-target ``foz transform`` after a prune re-inserts the pruned rows
 with new row_ids.
 
-After a row is pruned, a later upstream deletion or correction of it reaches
-history but not Postgres, so sync clients that already hold the row never
-receive it.
+After a row is pruned, a later upstream correction or deletion of it comes
+back: ``foz publish`` writes it to Postgres, as a corrected row or a tombstone,
+with a new ``updated_at``, so sync clients that already hold the row receive
+it through the same cursor. A corrected live row is cold again and goes at the
+next prune once ``foz history`` has exported its batch; until then it aborts
+its batch like any row missing from history. A tombstone stays.
 
 A dataset without a hot_window that the registry says is ``pruned_with`` a
 windowed dataset, such as procurement_items, follows its parent: the live rows
@@ -61,13 +64,12 @@ a parent that is hot in the current release is expected back in Postgres.
 One whose parent is hot, or has no history version, stays and is counted in
 ``orphans_kept``.
 
-A publish after a prune brings nothing back: the lake still holds the latest
-version of every pruned key, so an unchanged candidate is not a change, a
-changed one keeps its ``row_id``, and a cold row is written to Postgres only
-when its key is already there. A dataset pruned with a parent is written
-unless its parent is cold in the release being published, or its key is
-already there, so a new or corrected child row of a pruned parent stays out of
-Postgres too.
+A publish after a prune brings back only changes: the lake still holds the
+latest version of every pruned key, so an unchanged candidate is not a change,
+a changed one keeps its ``row_id``, and a new cold key is never written to
+Postgres. The same holds for a dataset pruned with a parent: a new row of a
+cold parent stays out of Postgres, while a correction or deletion of a known
+child row is written and leaves again as an orphan.
 """
 
 import json
