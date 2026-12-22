@@ -771,8 +771,10 @@ ORPHAN_CHILD = (
 
 @pytest.fixture
 def orphan_project(plain_project: Path) -> Path:
-    gold = yaml.safe_load((PROJECT / "models" / "gold" / "schema.yml").read_text())
-    severities = {
+    gold: dict[str, Any] = yaml.safe_load(
+        (PROJECT / "models" / "gold" / "schema.yml").read_text()
+    )
+    severities: set[str] = {
         test["relationships"]["config"]["severity"]
         for model in gold["models"]
         for column in model.get("columns", [])
@@ -783,7 +785,7 @@ def orphan_project(plain_project: Path) -> Path:
     models = plain_project / "models"
     (models / "sample_parent.sql").write_text(ORPHAN_PARENT)
     (models / "sample_child.sql").write_text(ORPHAN_CHILD)
-    schema = {
+    schema: dict[str, Any] = {
         "version": 2,
         "models": [
             {"name": "sample_parent", "columns": [{"name": "id"}]},
@@ -808,7 +810,7 @@ def orphan_project(plain_project: Path) -> Path:
             },
         ],
     }
-    (models / "sample.yml").write_text(yaml.safe_dump(schema))
+    (models / "sample.yml").write_text(json.dumps(schema))
     return plain_project
 
 
