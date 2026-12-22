@@ -691,3 +691,40 @@ def test_the_command_exports_backfills_and_reports(
     unknown = runner.invoke(command, ["nope"])
     assert unknown.exit_code == EXIT_USAGE
     assert "unknown dataset" in unknown.output
+
+
+@pytest.fixture
+def internal(request: pytest.FixtureRequest) -> Iterator[Scene]:
+    for built in build_scene(request, "text"):
+        built.spec = built.spec.model_copy(update={"internal": True})
+        yield built
+
+
+def test_the_command_exports_an_internal_dataset(
+    internal: Scene, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    batch_id = internal.publish([("a", "one", recent()), ("b", "two", recent())])
+    assert batch_id is not None
+    monkeypatch.setenv(PREFIX_VARIABLE, internal.root)
+    registry = DatasetRegistry([internal.spec])
+    assert registry.names() == []
+    tools = HistoryTools(
+        settings=lambda: internal.settings,
+        lake=lambda _: internal.lake,
+        registry=lambda: registry,
+    )
+
+    result = CliRunner().invoke(
+        history_command(connect_postgres, tools), [internal.spec.name]
+    )
+
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.output.strip().splitlines()[-1])
+    assert (document["exported"], document["rows"]) == ([batch_id], TWO)
+    assert internal.history() == [
+        history_key(
+            internal.spec.name,
+            local_month(datetime.now(UTC), zone_of("America/Sao_Paulo")),
+            batch_id,
+        )
+    ]
