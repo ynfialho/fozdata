@@ -591,13 +591,13 @@ def test_backfill_runs_only_for_datasets_a_prune_touches() -> None:
 
 def relationship_severities() -> list[str]:
     document = yaml.safe_load(GOLD_SCHEMA.read_text("utf-8"))
-    severities = []
-    for model in document["models"]:
-        for column in model.get("columns", []):
-            for test in column.get("data_tests", []):
-                if isinstance(test, dict) and "relationships" in test:
-                    severities.append(test["relationships"]["config"]["severity"])
-    return severities
+    return [
+        test["relationships"]["config"]["severity"]
+        for model in document["models"]
+        for column in model.get("columns", [])
+        for test in column.get("data_tests", [])
+        if isinstance(test, dict) and "relationships" in test
+    ]
 
 
 def rendered(template: str, environment: Mapping[str, str]) -> str:
