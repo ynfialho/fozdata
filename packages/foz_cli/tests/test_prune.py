@@ -21,10 +21,11 @@ import pytest
 from click.testing import CliRunner
 from fake_source.database import connect_postgres
 from fake_source.lake import minio_settings
-from foz_cli.history import HistoryExporter, HistoryStores
+from foz_cli.history import HISTORY_STATE, HistoryExporter, HistoryStores
 from foz_cli.main import FozGroup
 from foz_cli.prune import (
     ChildResult,
+    HistoryStateError,
     NotInHistoryError,
     PruneError,
     Pruner,
@@ -300,6 +301,27 @@ def create_table(db: Connection[Any], name: str) -> None:
     )
 
 
+def record_state(db: Connection[Any], name: str) -> None:
+    table = sql.Identifier("gold", HISTORY_STATE)
+    db.execute("create schema if not exists gold")
+    db.execute(
+        sql.SQL(
+            "create table if not exists {} (dataset text primary key, "
+            "complete_through timestamptz)"
+        ).format(table)
+    )
+    db.execute(sql.SQL("insert into {} (dataset) values (%s)").format(table), (name,))
+
+
+def forget_state(db: Connection[Any], name: str) -> None:
+    db.execute(
+        sql.SQL("delete from {} where dataset = %s").format(
+            sql.Identifier("gold", HISTORY_STATE)
+        ),
+        (name,),
+    )
+
+
 def drop_table(db: Connection[Any], name: str) -> None:
     db.execute(sql.SQL("drop table if exists {}").format(sql.Identifier("gold", name)))
     db.execute(
@@ -316,6 +338,7 @@ def build_scene(
     db = request.getfixturevalue("db")
     if table:
         create_table(db, name)
+    record_state(db, name)
     try:
         yield Scene(
             spec=make_spec(name, window),
@@ -327,6 +350,7 @@ def build_scene(
         )
     finally:
         drop_table(db, name)
+        forget_state(db, name)
 
 
 @pytest.fixture
@@ -571,6 +595,45 @@ def test_an_empty_table_prunes_nothing(scene: Scene) -> None:
     result = scene.prune()
 
     assert (result.cold, result.deleted) == (0, 0)
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_dataset_no_backfill_vouched_for_is_refused(
+    scene: Scene, *, dry_run: bool
+) -> None:
+    scene.publish([("old", "o", recent())])
+    scene.export()
+    forget_state(scene.db, scene.spec.name)
+
+    with pytest.raises(HistoryStateError) as caught:
+        scene.prune(dry_run=dry_run, stamp="2030-01-01T12:00:00+00:00")
+
+    assert f"`foz history {scene.spec.name} --backfill`" in str(caught.value)
+    assert scene.ids() == ["old"]
+    scene.backfill()
+    assert scene.prune(stamp="2030-01-01T12:00:00+00:00").deleted == 1
+
+
+def test_a_database_without_the_state_table_is_refused(scene: Scene) -> None:
+    schema = f"s{uuid.uuid4().hex[:12]}"
+
+    class ElsewherePruner(Pruner):
+        def _check_table(self) -> None:
+            self.spec = self.spec.model_copy(update={"table": f"{schema}.rows"})
+
+    with (
+        connect(scene.settings) as duck,
+        pytest.raises(HistoryStateError, match="no backfill has recorded"),
+    ):
+        ElsewherePruner(scene.spec, scene.stores(duck)).prune()
+
+
+def test_an_empty_dataset_is_pruned_after_its_first_backfill(scene: Scene) -> None:
+    forget_state(scene.db, scene.spec.name)
+    scene.candidates([])
+    scene.backfill()
+
+    assert scene.prune().deleted == 0
 
 
 def test_a_missing_table_is_refused(no_table: Scene) -> None:
@@ -1038,12 +1101,14 @@ def family(request: pytest.FixtureRequest) -> Iterator[Family]:
     for parent in build_scene(request, window):
         name = f"c{uuid.uuid4().hex[:12]}"
         create_child_table(parent.db, name)
+        record_state(parent.db, name)
         try:
             yield Family(parent, make_child_spec(name, parent.spec.name))
         finally:
             parent.db.execute(
                 sql.SQL("drop table if exists {}").format(sql.Identifier("gold", name))
             )
+            forget_state(parent.db, name)
 
 
 def seed_family(family: Family) -> None:
@@ -1110,6 +1175,22 @@ def test_a_child_missing_from_history_blocks_the_prune(family: Family) -> None:
     assert "nothing was deleted in this batch" in text
     assert family.parent.ids() == ["new", "old", "older"]
     assert len(family.children()) == len(("old", "older", "new")) * 2 + 1
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_child_no_backfill_vouched_for_blocks_the_prune(
+    family: Family, *, dry_run: bool
+) -> None:
+    seed_family(family)
+    forget_state(family.parent.db, family.child.name)
+
+    with pytest.raises(HistoryStateError) as caught:
+        family.prune(dry_run=dry_run)
+
+    text = str(caught.value)
+    assert f"`foz history {family.child.name} --backfill`" in text
+    assert f"foz history {family.parent.spec.name} " not in text
+    assert family.parent.ids() == ["new", "old", "older"]
 
 
 def test_a_child_changed_after_its_export_blocks_the_prune(family: Family) -> None:
