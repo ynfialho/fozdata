@@ -19,10 +19,6 @@ sampled; its data lives only in dev. `prod` takes no cap. Volume and scale
 problems belong to the prod phase, including a queue day that blocks the daily
 part (see Overlap).
 
-**Engine per environment.** `dev` runs the lake engine
-(`FOZ_JOBS_ENGINE=lake`, see [The pipeline](#the-pipeline)); `prod` still runs
-`postgres`.
-
 **Dev Postgres tuning (not in `environment.toml`).** The dev Postgres volume is
 500 MB. With the default `max_wal_size` of 1 GB, WAL alone filled it during a
 transform (`PANIC: could not write to file "pg_wal/...": No space left on
@@ -44,6 +40,22 @@ To stand up or repair an environment, follow
 [`.claude/playbooks/provision-railway-environment.md`](../.claude/playbooks/provision-railway-environment.md).
 It covers the plan check, provisioning, the token, the first deploy, smoke
 checks, rollback and cost.
+
+## Engine per environment
+
+`dev` runs the lake engine
+(`FOZ_JOBS_ENGINE=lake`, see [The pipeline](#the-pipeline)); `prod` still runs
+`postgres`.
+
+A deploy does not apply manifest variables, and `provision.sh` sets them with
+`--skip-deploys`, so the running deployment keeps the old values. To change the
+engine or `FOZ_DBT_LAKE_ALLOW_EMPTY`, in this order (an older image rejects a
+name it does not know):
+
+1. Wait for the deploy of the commit.
+2. Run `deploy/railway/provision.sh <environment>`.
+3. Run `railway redeploy --service pipeline --environment <environment> --yes`.
+4. Confirm that the next daily run logs `step foz transform --target lake`.
 
 ## Layout
 
@@ -441,6 +453,12 @@ To run a cron job outside its schedule, use *Run now* in the dashboard or the
    `FOZ_DBT_LAKE_ALLOW_EMPTY`, so their transform fails on an empty source. The
    workflow rebuilds every service, so to take another service further back,
    use *Rollback* on that service alone.
+   A dashboard *Rollback* also restores the variables of the old deployment:
+   never use it on `pipeline` for a deployment made before the lake variables
+   were applied, and check that `FOZ_JOBS_ENGINE` is `lake` before `pipeline`
+   runs again. Before running a commit whose `transform/models/sources.yml`
+   lacks a name in `FOZ_DBT_LAKE_ALLOW_EMPTY`, remove that name from the
+   variable, or the transform fails.
 2. **Database:** billing migrations only add tables and columns, so older code
    still runs against a newer schema. Do not restore a Postgres backup or reset
    credentials without a human decision. Those actions are destructive.

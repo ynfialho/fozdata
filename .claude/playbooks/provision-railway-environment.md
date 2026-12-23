@@ -87,7 +87,10 @@ age and nothing else.
      `UPDATE billing.api_keys SET revoked_at = now() WHERE id = <key_id>`. The
      API caches keys for up to 60 seconds.
    Confirm: after 60 seconds, the same `/v1/me` call returns 401.
-8. **Scheduled job.** Start `pipeline` once with *Run now* in the dashboard (or
+8. **Scheduled job.** If `FOZ_JOBS_ENGINE` is `lake` in a new environment, first
+   run `foz transform` (the Postgres target) once against its database, as
+   [Before setting `FOZ_JOBS_ENGINE=lake`](../../deploy/README.md#the-pipeline)
+   says. Start `pipeline` once with *Run now* in the dashboard (or
    the `run-cron` MCP tool). The daily part runs only at `FOZ_JOBS_DAILY_HOUR`.
    To check it outside that hour, set the variable to the current UTC hour for
    one run, then set it back.
@@ -95,7 +98,8 @@ age and nothing else.
    shows the queue's first day: a result line for each queue item. The lake
    bucket then holds a marker `state/pipeline/queue/<source>/<dataset>/<day>`
    for each item loaded. In the daily
-   run it shows one result line per daily item, then `foz transform`. The run
+   run it shows one result line per daily item, then `foz transform` (with
+   `--target lake` on the lake engine). The run
    exits 0, or exits 1 with the failing step named in the log.
 9. **Rollback drill.** Write down the last green commit of the environment. That
    is what you redeploy to roll back (see `deploy/README.md`, Rollback).

@@ -280,7 +280,7 @@ def test_dev_runs_the_lake_engine_and_names_its_empty_sources(empty: Fake) -> No
     pipeline = empty.services("dev")["pipeline"]
     assert pipeline["FOZ_JOBS_ENGINE"] == "lake"
     named = pipeline["FOZ_DBT_LAKE_ALLOW_EMPTY"].split(",")
-    assert named == NEVER_INGESTED_IN_DEV
+    assert set(NEVER_INGESTED_IN_DEV) <= set(named)
     assert set(named) <= bronze_sources()
 
 

@@ -153,6 +153,10 @@ Each step names the file it creates or changes and the command that confirms it.
    `<source>__<dataset>` in `FOZ_DBT_LAKE_ALLOW_EMPTY`. Otherwise the lake
    transform of that environment fails for the empty source.
    Confirm: `uv run pytest tests/test_provision.py -q` exits 0.
+   After the merge, before the next daily run, apply the manifest change to each
+   lake environment: wait for the deploy, run `provision.sh`, then redeploy
+   `pipeline`, in the order of
+   [Engine per environment](../../deploy/README.md#engine-per-environment).
 
 10. Run `scripts/check.sh` and commit the dataset alone: its module, tests,
    cassette, feature map items, the helpers it added and `uv.lock` when a
