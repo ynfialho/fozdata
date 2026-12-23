@@ -1,15 +1,18 @@
 """Fail on lint and type suppressions that the committed allowlist does not cover.
 
-Tracked Python files are read with ``tokenize``, so only real comments count.
-Tracked TypeScript, JavaScript, SQL, shell and YAML files are searched line by
-line for a comment marker followed by a directive. The deliberate violations in
-``tests/test_rules/examples`` are not read.
+Tracked Python files are read with ``tokenize``, so a directive inside a string
+does not count. The semgrep directive is the exception: semgrep honours it on
+any line, so Python source is searched whole for it. Tracked TypeScript,
+JavaScript, SQL, shell and YAML files are searched whole, so a string that
+looks like a directive counts too. The deliberate violations in
+``tests/test_rules/examples`` are not read. The gitleaks inline allow marker is
+refused in every tracked file and cannot be allowlisted.
 
 ``scripts/suppressions.toml`` holds one ``[[suppression]]`` table per file,
-``kind`` and ``code``, with a ``count`` and a one-line ``reason``. The counts
-must match the files exactly, so the list shrinks when a suppression goes away.
-A directive that names no code is never allowed, except for the kinds that
-cannot name one (``CODELESS``).
+``kind`` and ``code``, with a ``count`` and a one-line ``reason``. An entry can
+be added only as a reviewed change to that file (``scripts/check_pr_files.py``
+forces a PR to list it), and stale entries fail. A directive that names no code
+is never allowed, except for the kinds that cannot name one (``CODELESS``).
 
 Usage:
     check_suppressions.py [--root DIR] [--allowlist FILE]
@@ -38,6 +41,8 @@ TEXT_SUFFIXES = frozenset(
     {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
     | {".sql", ".sh", ".yaml", ".yml"}
 )
+GITLEAKS_MARKER = b"gitleaks" + b":allow"
+SEMGREP = "nose" + "m"
 CODELESS = frozenset(
     {
         "pragma: no cover",
@@ -49,7 +54,8 @@ CODELESS = frozenset(
 )
 GIT_MISSING = "git is required to list the tracked files"
 ENTRY_KEYS = frozenset({"file", "kind", "code", "count", "reason"})
-RUFF_CODES = r"[A-Z]+[0-9]+(?:[\s,]+[A-Z]+[0-9]+)*"
+RUFF_CODES = r"(?:[A-Z]+[0-9]+[\s,]*)+"
+JOINED_CODES = re.compile(r"(?:[A-Z]+[0-9]+){2,}")
 NAMES = r"[\w./-]+(?:\s*,\s*[\w./-]+)*"
 
 PYTHON_DIRECTIVES: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -86,14 +92,12 @@ PYTHON_DIRECTIVES: tuple[tuple[str, re.Pattern[str]], ...] = (
         re.compile(r"#\s*pyright\s*:\s*ignore(?!\w)(?:\s*\[(?P<codes>[^\]]*)\])?"),
     ),
     (
-        "nosemgrep",
-        re.compile(
-            rf"(?i:(?<![\w-])nosem(?:grep)?(?!\w))(?:\s*:\s*(?P<codes>{NAMES}))?"
-        ),
-    ),
-    (
         "nosec",
         re.compile(r"#\s*nosec(?!\w)(?:[\s:]+(?P<codes>B\d+(?:[\s,]+B\d+)*))?"),
+    ),
+    (
+        "deptry: ignore",
+        re.compile(r"#\s*deptry\s*:\s*ignore(?!\w)(?:\s*\[(?P<codes>[^\]]*)\])?"),
     ),
     ("pragma: no cover", re.compile(r"(?i:#\s*pragma[:\s]?\s*no\s*cover)")),
     ("pragma: no branch", re.compile(r"(?i:#\s*pragma[:\s]?\s*no\s*branch)")),
@@ -103,29 +107,37 @@ PYRIGHT_RELAXATION = re.compile(
     r"basic|off|standard|\w+=(?:false|none|warning|information)"
 )
 
-MARKER = r"(?://|/\*|--|\#)\s*"
+SEMGREP_DIRECTIVES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        f"{SEMGREP}grep",
+        re.compile(rf"(?i:{SEMGREP}(?:grep)?)(?:\s*:\s*(?P<codes>{NAMES}))?"),
+    ),
+)
+
 TEXT_DIRECTIVES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    *SEMGREP_DIRECTIVES,
     (
         "eslint-disable",
         re.compile(
-            r"(?://|/\*)\s*eslint-disable(?:-next-line|-line)?(?![\w-])"
-            r"(?:[ \t]+(?P<codes>[@\w/-]+(?:\s*,\s*[@\w/-]+)*))?"
+            r"eslint-disable(?:-next-line|-line)?(?![\w-])"
+            r"(?P<codes>(?:(?!--|\*/)[^\n])*)"
         ),
     ),
-    ("@ts-ignore", re.compile(r"(?://|/\*)[\s*]*@ts-ignore\b")),
-    ("@ts-expect-error", re.compile(r"(?://|/\*)[\s*]*@ts-expect-error\b")),
-    ("@ts-nocheck", re.compile(r"(?://|/\*)[\s*]*@ts-nocheck\b")),
+    (
+        "eslint config",
+        re.compile(r"/\*\s*eslint\s(?P<setting>.*?)\*/", re.DOTALL),
+    ),
+    ("@ts-ignore", re.compile(r"@ts-ignore\b")),
+    ("@ts-expect-error", re.compile(r"@ts-expect-error\b")),
+    ("@ts-nocheck", re.compile(r"@ts-nocheck\b")),
     (
         "noqa",
         re.compile(
-            rf"(?i:{MARKER}noqa(?!\w))"
+            r"(?i:(?://|/\*|--|\#)\s*noqa(?!\w))"
             r"(?:\s*:\s*(?P<codes>[\w.=]+(?:\s*,\s*[\w.]+)*))?"
         ),
     ),
-    (
-        "nosemgrep",
-        re.compile(rf"(?i:{MARKER}nosem(?:grep)?(?!\w))(?:\s*:\s*(?P<codes>{NAMES}))?"),
-    ),
+    ("sqlfluff config", re.compile(r"--\s*sqlfluff\s*:(?P<setting>[^\n]*)")),
 )
 
 
@@ -144,13 +156,25 @@ class Found:
     line: int
 
 
+def split_codes(match: re.Match[str]) -> list[str]:
+    groups = match.groupdict()
+    if "setting" in groups:
+        return ["".join(groups["setting"].split())]
+    codes: list[str] = []
+    for code in re.split(r"[\s,]+", groups.get("codes") or ""):
+        if JOINED_CODES.fullmatch(code):
+            codes += re.findall(r"[A-Z]+[0-9]+", code)
+        elif code:
+            codes.append(code)
+    return codes
+
+
 def directives(
     text: str, table: tuple[tuple[str, re.Pattern[str]], ...]
 ) -> Iterator[tuple[str, str]]:
     for kind, pattern in table:
         for match in pattern.finditer(text):
-            codes = match.groupdict().get("codes") or ""
-            for code in [c for c in re.split(r"[\s,]+", codes) if c] or [""]:
+            for code in split_codes(match) or [""]:
                 yield kind, code
 
 
@@ -162,9 +186,19 @@ def pyright_relaxations(comment: str) -> Iterator[tuple[str, str]]:
                 yield "pyright", compact
 
 
+def scan_whole(
+    text: str, name: str, table: tuple[tuple[str, re.Pattern[str]], ...]
+) -> Iterator[Found]:
+    for kind, pattern in table:
+        for match in pattern.finditer(text):
+            line = text.count("\n", 0, match.start()) + 1
+            for code in split_codes(match) or [""]:
+                yield Found(Key(name, kind, code), line)
+
+
 def scan_python(path: Path, name: str) -> Iterator[Found]:
-    source = io.StringIO(read_source(path))
-    for token in tokenize.generate_tokens(source.readline):
+    text = read_source(path)
+    for token in tokenize.generate_tokens(io.StringIO(text).readline):
         if token.type != tokenize.COMMENT:
             continue
         for kind, code in (
@@ -172,13 +206,23 @@ def scan_python(path: Path, name: str) -> Iterator[Found]:
             *pyright_relaxations(token.string),
         ):
             yield Found(Key(name, kind, code), token.start[0])
+    yield from scan_whole(text, name, SEMGREP_DIRECTIVES)
 
 
 def scan_text(path: Path, name: str) -> Iterator[Found]:
     text = path.read_text(encoding="utf-8", errors="replace")
-    for line, content in enumerate(text.splitlines(), start=1):
-        for kind, code in directives(content, TEXT_DIRECTIVES):
-            yield Found(Key(name, kind, code), line)
+    yield from scan_whole(text, name, TEXT_DIRECTIVES)
+
+
+def gitleaks_markers(path: Path, name: str) -> Iterator[str]:
+    if path.is_symlink() or not path.is_file():
+        return
+    for line, content in enumerate(path.read_bytes().split(b"\n"), start=1):
+        if GITLEAKS_MARKER in content:
+            yield (
+                f"{name}:{line}: {GITLEAKS_MARKER.decode()} is never allowed; "
+                "remove the secret or the marker"
+            )
 
 
 def tracked_files(root: Path) -> list[str]:
@@ -195,7 +239,7 @@ def tracked_files(root: Path) -> list[str]:
         sys.stderr.write(result.stderr.decode(errors="replace"))
         raise SystemExit(result.returncode)
     names = result.stdout.decode().split("\0")
-    return sorted({name for name in names if name and not name.startswith(EXCLUDED)})
+    return sorted({name for name in names if name})
 
 
 def scan(root: Path) -> tuple[dict[Key, list[int]], list[str]]:
@@ -203,8 +247,13 @@ def scan(root: Path) -> tuple[dict[Key, list[int]], list[str]]:
     problems: list[str] = []
     for name in tracked_files(root):
         path = root / name
+        problems.extend(gitleaks_markers(path, name))
         suffix = path.suffix
-        if suffix not in PYTHON_SUFFIXES | TEXT_SUFFIXES or not path.is_file():
+        if (
+            name.startswith(EXCLUDED)
+            or suffix not in PYTHON_SUFFIXES | TEXT_SUFFIXES
+            or not path.is_file()
+        ):
             continue
         scanner = scan_python if suffix in PYTHON_SUFFIXES else scan_text
         try:

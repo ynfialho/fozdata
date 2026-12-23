@@ -10,6 +10,8 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "check_suppressions.py"
 GIT = shutil.which("git") or "git"
+SEM = "nose" + "mgrep"
+LEAK = "gitleaks" + ":allow"
 
 
 def entry(file: str, kind: str, code: str = "", count: int = 1) -> str:
@@ -96,8 +98,9 @@ def test_a_stale_entry_fails(
         ("# ruff: noqa", "file noqa"),
         ("# type: ignore", "type: ignore"),
         ("# pyright: ignore", "pyright: ignore"),
-        ("# nosemgrep", "nosemgrep"),
+        (f"# {SEM}", SEM),
         ("# nosec", "nosec"),
+        ("# deptry: ignore", "deptry: ignore"),
     ],
 )
 def test_a_bare_directive_is_never_allowed(
@@ -126,7 +129,8 @@ def test_an_entry_cannot_allow_a_bare_directive(tmp_path: Path) -> None:
         ("# ruff: disable[E501]", "ruff: disable E501"),
         ("# ruff: file-ignore[E501]", "ruff: file-ignore E501"),
         ("# isort: skip_file", "isort skip_file"),
-        ("# nosemgrep: some-rule", "nosemgrep some-rule"),
+        (f"# {SEM}: some-rule", f"{SEM} some-rule"),
+        ("# deptry: ignore[DEP002]", "deptry: ignore DEP002"),
         ("# nosec B603", "nosec B603"),
         ("# pragma: no cover", "pragma: no cover"),
         ("# pragma: no branch", "pragma: no branch"),
@@ -152,7 +156,7 @@ def test_chained_directives_are_each_counted(tmp_path: Path) -> None:
 def test_strings_and_stricter_settings_are_not_counted(tmp_path: Path) -> None:
     source = (
         "# pyright: strict\n"
-        'x = "# noqa: F401  # type: ignore  # nosemgrep"\n'
+        'x = "# noqa: F401  # type: ignore  # nosec"\n'
         '"""# pragma: no cover"""\n'
     )
     result = check(tmp_path, {"a.py": source})
@@ -169,8 +173,23 @@ def test_strings_and_stricter_settings_are_not_counted(tmp_path: Path) -> None:
         ("a.mjs", "/* @ts-nocheck */", "@ts-nocheck"),
         ("a.sql", "select 1 -- noqa: LT01", "noqa LT01"),
         ("a.sql", "select 1 --noqa", "bare noqa"),
-        ("a.sh", "x=1 # nosemgrep: some-rule", "nosemgrep some-rule"),
-        ("a.yml", "a: 1 # nosemgrep", "bare nosemgrep"),
+        ("a.sh", f"x=1 # {SEM}: some-rule", f"{SEM} some-rule"),
+        ("a.yml", f"a: 1 # {SEM}", f"bare {SEM}"),
+        ("a.ts", f"const a = 1; // reason, {SEM}", f"bare {SEM}"),
+        ("a.sql", f"select '{SEM}'", f"bare {SEM}"),
+        ("a.ts", "// eslint-disable -- legacy file", "bare eslint-disable"),
+        (
+            "a.ts",
+            "// eslint-disable-line no-console -- why",
+            "eslint-disable no-console is not in",
+        ),
+        ("a.ts", '/* eslint no-console: "off" */', 'eslint config no-console:"off"'),
+        (
+            "a.sql",
+            "-- sqlfluff:exclude_rules:LT01",
+            "sqlfluff config exclude_rules:LT01",
+        ),
+        ("a.sql", "--sqlfluff:max_line_length:200", "sqlfluff config max_line_length"),
     ],
 )
 def test_other_source_files_are_searched(
@@ -179,6 +198,51 @@ def test_other_source_files_are_searched(
     result = check(tmp_path, {name: f"{line}\n"})
     assert result.returncode == 1
     assert problem in result.stderr
+
+
+def test_a_semgrep_directive_in_a_python_string_counts(tmp_path: Path) -> None:
+    result = check(tmp_path, {"a.py": f'y = 1\nx = "{SEM}: some-rule"\n'})
+    assert result.returncode == 1
+    assert f"a.py:2: {SEM} some-rule is not in the allowlist" in result.stderr
+
+
+@pytest.mark.parametrize("comment", ["# noqa: F401F841", "# ruff: noqa: F401F841"])
+def test_joined_codes_are_each_counted(tmp_path: Path, comment: str) -> None:
+    result = check(tmp_path, {"a.py": f"x = 1  {comment}\n"})
+    assert result.returncode == 1
+    assert "noqa F401 is not in the allowlist" in result.stderr
+    assert "noqa F841 is not in the allowlist" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("source", "problem"),
+    [
+        (
+            "x\n/*\n eslint-disable no-console\n*/\n",
+            "a.ts:3: eslint-disable no-console",
+        ),
+        ("x\n/*\n * text\n * @ts-ignore\n */\n", "a.ts:4: @ts-ignore"),
+        ('x\n/* eslint\n no-console: "off"\n*/\n', "a.ts:2: eslint config"),
+    ],
+)
+def test_directives_in_multi_line_blocks_are_found(
+    tmp_path: Path, source: str, problem: str
+) -> None:
+    result = check(tmp_path, {"a.ts": source})
+    assert result.returncode == 1
+    assert problem in result.stderr
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["a.md", "a.toml", "Dockerfile", ".env.example", "tests/test_rules/examples/a.py"],
+)
+def test_the_gitleaks_marker_is_refused_in_any_tracked_file(
+    tmp_path: Path, name: str
+) -> None:
+    result = check(tmp_path, {name: f"a\nkey = 1 # {LEAK}\n"})
+    assert result.returncode == 1
+    assert f"{name}:2: {LEAK} is never allowed" in result.stderr
 
 
 def test_rule_examples_and_untracked_files_are_skipped(tmp_path: Path) -> None:
