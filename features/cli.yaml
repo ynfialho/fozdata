@@ -80,6 +80,7 @@
     - foz transform --target lake
     - foz publish procurements
     - foz history procurements --backfill
+    - foz history procurement_items --backfill
     - foz prune procurements --dry-run
     - foz prune procurements
   expect:

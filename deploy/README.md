@@ -116,7 +116,13 @@ daily part changes after the loads: every `foz load` also passes `--parquet`
    Every successful backfill, with or without rows to write, stores in
    `gold._foz_history_state` (`dataset`, `complete_through`) the `updated_at` up
    to which history holds every version. The value never goes back. It is null
-   while history has no version, as for an empty dataset.
+   while history has no version, as for an empty dataset. It holds only where
+   `foz publish` alone feeds Postgres, as for a prune: a Postgres-target
+   `foz transform` that commits during or after a backfill can add rows stamped
+   at or below it. The row is per database and assumes one lake. After a
+   backfill with `FOZ_DBT_LAKE_PREFIX`, or against a replaced bucket, on a
+   database that also serves another lake, the value does not apply to that
+   lake: delete the dataset's row and backfill again.
 3. `foz snapshot <dataset> --delta` for each redistributable dataset.
 4. For each dataset with a `hot_window`, `foz prune <dataset>`. A prune needs
    the history of every dataset pruned with it, so it comes after all the
@@ -142,8 +148,10 @@ someone reruns it by hand:
   window, already pruned or never hot) than 5% of the live keys and more than
   1,000 rows stops the publish. This happens when a change rewrites every
   version, such as a new gold column. If the rewrite is expected, run
-  `foz publish <dataset> --allow-cold-rewrite`, then `foz history <dataset>`
-  and `foz prune <dataset>`, which take the rows out of Postgres again.
+  `foz publish <dataset> --allow-cold-rewrite`, then `foz history <dataset>`,
+  `foz history <dataset> --backfill` and `foz prune <dataset>`, which take the
+  rows out of Postgres again. The prune also needs a backfill of each dataset
+  pruned with it, if none has run on this database yet.
 
 Each guard names its own flag in the one-line error. The cold-rewrite guard
 does not count deletions, so a run that trips both asks for

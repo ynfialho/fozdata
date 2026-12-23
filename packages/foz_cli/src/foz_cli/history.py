@@ -38,6 +38,13 @@ runs stays above it, also when the backfill copied some of its rows. The value
 is stored on every run, with or without missing versions, and never goes back.
 It is null while history has no version to vouch for, as for an empty dataset;
 the row itself says that a backfill succeeded, which ``foz prune`` requires.
+
+The value holds only where ``foz publish`` alone feeds Postgres, the condition
+``foz prune`` has too: a Postgres-target ``foz transform`` that commits during or
+after a backfill can add rows stamped at or below it. The row is per database and
+assumes one lake. A backfill with ``FOZ_DBT_LAKE_PREFIX``, or against a replaced
+bucket, on a database that also serves another lake leaves a value that does not
+apply to that lake and never goes back: delete the row and backfill again.
 """
 
 import json
