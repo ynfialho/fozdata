@@ -59,6 +59,9 @@ uv run sqlfluff lint transform/
 echo "==> no comments"
 uv run python scripts/check_no_comments.py
 
+echo "==> suppression allowlist"
+uv run python scripts/check_suppressions.py
+
 echo "==> web lint and types"
 if command -v pnpm >/dev/null 2>&1; then
   pnpm --dir web install --frozen-lockfile --silent
@@ -103,9 +106,9 @@ fi
 echo "==> gitleaks"
 if command -v gitleaks >/dev/null 2>&1; then
   if [[ "$fast" -eq 1 ]]; then
-    gitleaks git --pre-commit --staged --redact --no-banner .
+    gitleaks git --ignore-gitleaks-allow --pre-commit --staged --redact --no-banner .
   else
-    gitleaks git --redact --no-banner .
+    gitleaks git --ignore-gitleaks-allow --redact --no-banner .
   fi
 elif [[ "${CI:-}" == "true" ]]; then
   echo "gitleaks is required in CI but was not found" >&2
