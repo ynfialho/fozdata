@@ -14,9 +14,10 @@ override (`[environments.dev.services.pipeline.variables]` in
 recent day and sets `FOZ_JOBS_MAX_RECORDS=500`. With that cap every
 `foz ingest` passes `--max-records 500`, so each partition is completed with at
 most 500 records. Every component still runs end to end: ingest, load,
-transform and snapshot. A sampled partition stays sampled; its data lives only
-in dev. `prod` takes no cap. Volume and scale problems belong to the prod
-phase, including a queue day that blocks the daily part (see Overlap).
+transform, publish, history, prune and snapshot. A sampled partition stays
+sampled; its data lives only in dev. `prod` takes no cap. Volume and scale
+problems belong to the prod phase, including a queue day that blocks the daily
+part (see Overlap).
 
 **Dev Postgres tuning (not in `environment.toml`).** The dev Postgres volume is
 500 MB. With the default `max_wal_size` of 1 GB, WAL alone filled it during a
@@ -40,6 +41,22 @@ To stand up or repair an environment, follow
 It covers the plan check, provisioning, the token, the first deploy, smoke
 checks, rollback and cost.
 
+## Engine per environment
+
+`dev` runs the lake engine
+(`FOZ_JOBS_ENGINE=lake`, see [The pipeline](#the-pipeline)); `prod` still runs
+`postgres`.
+
+A deploy does not apply manifest variables, and `provision.sh` sets them with
+`--skip-deploys`, so the running deployment keeps the old values. To change the
+engine or `FOZ_DBT_LAKE_ALLOW_EMPTY`, in this order (an older image rejects a
+name it does not know):
+
+1. Wait for the deploy of the commit.
+2. Run `deploy/railway/provision.sh <environment>`.
+3. Run `railway redeploy --service pipeline --environment <environment> --yes`.
+4. Confirm that the next daily run logs `step foz transform --target lake`.
+
 ## Layout
 
 | Service        | Kind      | Image             | Schedule (UTC)   | What it runs |
@@ -47,7 +64,7 @@ checks, rollback and cost.
 | `api`          | web       | `Dockerfile.api`  | always on        | `uvicorn foz_api.http.health:create_served_app`; health check `GET /healthz` |
 | `web`          | web       | `Dockerfile.web`  | always on        | the portal (`next build` with `output: "standalone"`, run by `node server.js`); health check `GET /robots.txt` |
 | `pipeline`     | cron      | `Dockerfile.jobs` | `0 * * * *`      | `deploy/railway/pipeline/pipeline.py`: the daily part at `FOZ_JOBS_DAILY_HOUR`, then the queue, every hour |
-| `Postgres`     | database  | Railway template  |                  | bronze, silver, gold and `billing` |
+| `Postgres`     | database  | Railway template  |                  | bronze, silver (`postgres` engine only), gold and `billing` |
 | `Redis`        | database  | Railway template  |                  | rate limits, metering counters and the export queue (Valkey-compatible) |
 | `lake`         | bucket    | Railway bucket    |                  | the lake, snapshots and exports |
 
@@ -125,13 +142,49 @@ Each guard names its own flag in the one-line error. The cold-rewrite guard
 does not count deletions, so a run that trips both asks for
 `--allow-mass-delete` first.
 
-Before setting `FOZ_JOBS_ENGINE=lake` on an environment (tracked on FOZ-36):
+Under `lake`, every load still writes Postgres `bronze` (and the Parquet copy),
+while the Postgres `silver` schema is no longer written or read: silver lives in
+the lake. Postgres gold is fed by `foz publish` alone.
 
-- Every bronze source listed in `transform/models/sources.yml` must have Parquet in the lake.
-  Otherwise the bronze-views step of `foz transform --target lake` fails.
+**Empty sources:** the bronze-views step of `foz transform --target lake` fails
+for a bronze source in `transform/models/sources.yml` with no Parquet in the
+lake. `FOZ_DBT_LAKE_ALLOW_EMPTY` names the sources an environment never
+ingests, as a comma-separated list of bronze table names; those read as empty
+while they have no files, and a name that is no declared bronze source fails the
+run. `dev` lists `receita_cnpj__companies,receita_cnpj__establishments`; every
+other source must have files. `true` allows every source and is only for tests.
+
+**Before setting `FOZ_JOBS_ENGINE=lake`** on an environment:
+
+- Every bronze source not listed in `FOZ_DBT_LAKE_ALLOW_EMPTY` must have Parquet
+  in the lake.
 - Every partition already in Postgres bronze must have Parquet too. Otherwise
   the first publish reads the missing keys as deletions, or aborts on the
   mass-delete guard.
+- Every gold table in the registry, internal ones included, must already exist
+  in Postgres. The lake chain never creates one: `foz publish` aborts for a
+  missing table. In a new environment, run `foz transform` (the Postgres target)
+  once before its first lake run.
+
+**A new dataset on a lake environment:** do not run a plain `foz transform` on a
+pruned database. Create only the new gold table, with its silver parents, before
+the dataset's first publish:
+
+```sh
+foz transform --select +<new_gold_model>
+```
+
+Keep the `+`: it rebuilds in Postgres the silver tables the model reads, from
+Postgres bronze. No other gold table is written, as long as gold models read
+only silver (true today). Never select an existing gold model this way, and add
+no `--full-refresh`. A `relationships` test of the new model against a pruned
+parent can fail the command after the table is built. The silver tables take
+Postgres disk.
+
+**No way back after a prune:** once `foz prune` has deleted rows from a database,
+do not set `FOZ_JOBS_ENGINE` back to `postgres` there, and do not run a
+Postgres-target `foz transform` on it. It would re-insert the pruned rows with
+new `row_id` values.
 
 **Queue:** in every run. It is for datasets that cannot keep up with one day per
 day.
@@ -188,7 +241,8 @@ foz load pncp procurements --since <day>
 **Receita CNPJ** (`receita_cnpj:companies receita_cnpj:establishments`) is in
 the prod `FOZ_JOBS_DAILY`. Its partitions are monthly, so the daily part skips
 them once they are complete. It is kept out of dev: its bronze and gold tables
-take tens of GB.
+take tens of GB. Under the lake engine its two bronze sources are named in
+`FOZ_DBT_LAKE_ALLOW_EMPTY`.
 
 ## Variables
 
@@ -199,7 +253,8 @@ take tens of GB.
   (`${{Postgres.DATABASE_URL}}`, `${{lake.BUCKET}}`);
 - the secrets, by name only;
 - per-environment overrides. Prod adds Receita CNPJ to `FOZ_JOBS_DAILY`; dev
-  does not.
+  does not. Dev sets `FOZ_JOBS_ENGINE=lake` and
+  `FOZ_DBT_LAKE_ALLOW_EMPTY`.
 
 `deploy/railway/provision.sh [--dry-run] [--secrets-stdin] <environment>` makes Railway match the
 manifest:
@@ -391,13 +446,28 @@ To run a cron job outside its schedule, use *Run now* in the dashboard or the
    from that commit. For a faster rollback of one service, open its previous
    deployment in the dashboard and choose *Rollback*. That reuses the old image
    and keeps the old settings.
+   On a lake environment, never roll `pipeline` back past the `FOZ-36` change,
+   by either way. Commits before 309c173 ignore `FOZ_JOBS_ENGINE` and run the
+   Postgres transform, which re-inserts pruned rows with new `row_id` values.
+   Commits from 309c173 up to `FOZ-36` do not read the list in
+   `FOZ_DBT_LAKE_ALLOW_EMPTY`, so their transform fails on an empty source. The
+   workflow rebuilds every service, so to take another service further back,
+   use *Rollback* on that service alone.
+   A dashboard *Rollback* also restores the variables of the old deployment:
+   never use it on `pipeline` for a deployment made before the lake variables
+   were applied, and check that `FOZ_JOBS_ENGINE` is `lake` before `pipeline`
+   runs again. Before running a commit whose `transform/models/sources.yml`
+   lacks a name in `FOZ_DBT_LAKE_ALLOW_EMPTY`, remove that name from the
+   variable, or the transform fails.
 2. **Database:** billing migrations only add tables and columns, so older code
    still runs against a newer schema. Do not restore a Postgres backup or reset
    credentials without a human decision. Those actions are destructive.
 3. **Gold tables:** after a bad transform, roll `pipeline` back to the good
-   commit and run it now. That reruns `foz transform` from the good commit.
-   Only a `--full-refresh` renumbers `row_id`. After one, clients must resync
-   from a snapshot.
+   commit (on a lake environment, not past `FOZ-36`, see step 1) and run it now. That reruns the transform from the good commit; the
+   lake engine then publishes it to Postgres. Under the `postgres` engine, only a
+   `--full-refresh` renumbers `row_id`, and clients must then resync from a
+   snapshot. Never switch a pruned database from `lake` back to `postgres` as a
+   rollback (see [The pipeline](#the-pipeline)).
 4. **Portal:** `web` is stateless. Roll it back like any service: re-run the
    workflow with the last good `ref`, or choose *Rollback* on its previous
    deployment in the dashboard. To take the portal offline without touching the

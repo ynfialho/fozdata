@@ -8,19 +8,23 @@ With ``--target lake`` dbt runs on DuckDB instead and reads the bronze Parquet
 files in the lake bucket; Postgres is not touched. The ``lake`` profile output
 reads FOZ_DBT_LAKE_* variables, which this command derives from the FOZ_LAKE_*
 settings. FOZ_DBT_LAKE_PREFIX (a key prefix inside the bucket) and
-FOZ_DBT_LAKE_ALLOW_EMPTY (true lets a bronze source with no files read as
-empty instead of failing the run) are test-isolation knobs read straight from
-the environment, not settings; production leaves both unset. What dbt builds
-is kept in the DuckDB file FOZ_LAKE_DUCKDB_PATH, ``target/lake.duckdb`` of the
-dbt project by default; ``:memory:`` is refused. On the lake target dbt first runs the
+FOZ_DBT_LAKE_ALLOW_EMPTY are read straight from the environment, not settings.
+The prefix is a test-isolation knob that deployments leave unset. A bronze
+source with no files fails the run unless FOZ_DBT_LAKE_ALLOW_EMPTY lets it read
+as empty. A deployment may set it to a comma-separated list of bronze table
+names, such as ``receita_cnpj__companies``, for the sources it never ingests; a
+name that is no declared bronze source fails the run. ``true`` lets every
+source be empty and is only for test isolation. What dbt builds is kept in the
+DuckDB file FOZ_LAKE_DUCKDB_PATH, ``target/lake.duckdb`` of the dbt project by
+default; ``:memory:`` is refused. On the lake target dbt first runs the
 ``create_lake_bronze_views`` operation, which points each bronze source at the
 latest file of every partition, and then builds only the models tagged
-``lake``, since the others are still written for Postgres. A ``--select``
-that matches no lake model fails the command. A selection that keeps a gold
-model also builds every lake model that model reads (``+<model>``), so gold is
-never built from silver another run wrote. dbt never installs an
-extension: httpfs must already be in the extension directory, as
-``python -m foz_lake.duckdb_extensions`` leaves it.
+``lake``, since the others are still written for Postgres. A ``--select`` that
+matches no lake model fails the command. A selection that keeps a gold model
+also builds every lake model that model reads (``+<model>``), so gold is never
+built from silver another run wrote. dbt never installs an extension: httpfs
+must already be in the extension directory, as ``python -m
+foz_lake.duckdb_extensions`` leaves it.
 
 Each lake run gets a run id (a ULID), passed to dbt as FOZ_DBT_LAKE_RUN_ID,
 and its models write under ``silver/_runs/<run_id>/`` and, for the gold
@@ -555,8 +559,10 @@ def transform_command(
         help=(
             "default builds in Postgres; lake runs dbt on DuckDB over the bucket "
             "and builds only the models tagged lake, narrowed by --select, which "
-            "must match one. The environment variables FOZ_DBT_LAKE_PREFIX and "
-            "FOZ_DBT_LAKE_ALLOW_EMPTY are test-isolation knobs, not settings."
+            "must match one. A bronze source with no files fails the run unless "
+            "FOZ_DBT_LAKE_ALLOW_EMPTY names it in a comma-separated list; true "
+            "allows every source and, like FOZ_DBT_LAKE_PREFIX, is only for test "
+            "isolation."
         ),
     )
     def transform(

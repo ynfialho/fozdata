@@ -69,6 +69,9 @@ retired = ["ingest-queue"]
 FOZ_JOBS_LOOKBACK_DAYS = "2"
 FOZ_JOBS_MAX_RECORDS = "500"
 FOZ_JOBS_QUEUE_SINCE = "2026-12-19"
+FOZ_JOBS_ENGINE = "lake"
+# Dev never ingests Receita CNPJ; any other source without Parquet fails the run.
+FOZ_DBT_LAKE_ALLOW_EMPTY = "receita_cnpj__companies,receita_cnpj__establishments"
 
 [environments.prod.services.pipeline.variables]
 FOZ_JOBS_DAILY = "pncp:procurements pncp:contracts receita_cnpj:companies receita_cnpj:establishments"

@@ -58,6 +58,11 @@ Each step names the file it changes and the command that confirms it.
    `GET /v1/datasets/<dataset>?limit=1000`, then `&cursor=<next_cursor>` until
    `has_more` is false. Every row has `updated_at`, `row_id` and `deleted_at`.
    Confirm: `uv run pytest packages/foz_api -q` exits 0.
+6. After the merge, on each lake environment (`FOZ_JOBS_ENGINE=lake`), create
+   the gold table before its first publish with
+   `foz transform --select +<dataset>`, following
+   [A new dataset on a lake environment](../../deploy/README.md#the-pipeline).
+   Confirm: the command exits 0 against that environment's database.
 
 Example of step 4 with the fictitious params:
 

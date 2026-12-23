@@ -730,6 +730,66 @@ def test_a_source_without_files_fails_the_run_naming_the_location(
     assert "FOZ_DBT_LAKE_ALLOW_EMPTY" in output
 
 
+def bronze_tables() -> list[str]:
+    return sorted(
+        table_name(source.name, dataset.name)
+        for source in load_registry().sources.values()
+        for dataset in source.datasets
+    )
+
+
+def test_a_listed_source_may_be_empty_and_one_with_files_is_still_read(
+    parquet: BronzeParquet,
+    plain_project: Path,
+    lake_run: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    write_run(parquet, "2026-12-01", "RUN0001", ['{"a":1}', '{"a":2}'])
+    listed = " , ".join(bronze_tables())
+    monkeypatch.setenv("FOZ_DBT_LAKE_ALLOW_EMPTY", f" {listed}, ")
+    assert lake_run(plain_project) == 0
+    views = dict(
+        built(
+            tmp_path / "lake.duckdb",
+            "SELECT view_name, sql FROM duckdb_views() WHERE schema_name = 'bronze'",
+        )
+    )
+    assert "RUN0001.parquet" in views[TABLE]
+    assert "read_parquet" not in views[EMPTY_TABLE]
+
+
+def test_a_source_without_files_that_is_not_listed_still_fails(
+    parquet: BronzeParquet,
+    plain_project: Path,
+    lake_run: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    write_run(parquet, "2026-12-01", "RUN0001", ['{"a":1}'])
+    listed = [name for name in bronze_tables() if name not in {TABLE, EMPTY_TABLE}]
+    monkeypatch.setenv("FOZ_DBT_LAKE_ALLOW_EMPTY", ",".join(listed))
+    assert lake_run(plain_project) != 0
+    output = capfd.readouterr().out
+    assert "no bronze Parquet files at" in output
+    assert f"for source {EMPTY_TABLE}" in output
+
+
+def test_a_listed_name_that_is_no_bronze_source_fails_the_run(
+    parquet: BronzeParquet,
+    plain_project: Path,
+    lake_run: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    write_run(parquet, "2026-12-01", "RUN0001", ['{"a":1}'])
+    listed = ",".join([*bronze_tables(), "receita_cnpj__compnies"])
+    monkeypatch.setenv("FOZ_DBT_LAKE_ALLOW_EMPTY", listed)
+    assert lake_run(plain_project) != 0
+    output = capfd.readouterr().out
+    assert "names no bronze source: receita_cnpj__compnies" in output
+
+
 def test_a_selection_without_lake_models_fails_the_real_command(
     plain_project: Path, lake_run: Callable[..., int]
 ) -> None:
