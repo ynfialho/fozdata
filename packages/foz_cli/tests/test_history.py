@@ -7,9 +7,9 @@ or batch records.
 
 import json
 import uuid
-from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -20,6 +20,7 @@ from click.testing import CliRunner
 from fake_source.database import connect_postgres
 from fake_source.lake import minio_settings
 from foz_cli.history import (
+    HISTORY_STATE,
     HistoryError,
     HistoryExporter,
     HistoryResult,
@@ -162,6 +163,25 @@ class Scene:
         with connect(self.settings) as duck:
             return HistoryExporter(self.spec, self.stores(duck)).backfill(self.db)
 
+    def through(self) -> list[datetime | None]:
+        table = sql.Identifier("gold", HISTORY_STATE)
+        known = self.db.execute("select to_regclass(%s)", (f"gold.{HISTORY_STATE}",))
+        if known.fetchone() == (None,):
+            return []
+        found = self.db.execute(
+            sql.SQL("select complete_through from {} where dataset = %s").format(table),
+            (self.spec.name,),
+        )
+        return [row[0] for row in found]
+
+    def stamp(self, item_id: str) -> datetime:
+        found = self.db.execute(
+            sql.SQL("select updated_at from {} where item_id = %s").format(self.table),
+            (item_id,),
+        ).fetchone()
+        assert found is not None
+        return found[0]
+
     def history(self) -> list[str]:
         return history_keys(self.lake, self.spec.name, self.root)
 
@@ -267,6 +287,15 @@ def create_table(
 
 
 def drop_table(db: Connection[Any], name: str) -> None:
+    if db.execute("select to_regclass(%s)", (f"gold.{HISTORY_STATE}",)).fetchone() != (
+        None,
+    ):
+        db.execute(
+            sql.SQL("delete from {} where dataset = %s").format(
+                sql.Identifier("gold", HISTORY_STATE)
+            ),
+            (name,),
+        )
     db.execute(sql.SQL("drop table if exists {}").format(sql.Identifier("gold", name)))
     db.execute(
         sql.SQL("drop sequence if exists {}").format(
@@ -614,6 +643,150 @@ def test_backfill_of_an_empty_table_writes_nothing(scene: Scene) -> None:
 
     assert (result.exported, result.rows) == ((), 0)
     assert scene.history() == []
+
+
+def test_only_a_backfill_records_how_far_history_is_complete(scene: Scene) -> None:
+    scene.publish([("a", "one", recent())])
+    scene.export()
+    assert scene.through() == []
+
+    result = scene.backfill()
+
+    assert result.rows == 0
+    assert scene.through() == [scene.stamp("a")]
+    assert result.complete_through is not None
+    assert datetime.fromisoformat(result.complete_through) == scene.stamp("a")
+
+
+def test_the_watermark_covers_rows_the_backfill_wrote(scene: Scene) -> None:
+    scene.candidates([])
+    scene.seed("a", 1, "one")
+
+    assert scene.backfill().rows == 1
+
+    assert scene.through() == [scene.stamp("a")]
+
+
+def test_the_watermark_advances_with_each_exported_batch(scene: Scene) -> None:
+    scene.publish([("a", "one", recent())])
+    scene.export()
+    scene.backfill()
+    first = scene.stamp("a")
+    scene.publish([("a", "two", recent())])
+    scene.export()
+    assert scene.through() == [first]
+
+    scene.backfill()
+    assert scene.through() == [scene.stamp("a")]
+    assert scene.stamp("a") > first
+    scene.backfill()
+    assert scene.through() == [scene.stamp("a")]
+
+
+def test_the_watermark_stays_below_a_batch_not_exported(scene: Scene) -> None:
+    scene.publish([("a", "one", recent())])
+    scene.export()
+    first = scene.stamp("a")
+    scene.publish([("a", "one", recent()), ("b", "two", recent())])
+    scene.seed("late", 50, "after the batch")
+    assert scene.stamp("late") > scene.stamp("b")
+
+    assert scene.backfill().rows == 1
+    assert scene.through() == [first]
+
+    scene.export()
+    scene.backfill()
+    assert scene.through() == [scene.stamp("late")]
+
+
+def test_an_abandoned_batch_does_not_hold_the_watermark(scene: Scene) -> None:
+    scene.publish([("a", "one", recent())])
+    scene.export()
+    scene.put_staged(datetime(2020, 1, 1, tzinfo=UTC), status=ABANDONED)
+
+    scene.backfill()
+
+    assert scene.through() == [scene.stamp("a")]
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_batch_committed_during_the_backfill_stays_above_the_watermark(
+    scene: Scene, *, recorded: bool
+) -> None:
+    scene.publish([("a", "one", recent())])
+    scene.export()
+    first = scene.stamp("a")
+    stamps: list[datetime] = []
+
+    class Interrupted(HistoryExporter):
+        def _load_versions(self) -> None:
+            super()._load_versions()
+            scene.seed("b", TWO, "two")
+            stamps.append(scene.stamp("b"))
+            scene.put_staged(stamps[0], status=COMMITTED if recorded else None)
+
+    with connect(scene.settings) as duck:
+        result = Interrupted(scene.spec, scene.stores(duck)).backfill(scene.db)
+
+    assert result.rows == 1
+    assert stamps[0] > first
+    assert scene.through() == [first]
+
+
+def test_the_watermark_never_goes_back(scene: Scene) -> None:
+    scene.publish([("a", "one", recent())])
+    scene.export()
+    scene.backfill()
+    later = scene.stamp("a") + timedelta(days=1)
+    scene.db.execute(
+        sql.SQL("update {} set complete_through = %s where dataset = %s").format(
+            sql.Identifier("gold", HISTORY_STATE)
+        ),
+        (later, scene.spec.name),
+    )
+
+    result = scene.backfill()
+
+    assert scene.through() == [later]
+    assert result.complete_through is not None
+    assert datetime.fromisoformat(result.complete_through) == later
+
+
+def test_a_failed_backfill_leaves_the_watermark(scene: Scene) -> None:
+    scene.publish([("a", "one", recent())])
+    scene.export()
+    scene.backfill()
+    before = scene.through()
+    scene.seed("late", 50, "not uploaded")
+
+    class FullLake(LakeClient):
+        def put_stream(self, key: str, chunks: Iterable[bytes]) -> None:
+            del key, chunks
+            msg = "upload refused"
+            raise ValueError(msg)
+
+    with connect(scene.settings) as duck:
+        stores = replace(
+            scene.stores(duck), lake=FullLake.from_settings(scene.settings)
+        )
+        with pytest.raises(ValueError, match="upload refused"):
+            HistoryExporter(scene.spec, stores).backfill(scene.db)
+
+    assert scene.through() == before
+
+
+def test_an_empty_dataset_gets_a_row_without_a_watermark(scene: Scene) -> None:
+    scene.candidates([])
+
+    assert scene.backfill().complete_through is None
+    assert scene.through() == [None]
+
+    scene.publish([("a", "one", recent())])
+    scene.backfill()
+    assert scene.through() == [None]
+    scene.export()
+    scene.backfill()
+    assert scene.through() == [scene.stamp("a")]
 
 
 def test_backfill_needs_the_sync_columns(scene: Scene) -> None:

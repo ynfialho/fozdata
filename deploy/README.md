@@ -113,12 +113,19 @@ daily part changes after the loads: every `foz load` also passes `--parquet`
    them. It reads the whole Postgres table and all history files, so datasets
    that are never pruned (internal ones, `company`) skip it. A failed backfill
    only skips the prune of its dataset and of the datasets pruned with it.
+   Every successful backfill, with or without rows to write, stores in
+   `gold._foz_history_state` (`dataset`, `complete_through`) the `updated_at` up
+   to which history holds every version. The value never goes back. It is null
+   while history has no version, as for an empty dataset.
 3. `foz snapshot <dataset> --delta` for each redistributable dataset.
 4. For each dataset with a `hot_window`, `foz prune <dataset>`. A prune needs
    the history of every dataset pruned with it, so it comes after all the
    publishes and histories, and runs only when the dataset and its children
    all published and wrote history. A dataset pruned with a parent is never
-   pruned on its own.
+   pruned on its own. `foz prune` refuses, `--dry-run` included, while the
+   dataset or a child has no row in `gold._foz_history_state`. Step 2 writes it
+   in the same run, so the first deploy needs no manual step; before a prune by
+   hand, run the `foz history <dataset> --backfill` the error names.
 
 A failure stops only the dataset it happened in: a failed publish or history
 skips that dataset's remaining steps and its prune (and its parent's), the

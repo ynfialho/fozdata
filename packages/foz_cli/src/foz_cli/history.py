@@ -28,6 +28,16 @@ staging batch holds it; a committed batch not exported yet is left to the
 normal export, so the backfill never writes a copy that could tie with an
 exported version. The run refuses while a staging batch has no record.
 Nothing in the lake is deleted or replaced.
+
+A backfill that succeeds ends by storing how far history is complete, in
+``_foz_history_state(dataset, complete_through)`` of the dataset's Postgres
+schema: every version with ``updated_at <= complete_through`` is in the history
+files. It is the highest ``updated_at`` in history below every staging batch
+that is neither exported nor abandoned, so a batch committed while the backfill
+runs stays above it, also when the backfill copied some of its rows. The value
+is stored on every run, with or without missing versions, and never goes back.
+It is null while history has no version to vouch for, as for an empty dataset;
+the row itself says that a backfill succeeded, which ``foz prune`` requires.
 """
 
 import json
@@ -55,11 +65,13 @@ from foz_lake import KeyExistsError, KeyNotFoundError, LakeClient, gold_key
 from foz_lake.duckdb import connect as duckdb_connect
 from foz_lake.duckdb import lake_url
 from foz_lake.history import (
+    ABANDONED,
     COMMITTED,
     PARQUET_SUFFIX,
     batch_records,
     history_keys,
     history_prefix,
+    staging_batches,
     staging_key,
     uncommitted_batches,
 )
@@ -72,6 +84,7 @@ CHUNK_BYTES = 8 * 1024 * 1024
 FETCH_ROWS = 10_000
 COMPRESSION = "zstd"
 MAX_DECIMAL_PRECISION = 38
+HISTORY_STATE = "_foz_history_state"
 DEFAULT_TIMEZONE: str = Settings.model_fields["timezone"].default
 _COLUMNS = (
     "select column_name from information_schema.columns "
@@ -138,13 +151,17 @@ class HistoryStores:
 
 @dataclass(frozen=True)
 class HistoryResult:
-    """What one export wrote: the batch ids, their rows and the batches left."""
+    """What one export wrote: the batch ids, their rows and the batches left.
+
+    ``complete_through`` is the stored watermark after a backfill, in ISO 8601.
+    """
 
     dataset: str
     exported: tuple[str, ...]
     rows: int
     pending: tuple[str, ...]
     backfill: bool
+    complete_through: str | None = None
 
     def log_record(self) -> dict[str, Any]:
         """Return the result as a JSON-ready dict."""
@@ -359,7 +376,8 @@ class HistoryExporter:
     def backfill(self, postgres: Connection[Any]) -> HistoryResult:
         """Write the Postgres rows whose version is not in the lake as one file.
 
-        See the module docstring. Writes nothing when no version is missing.
+        See the module docstring. Writes no file when no version is missing,
+        and stores the watermark last, so a failed run leaves it as it was.
         """
         stores = self.stores
         stores.duck.execute("set timezone = 'UTC'")
@@ -394,13 +412,64 @@ class HistoryExporter:
             if count:
                 with missing.open("rb") as stream:
                     stores.lake.put_stream(f"{stores.root}{key}", _chunks(stream))
+        through = self._store_state(postgres, self._complete_through())
         return HistoryResult(
             dataset=self.spec.name,
             exported=(batch_id,) if count else (),
             rows=count,
             pending=(),
             backfill=True,
+            complete_through=None if through is None else through.isoformat(),
         )
+
+    def _complete_through(self) -> datetime | None:
+        stores = self.stores
+        name = self.spec.name
+        keys = history_keys(stores.lake, name, stores.root)
+        if not keys:
+            return None
+        done = {key.rsplit("/", 1)[-1].removesuffix(PARQUET_SUFFIX) for key in keys}
+        staged = staging_batches(stores.lake, name, stores.root)
+        done.update(
+            record.batch_id
+            for record in batch_records(stores.lake, name, stores.root)
+            if record.status == ABANDONED
+        )
+        limit = min(
+            (self._staged(batch_id)[0] for batch_id in staged if batch_id not in done),
+            default=None,
+        )
+        row = stores.duck.execute(
+            "select max(updated_at) from read_parquet($urls, union_by_name = true) "
+            "where $before::timestamptz is null or updated_at < $before",
+            {
+                "urls": [stores.url(f"{stores.root}{key}") for key in keys],
+                "before": limit,
+            },
+        ).fetchone()
+        return None if row is None else row[0]
+
+    def _store_state(
+        self, postgres: Connection[Any], through: datetime | None
+    ) -> datetime | None:
+        table = sql.Identifier(self.spec.schema_name, HISTORY_STATE)
+        with postgres.transaction():
+            postgres.execute(
+                sql.SQL(
+                    "create table if not exists {} (dataset text primary key, "
+                    "complete_through timestamptz)"
+                ).format(table)
+            )
+            row = postgres.execute(
+                sql.SQL(
+                    "insert into {} as state (dataset, complete_through) "
+                    "values (%s, %s) on conflict (dataset) do update set "
+                    "complete_through = greatest(state.complete_through, "
+                    "excluded.complete_through) returning complete_through"
+                ).format(table),
+                (self.spec.name, through),
+            ).fetchone()
+        return None if row is None else row[0]
 
 
 DuckFactory = Callable[[Settings], duckdb.DuckDBPyConnection]
@@ -446,7 +515,8 @@ def history_command(
         "as one history file with the column types of the gold candidates, "
         "or nothing when none is missing. Run it after `foz transform "
         "--target lake`, and again whenever rows reach Postgres without a "
-        "publish.",
+        "publish. It also records how far history is complete, which "
+        "`foz prune` requires.",
     )
     def history(dataset: str, *, backfill: bool) -> None:
         """Append DATASET's committed publish batches to the history store.

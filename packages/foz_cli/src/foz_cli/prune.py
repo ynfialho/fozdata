@@ -27,6 +27,11 @@ exclusive``, and only then reads its rows and checks them, so a publish cannot
 change a row between the check and the delete. The history files are listed
 again in every batch, and read again when the list changed.
 
+The dataset, and every dataset pruned with it, must have a row in
+``_foz_history_state``, which a successful ``foz history <dataset> --backfill``
+writes: without one nothing says how far history is complete, so the run is
+refused, with ``--dry-run`` too.
+
 ``--dry-run`` reads the same rows without the lock and deletes nothing: it
 counts the cold rows and how many of them are in history.
 
@@ -100,6 +105,7 @@ from foz_lake.duckdb import lake_url
 from foz_lake.history import BatchStore, history_keys, history_latest
 from psycopg import Connection, Error, sql
 
+from foz_cli.history import HISTORY_STATE
 from foz_cli.publish import (
     DELETED_AT,
     ROW_HASH,
@@ -133,6 +139,10 @@ class PruneError(FozError):
 
 class NotInHistoryError(PruneError):
     """Raised when a cold row's latest version is not in history."""
+
+
+class HistoryStateError(PruneError):
+    """Raised when no backfill has recorded how far a dataset's history goes."""
 
 
 @dataclass(frozen=True)
@@ -388,6 +398,25 @@ class Pruner:
         if lacking:
             msg = f"table {spec.table} lacks the columns {lacking}"
             raise PruneError(msg)
+
+    def _check_history_state(self) -> None:
+        schema = self.spec.schema_name
+        names = [self.spec.name, *(child.spec.name for child in self._children)]
+        known: set[str] = set()
+        if self.postgres.execute(_COLUMNS, (schema, HISTORY_STATE)).fetchone():
+            query = sql.SQL("select dataset from {} where dataset = any(%s)").format(
+                sql.Identifier(schema, HISTORY_STATE)
+            )
+            known = {str(row[0]) for row in self.postgres.execute(query, (names,))}
+        lacking = [name for name in names if name not in known]
+        if lacking:
+            commands = " and ".join(f"`foz history {n} --backfill`" for n in lacking)
+            msg = (
+                f"no backfill has recorded how far the history of "
+                f"{', '.join(lacking)} is complete; nothing was deleted; "
+                f"run {commands}, then prune again"
+            )
+            raise HistoryStateError(msg)
 
     def _stamp(self) -> Any:
         row = self.postgres.execute("select now()").fetchone()
@@ -673,6 +702,7 @@ class Pruner:
                     self._lock()
                 if start is None:
                     self._check_table()
+                    self._check_history_state()
                     at = self._stamp()
                     self._at = at
                     start = window.window_start(at, zone_of(self.stores.timezone))
@@ -753,7 +783,7 @@ def prune_command(
         Use it only where `foz publish` alone feeds Postgres: a Postgres-target
         `foz transform` brings pruned rows back. Real deletion is the default,
         and a row goes only when its latest version is in the history store;
-        run `foz history DATASET` first.
+        run `foz history DATASET` and `foz history DATASET --backfill` first.
         FOZ_DBT_LAKE_PREFIX, the test-isolation knob of `foz transform`, is
         read here too.
         """
