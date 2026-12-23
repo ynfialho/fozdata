@@ -36,11 +36,37 @@
     {{ return('s3://' ~ bucket ~ '/' ~ prefix) }}
 {%- endmacro %}
 
+{% macro lake_allowed_empty(declared) -%}
+    {%- set raw = env_var('FOZ_DBT_LAKE_ALLOW_EMPTY', '').strip() -%}
+    {%- if raw == 'true' -%}
+        {{ return(declared) }}
+    {%- endif -%}
+    {%- set names = [] -%}
+    {%- set unknown = [] -%}
+    {%- for part in raw.split(',') if part.strip() -%}
+        {%- do names.append(part.strip()) -%}
+        {%- if part.strip() not in declared -%}
+            {%- do unknown.append(part.strip()) -%}
+        {%- endif -%}
+    {%- endfor -%}
+    {%- if unknown -%}
+        {%- do exceptions.raise_compiler_error(
+            'FOZ_DBT_LAKE_ALLOW_EMPTY names no bronze source: ' ~ unknown | join(', ')
+            ~ '; set true or a comma-separated list of: ' ~ declared | join(', ')
+        ) -%}
+    {%- endif -%}
+    {{ return(names) }}
+{%- endmacro %}
+
 {% macro create_lake_bronze_views() -%}
     {%- if execute and target.type == 'duckdb' -%}
-        {%- set allow_empty = env_var('FOZ_DBT_LAKE_ALLOW_EMPTY', '') == 'true' -%}
+        {%- set nodes = graph.sources.values()
+            | selectattr('source_name', 'equalto', 'bronze') | list -%}
+        {%- set allowed_empty = lake_allowed_empty(
+            nodes | map(attribute='name') | sort
+        ) -%}
         {%- do run_query('create schema if not exists bronze') -%}
-        {%- for node in graph.sources.values() if node.source_name == 'bronze' -%}
+        {%- for node in nodes -%}
             {%- if not node.meta.get('lake_path') -%}
                 {%- do exceptions.raise_compiler_error(
                     'bronze source ' ~ node.name
@@ -58,7 +84,7 @@
             {%- set files = latest.columns[0].values() -%}
             {%- if files | length > 0 -%}
                 {%- set body = lake_bronze_view(files) -%}
-            {%- elif allow_empty -%}
+            {%- elif node.name in allowed_empty -%}
                 {%- set body = lake_bronze_empty() -%}
             {%- else -%}
                 {%- do exceptions.raise_compiler_error(

@@ -11,10 +11,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "deploy" / "railway" / "provision.sh"
 MANIFEST = REPO / "deploy" / "railway" / "environment.toml"
+SOURCES = REPO / "transform" / "models" / "sources.yml"
+NEVER_INGESTED_IN_DEV = ["receita_cnpj__companies", "receita_cnpj__establishments"]
 SAMPLE_VALUE = "s3cr3t-value-never-printed"
 WEB_SECRETS = {
     "FOZ_PORTAL_API_KEY": SAMPLE_VALUE,
@@ -268,6 +271,30 @@ def test_prod_gets_its_override(empty: Fake) -> None:
     assert "receita_cnpj" in empty.services("prod")["pipeline"]["FOZ_JOBS_DAILY"]
     assert "FOZ_JOBS_MAX_RECORDS" not in empty.services("prod")["pipeline"]
     assert empty.services("prod")["pipeline"]["FOZ_JOBS_LOOKBACK_DAYS"] == "7"
+
+
+def test_dev_runs_the_lake_engine_and_names_its_empty_sources(empty: Fake) -> None:
+    result = empty.run("dev", secrets=SECRETS)
+    assert result.returncode == 0, result.stderr
+    pipeline = empty.services("dev")["pipeline"]
+    assert pipeline["FOZ_JOBS_ENGINE"] == "lake"
+    named = pipeline["FOZ_DBT_LAKE_ALLOW_EMPTY"].split(",")
+    assert named == NEVER_INGESTED_IN_DEV
+    declared = {
+        table["name"]
+        for source in yaml.safe_load(SOURCES.read_text())["sources"]
+        if source["name"] == "bronze"
+        for table in source["tables"]
+    }
+    assert set(named) <= declared
+
+
+def test_prod_keeps_the_postgres_engine_and_no_empty_source(empty: Fake) -> None:
+    result = empty.run("prod", secrets=SECRETS)
+    assert result.returncode == 0, result.stderr
+    services = empty.services("prod")
+    assert services["pipeline"]["FOZ_JOBS_ENGINE"] == "postgres"
+    assert all("FOZ_DBT_LAKE_ALLOW_EMPTY" not in held for held in services.values())
 
 
 def test_web_holds_only_its_own_variables_and_a_public_domain(empty: Fake) -> None:
