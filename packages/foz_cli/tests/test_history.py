@@ -733,6 +733,31 @@ def test_a_batch_committed_during_the_backfill_stays_above_the_watermark(
     assert scene.through() == [first]
 
 
+def test_a_key_changed_after_the_watermark_is_missing_until_its_export(
+    scene: Scene,
+) -> None:
+    scene.seed("k", 50, "never published")
+    scene.seed("m", 60, "unchanged")
+    overwritten = scene.stamp("k")
+    scene.publish([("k", "changed", recent()), ("m", "unchanged", recent())])
+    changed = scene.stamp("k")
+
+    scene.backfill()
+
+    assert scene.through() == [scene.stamp("m")]
+    assert overwritten <= scene.stamp("m") < changed
+    assert scene.read(scene.history()) == [("m", "unchanged", 60, False)]
+
+    scene.export()
+    scene.backfill()
+
+    assert scene.through() == [changed]
+    assert scene.read(scene.history(), "updated_at") == [
+        ("k", changed, 50, False),
+        ("m", scene.stamp("m"), 60, False),
+    ]
+
+
 def test_the_watermark_never_goes_back(scene: Scene) -> None:
     scene.publish([("a", "one", recent())])
     scene.export()

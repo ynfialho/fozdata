@@ -114,8 +114,12 @@ daily part changes after the loads: every `foz load` also passes `--parquet`
    that are never pruned (internal ones, `company`) skip it. A failed backfill
    only skips the prune of its dataset and of the datasets pruned with it.
    Every successful backfill, with or without rows to write, stores in
-   `gold._foz_history_state` (`dataset`, `complete_through`) the `updated_at` up
-   to which history holds every version. The value never goes back. It is null
+   `gold._foz_history_state` (`dataset`, `complete_through`) how far history is
+   complete. For every key, if its newest published or Postgres version has
+   `updated_at <= complete_through`, that version is in the history files. A key
+   changed after `complete_through` may be missing from history until its batch
+   is exported. A version overwritten before the first backfill may never be in
+   the lake. The value never goes back. It is null
    while history has no version, as for an empty dataset. It holds only where
    `foz publish` alone feeds Postgres, as for a prune: a Postgres-target
    `foz transform` that commits during or after a backfill can add rows stamped

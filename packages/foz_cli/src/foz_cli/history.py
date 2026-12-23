@@ -31,8 +31,11 @@ Nothing in the lake is deleted or replaced.
 
 A backfill that succeeds ends by storing how far history is complete, in
 ``_foz_history_state(dataset, complete_through)`` of the dataset's Postgres
-schema: every version with ``updated_at <= complete_through`` is in the history
-files. It is the highest ``updated_at`` in history below every staging batch
+schema. For every key, if its newest published or Postgres version has
+``updated_at <= complete_through``, that version is in the history files. A key
+changed after ``complete_through`` may be missing from history until its batch
+is exported. A version overwritten before the first backfill may never be in the
+lake. The value is the highest ``updated_at`` in history below every staging batch
 that is neither exported nor abandoned, so a batch committed while the backfill
 runs stays above it, also when the backfill copied some of its rows. The value
 is stored on every run, with or without missing versions, and never goes back.
