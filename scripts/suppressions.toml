@@ -1,0 +1,69 @@
+[[suppression]]
+file = "deploy/railway/pipeline/pipeline.py"
+kind = "noqa"
+code = "S603"
+count = 1
+reason = "runs the pipeline steps with argument lists built in this file, no shell"
+
+[[suppression]]
+file = "packages/foz_cli/src/foz_cli/bench.py"
+kind = "noqa"
+code = "S603"
+count = 2
+reason = "runs the API server and the benchmark pytest command, no shell"
+
+[[suppression]]
+file = "packages/foz_cli/src/foz_cli/transform.py"
+kind = "noqa"
+code = "S603"
+count = 2
+reason = "runs dbt with an argument list, no shell"
+
+[[suppression]]
+file = "packages/foz_cli/src/foz_cli/verify/web_site.py"
+kind = "noqa"
+code = "S603"
+count = 2
+reason = "starts the local API and web servers under verification, no shell"
+
+[[suppression]]
+file = "packages/foz_http/tests/test_config.py"
+kind = "type: ignore"
+code = "arg-type"
+count = 1
+reason = "passes invalid values on purpose to test runtime validation"
+
+[[suppression]]
+file = "packages/foz_http/tests/test_config.py"
+kind = "type: ignore"
+code = "misc"
+count = 1
+reason = "assigns to a frozen dataclass on purpose to test that it raises"
+
+[[suppression]]
+file = "scripts/check_card.py"
+kind = "noqa"
+code = "S603"
+count = 1
+reason = "runs git with an argument list, no shell"
+
+[[suppression]]
+file = "scripts/check_no_comments.py"
+kind = "noqa"
+code = "S603"
+count = 1
+reason = "runs git with a fixed argument list, no shell"
+
+[[suppression]]
+file = "scripts/check_pr_files.py"
+kind = "noqa"
+code = "S603"
+count = 1
+reason = "runs git with an argument list, no shell"
+
+[[suppression]]
+file = "scripts/check_suppressions.py"
+kind = "noqa"
+code = "S603"
+count = 1
+reason = "runs git with a fixed argument list, no shell"

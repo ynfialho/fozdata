@@ -480,11 +480,19 @@ def test_a_missing_browser_fails_and_a_present_one_passes(
 
 
 def client_error(code: str, status: int) -> ClientError:
-    response = {
-        "Error": {"Code": code, "Message": "secret-detail"},
-        "ResponseMetadata": {"HTTPStatusCode": status},
-    }
-    return ClientError(response, "HeadObject")  # type: ignore[arg-type]
+    return ClientError(
+        {
+            "Error": {"Code": code, "Message": "secret-detail"},
+            "ResponseMetadata": {
+                "RequestId": "",
+                "HostId": "",
+                "HTTPStatusCode": status,
+                "HTTPHeaders": {},
+                "RetryAttempts": 0,
+            },
+        },
+        "HeadObject",
+    )
 
 
 class FakeLake:

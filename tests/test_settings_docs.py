@@ -174,5 +174,5 @@ def test_every_exemption_names_a_setting_with_a_reason() -> None:
 
 @pytest.mark.parametrize("cls", SETTINGS_CLASSES)
 def test_env_example_loads_into_every_settings_class(cls: type[BaseSettings]) -> None:
-    loaded = cls(_env_file=ENV_EXAMPLE)  # type: ignore[call-arg]
+    loaded = cls(_env_file=ENV_EXAMPLE)
     assert loaded is not None

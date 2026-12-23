@@ -59,6 +59,9 @@ uv run sqlfluff lint transform/
 echo "==> no comments"
 uv run python scripts/check_no_comments.py
 
+echo "==> suppression allowlist"
+uv run python scripts/check_suppressions.py
+
 echo "==> web lint and types"
 if command -v pnpm >/dev/null 2>&1; then
   pnpm --dir web install --frozen-lockfile --silent

@@ -1,5 +1,6 @@
 """The PNCP listing walk against mocked responses."""
 
+import io
 from collections.abc import Iterator
 from typing import Any
 
@@ -250,7 +251,7 @@ def test_file_methods_are_not_used(http: HttpClient) -> None:
     with pytest.raises(NotImplementedError):
         dataset.download(PARTITION, http)
     with pytest.raises(NotImplementedError):
-        dataset.parse(None)  # type: ignore[arg-type]
+        dataset.parse(io.BytesIO())
 
 
 def test_array_reads_empty_bodies_and_lists(
