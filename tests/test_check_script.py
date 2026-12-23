@@ -92,3 +92,13 @@ def test_fast_mode_skips_pytest(fake: Fake) -> None:
     result = fake.run("--fast", pytest_exit=COVERAGE_FAILURE)
     assert result.returncode == 0
     assert not any("pytest" in call for call in fake.calls)
+
+
+@pytest.mark.parametrize("args", [(), ("--fast",)])
+def test_gitleaks_ignores_inline_allow_comments(
+    fake: Fake, args: tuple[str, ...]
+) -> None:
+    assert fake.run(*args).returncode == 0
+    calls = [call for call in fake.calls if call.startswith("gitleaks")]
+    assert len(calls) == 1
+    assert "--ignore-gitleaks-allow" in calls[0].split()

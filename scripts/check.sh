@@ -106,9 +106,9 @@ fi
 echo "==> gitleaks"
 if command -v gitleaks >/dev/null 2>&1; then
   if [[ "$fast" -eq 1 ]]; then
-    gitleaks git --pre-commit --staged --redact --no-banner .
+    gitleaks git --ignore-gitleaks-allow --pre-commit --staged --redact --no-banner .
   else
-    gitleaks git --redact --no-banner .
+    gitleaks git --ignore-gitleaks-allow --redact --no-banner .
   fi
 elif [[ "${CI:-}" == "true" ]]; then
   echo "gitleaks is required in CI but was not found" >&2
