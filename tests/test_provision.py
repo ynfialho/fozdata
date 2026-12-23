@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 import yaml
+from foz_bronze.ddl import table_name
 
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "deploy" / "railway" / "provision.sh"
@@ -280,13 +281,50 @@ def test_dev_runs_the_lake_engine_and_names_its_empty_sources(empty: Fake) -> No
     assert pipeline["FOZ_JOBS_ENGINE"] == "lake"
     named = pipeline["FOZ_DBT_LAKE_ALLOW_EMPTY"].split(",")
     assert named == NEVER_INGESTED_IN_DEV
-    declared = {
+    assert set(named) <= bronze_sources()
+
+
+def bronze_sources() -> set[str]:
+    return {
         table["name"]
         for source in yaml.safe_load(SOURCES.read_text())["sources"]
         if source["name"] == "bronze"
         for table in source["tables"]
     }
-    assert set(named) <= declared
+
+
+def unfed_lake_sources(
+    config: dict[str, Any], declared: set[str]
+) -> dict[str, set[str]]:
+    unfed: dict[str, set[str]] = {}
+    for environment, override in config["environments"].items():
+        held = {
+            **base_variables(config),
+            **override.get("services", {}).get("pipeline", {}).get("variables", {}),
+        }
+        if held.get("FOZ_JOBS_ENGINE") != "lake":
+            continue
+        jobs = " ".join(
+            held.get(name, "")
+            for name in ("FOZ_JOBS_DAILY", "FOZ_JOBS_TODAY", "FOZ_JOBS_QUEUE")
+        )
+        fed = {table_name(*item.split(":")) for item in jobs.split()}
+        allowed = held.get("FOZ_DBT_LAKE_ALLOW_EMPTY", "").split(",")
+        missing = declared - fed - {name.strip() for name in allowed}
+        if missing:
+            unfed[environment] = missing
+    return unfed
+
+
+def test_every_bronze_source_of_a_lake_environment_is_loaded_or_named_empty() -> None:
+    assert unfed_lake_sources(manifest(), bronze_sources()) == {}
+
+
+def test_a_source_no_lake_job_loads_and_no_list_names_is_reported() -> None:
+    declared = bronze_sources() | {"acme_weather__stations"}
+    assert unfed_lake_sources(manifest(), declared) == {
+        "dev": {"acme_weather__stations"}
+    }
 
 
 def test_prod_keeps_the_postgres_engine_and_no_empty_source(empty: Fake) -> None:

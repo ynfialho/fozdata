@@ -14,9 +14,10 @@ override (`[environments.dev.services.pipeline.variables]` in
 recent day and sets `FOZ_JOBS_MAX_RECORDS=500`. With that cap every
 `foz ingest` passes `--max-records 500`, so each partition is completed with at
 most 500 records. Every component still runs end to end: ingest, load,
-transform, publish, history, prune and snapshot. A sampled partition stays sampled; its data lives only
-in dev. `prod` takes no cap. Volume and scale problems belong to the prod
-phase, including a queue day that blocks the daily part (see Overlap).
+transform, publish, history, prune and snapshot. A sampled partition stays
+sampled; its data lives only in dev. `prod` takes no cap. Volume and scale
+problems belong to the prod phase, including a queue day that blocks the daily
+part (see Overlap).
 
 **Engine per environment.** `dev` runs the lake engine
 (`FOZ_JOBS_ENGINE=lake`, see [The pipeline](#the-pipeline)); `prod` still runs
@@ -148,6 +149,25 @@ other source must have files. `true` allows every source and is only for tests.
 - Every partition already in Postgres bronze must have Parquet too. Otherwise
   the first publish reads the missing keys as deletions, or aborts on the
   mass-delete guard.
+- Every gold table in the registry, internal ones included, must already exist
+  in Postgres. The lake chain never creates one: `foz publish` aborts for a
+  missing table. In a new environment, run `foz transform` (the Postgres target)
+  once before its first lake run.
+
+**A new dataset on a lake environment:** do not run a plain `foz transform` on a
+pruned database. Create only the new gold table, with its silver parents, before
+the dataset's first publish:
+
+```sh
+foz transform --select +<new_gold_model>
+```
+
+Keep the `+`: it rebuilds in Postgres the silver tables the model reads, from
+Postgres bronze. No other gold table is written, as long as gold models read
+only silver (true today). Never select an existing gold model this way, and add
+no `--full-refresh`. A `relationships` test of the new model against a pruned
+parent can fail the command after the table is built. The silver tables take
+Postgres disk.
 
 **No way back after a prune:** once `foz prune` has deleted rows from a database,
 do not set `FOZ_JOBS_ENGINE` back to `postgres` there, and do not run a
@@ -414,11 +434,18 @@ To run a cron job outside its schedule, use *Run now* in the dashboard or the
    from that commit. For a faster rollback of one service, open its previous
    deployment in the dashboard and choose *Rollback*. That reuses the old image
    and keeps the old settings.
+   On a lake environment, never roll `pipeline` back past the `FOZ-36` change,
+   by either way. Commits before 309c173 ignore `FOZ_JOBS_ENGINE` and run the
+   Postgres transform, which re-inserts pruned rows with new `row_id` values.
+   Commits from 309c173 up to `FOZ-36` do not read the list in
+   `FOZ_DBT_LAKE_ALLOW_EMPTY`, so their transform fails on an empty source. The
+   workflow rebuilds every service, so to take another service further back,
+   use *Rollback* on that service alone.
 2. **Database:** billing migrations only add tables and columns, so older code
    still runs against a newer schema. Do not restore a Postgres backup or reset
    credentials without a human decision. Those actions are destructive.
 3. **Gold tables:** after a bad transform, roll `pipeline` back to the good
-   commit and run it now. That reruns the transform from the good commit; the
+   commit (on a lake environment, not past `FOZ-36`, see step 1) and run it now. That reruns the transform from the good commit; the
    lake engine then publishes it to Postgres. Under the `postgres` engine, only a
    `--full-refresh` renumbers `row_id`, and clients must then resync from a
    snapshot. Never switch a pruned database from `lake` back to `postgres` as a

@@ -298,6 +298,15 @@ Each step names the file it creates or changes and the command that confirms it.
     N / rate seconds.
     Confirm: each command exits 0 and the ingest line says `"status": "complete"`.
 
+12. Give each dataset its bronze source on the lake: a table
+    `<source>__<dataset>` with `meta.lake_path` in `transform/models/sources.yml`,
+    and, in `deploy/railway/environment.toml`, for every environment whose
+    `FOZ_JOBS_ENGINE` is `lake`, either `<source>:<dataset>` in a job list
+    (`FOZ_JOBS_DAILY`, `FOZ_JOBS_TODAY` or `FOZ_JOBS_QUEUE`) or
+    `<source>__<dataset>` in `FOZ_DBT_LAKE_ALLOW_EMPTY`. Otherwise the lake
+    transform of that environment fails for the empty source.
+    Confirm: `uv run pytest tests/test_provision.py -q` exits 0.
+
 ## Proof
 
 The `foz verify` summary, with one PASS line per item, pasted into the PR body:
@@ -316,5 +325,6 @@ Add the ingest and load JSON lines from step 11 and the step 1 findings.
 - [ ] Every `foz verify --id` of step 11 exits 0 and its summary is in the PR body.
 - [ ] Only these paths changed (`git diff --stat main...HEAD`):
       `sources/<source>/`, `tests/cassettes/<source>/`, `features/<source>.yaml`,
-      root `pyproject.toml`, `uv.lock`, `.importlinter`, and `.env.example`
-      when `auth_env` is set.
+      root `pyproject.toml`, `uv.lock`, `.importlinter`,
+      `transform/models/sources.yml`, `deploy/railway/environment.toml`, and
+      `.env.example` when `auth_env` is set.

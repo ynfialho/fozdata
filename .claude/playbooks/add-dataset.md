@@ -29,7 +29,7 @@ scripts/check.sh --fast                                 # exit 0
 test -d sources/<source>                                # the source exists
 test ! -e sources/<source>/src/foz_source_<source>/<dataset>.py   # the dataset is new
 test -f tests/cassettes/<source>/<parent>/<sample_partition>.yaml  # per_parent only
-docker compose up -d --wait postgres minio              # lake and bronze for step 9
+docker compose up -d --wait postgres minio              # lake and bronze for step 10
 ```
 
 ## Steps
@@ -145,12 +145,22 @@ Each step names the file it creates or changes and the command that confirms it.
    about N / rate seconds.
    Confirm: every `source.<source>.*` item is PASS.
 
-9. Run `scripts/check.sh` and commit the dataset alone: its module, tests,
+9. Give the dataset its bronze source on the lake: a table
+   `<source>__<dataset>` with `meta.lake_path` in `transform/models/sources.yml`,
+   and, in `deploy/railway/environment.toml`, for every environment whose
+   `FOZ_JOBS_ENGINE` is `lake`, either `<source>:<dataset>` in a job list
+   (`FOZ_JOBS_DAILY`, `FOZ_JOBS_TODAY` or `FOZ_JOBS_QUEUE`) or
+   `<source>__<dataset>` in `FOZ_DBT_LAKE_ALLOW_EMPTY`. Otherwise the lake
+   transform of that environment fails for the empty source.
+   Confirm: `uv run pytest tests/test_provision.py -q` exits 0.
+
+10. Run `scripts/check.sh` and commit the dataset alone: its module, tests,
    cassette, feature map items, the helpers it added and `uv.lock` when a
-   dependency changed.
+   dependency changed, and the two files of step 9.
    Confirm: `scripts/check.sh` exits 0 and `git diff --stat HEAD~1` lists only
    files under `sources/<source>/`, `tests/cassettes/<source>/`,
-   `features/<source>.yaml`, and `uv.lock` when it changed.
+   `features/<source>.yaml`, `transform/models/sources.yml`,
+   `deploy/railway/environment.toml`, and `uv.lock` when it changed.
 
 ## Proof
 
@@ -170,5 +180,6 @@ Add the step 1 findings and, for each cassette, its request count and size.
 - [ ] `foz verify --kind source_dataset` exits 0 and its summary is in the PR body.
 - [ ] Only these paths changed (`git diff --stat main...HEAD`):
       `sources/<source>/`, `tests/cassettes/<source>/`, `features/<source>.yaml`,
+      `transform/models/sources.yml`, `deploy/railway/environment.toml`,
       `uv.lock` when a dependency changed, and this playbook when the task also
       writes it. Nothing under `packages/`.
