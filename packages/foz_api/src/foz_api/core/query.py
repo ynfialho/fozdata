@@ -6,7 +6,8 @@ turns it into SQL with bound parameters. Identifiers come from the validated
 registry and are quoted; values are never put in the SQL text.
 
 Sync pages are ordered by ``(updated_at, row_id)`` and continue from a cursor,
-the base64url of ``<updated_at>|<row_id>``; there is no OFFSET. Gold sets
+the base64url of ``<updated_at>|<row_id>``, with ``|full`` after it when it
+belongs to the full feed (:mod:`foz_api.core.routing`); there is no OFFSET. Gold sets
 ``updated_at`` to the start of the dbt transaction that wrote the row, so a
 long transaction can commit rows older than rows readers already saw. A sync
 page therefore never reaches past ``now() - sync_lag_seconds``: a cursor
@@ -49,6 +50,7 @@ RANGE_OPERATORS = {"__gte": ">=", "__lte": "<="}
 PREFETCH = 1000
 BAD_CURSOR = "The cursor is not valid."
 CURSOR_SEPARATOR = "|"
+FULL_MARK = "full"
 _INTEGER_TYPES = frozenset({"smallint", "integer", "bigint"})
 _NUMERIC_TYPES = frozenset({"numeric", "real", "double precision"})
 _TIMESTAMPTZ = "timestamp with time zone"
@@ -104,16 +106,21 @@ def require_plan(spec: DatasetSpec, tier: str) -> None:
 
 @dataclass(frozen=True)
 class Cursor:
-    """A position in a dataset: the last row a client received."""
+    """A position in a dataset: the last row a client received.
+
+    ``full`` marks a position in the full feed, which holds the history too.
+    """
 
     updated_at: datetime
     row_id: int
+    full: bool = False
 
 
 def encode_cursor(position: Cursor) -> str:
     """Return the opaque cursor of a position."""
     updated = position.updated_at.astimezone(UTC).isoformat()
-    raw = f"{updated}{CURSOR_SEPARATOR}{position.row_id}".encode()
+    parts = [updated, str(position.row_id), *([FULL_MARK] if position.full else [])]
+    raw = CURSOR_SEPARATOR.join(parts).encode()
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
@@ -122,11 +129,11 @@ def decode_cursor(value: str) -> Cursor:
     try:
         padded = value + "=" * (-len(value) % 4)
         text = base64.urlsafe_b64decode(padded.encode()).decode()
-        stamp, _, number = text.partition(CURSOR_SEPARATOR)
-        position = Cursor(datetime.fromisoformat(stamp), int(number))
+        stamp, number, *mark = text.split(CURSOR_SEPARATOR)
+        position = Cursor(datetime.fromisoformat(stamp), int(number), bool(mark))
     except (ValueError, binascii.Error, UnicodeDecodeError) as error:
         raise invalid(BAD_CURSOR, "invalid-cursor") from error
-    if position.updated_at.tzinfo is None:
+    if position.updated_at.tzinfo is None or mark not in ([], [FULL_MARK]):
         raise invalid(BAD_CURSOR, "invalid-cursor")
     return position
 
@@ -141,9 +148,11 @@ def wants_ndjson(accept: str | None) -> bool:
     )
 
 
-def page_limit(requested: int | None, *, ndjson: bool) -> int:
+def page_limit(
+    requested: int | None, *, ndjson: bool, ndjson_maximum: int = MAX_NDJSON_LIMIT
+) -> int:
     """Return the page size, raising a 422 above what the format allows."""
-    maximum = MAX_NDJSON_LIMIT if ndjson else MAX_JSON_LIMIT
+    maximum = ndjson_maximum if ndjson else MAX_JSON_LIMIT
     size = requested if requested is not None else min(DEFAULT_LIMIT, maximum)
     if size < 1 or size > maximum:
         detail = f"limit must be between 1 and {maximum} for this format."
@@ -266,12 +275,16 @@ def select_columns(spec: DatasetSpec, *, sync: bool) -> str:
 
 @dataclass(frozen=True)
 class SyncWindow:
-    """Where a sync page starts and how far it may reach."""
+    """Where a sync page starts and how far it may reach.
+
+    ``through`` is the last ``updated_at`` served; without it the lag decides.
+    """
 
     limit: int
     lag_seconds: float
     cursor: Cursor | None = None
     updated_since: datetime | None = None
+    through: datetime | None = None
 
 
 def sync_query(
@@ -279,8 +292,12 @@ def sync_query(
 ) -> Query:
     """Return the query of one sync page, in ``(updated_at, row_id)`` order."""
     build = _Builder()
-    lag = build.add(float(window.lag_seconds))
-    where = [f"updated_at <= now() - make_interval(secs => {lag}::double precision)"]
+    if window.through is None:
+        lag = build.add(float(window.lag_seconds))
+        end = f"now() - make_interval(secs => {lag}::double precision)"
+    else:
+        end = build.add(window.through)
+    where = [f"updated_at <= {end}"]
     if window.updated_since is not None:
         where.append(f"updated_at >= {build.add(window.updated_since)}")
     if window.cursor is not None:

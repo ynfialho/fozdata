@@ -43,7 +43,10 @@ order can differ from the hot path. Equality filters and the
 History holds what ``foz publish`` changed. Rows that reached Postgres another
 way are missing here until ``foz history --backfill`` has run for the dataset,
 and a backfilled row keeps its old ``updated_at``, which a cursor may have
-passed. A sync over this reader is complete only when it starts after that run.
+passed. A sync over this reader is complete only up to the watermark that run
+records, which :mod:`foz_api.core.routing` passes as ``SyncWindow.through``:
+versions above it are left for later pages, and the sync lag does not apply,
+because the newest version of a key at or below it is already in history.
 
 A published batch is not visible here until ``foz history`` has exported it.
 Until then this reader answers with the version before, so a changed row looks
@@ -230,8 +233,11 @@ def cold_sync_query(
     ``types`` are the DuckDB types of the history columns.
     """
     build = _Builder(types)
-    lag = build.add(float(window.lag_seconds))
-    where = [f"updated_at <= now() - to_seconds({lag}::DOUBLE)"]
+    if window.through is None:
+        lag = build.add(float(window.lag_seconds))
+        where = [f"updated_at <= now() - to_seconds({lag}::DOUBLE)"]
+    else:
+        where = [f"updated_at <= {build.add(window.through)}"]
     if window.updated_since is not None:
         since = build.client("updated_since", window.updated_since, STAMP_TYPE)
         where.append(f"updated_at >= {since}")
@@ -326,7 +332,8 @@ def _batch_month(key: str) -> str:
     return key.rsplit("/", 2)[-2].partition("=")[2]
 
 
-def _unavailable(slug: str, detail: str, retry_after: int) -> ApiError:
+def unavailable(slug: str, detail: str, retry_after: int) -> ApiError:
+    """Return a 503 error with ``Retry-After`` for a history request."""
     headers = (("Retry-After", str(retry_after)),)
     status = HTTPStatus.SERVICE_UNAVAILABLE
     return ApiError(Problem(status, slug, detail, headers=headers))
@@ -481,7 +488,7 @@ class ColdReader:
         except TimeoutError:
             detail = "Too many history queries are running; retry shortly."
             retry_after = self.limits.retry_after_seconds
-            raise _unavailable("history-busy", detail, retry_after) from None
+            raise unavailable("history-busy", detail, retry_after) from None
 
     def _timed_out(self, spec: DatasetSpec) -> ApiError:
         seconds = self.limits.timeout_seconds
@@ -505,9 +512,9 @@ class ColdReader:
                 f"The history query of {spec.name} needs more memory than "
                 f"allowed. {CHEAPER}"
             )
-            return _unavailable("history-too-large", detail, retry_after)
+            return unavailable("history-too-large", detail, retry_after)
         detail = f"The history of {spec.name} is not available now; retry shortly."
-        return _unavailable("history-unavailable", detail, retry_after)
+        return unavailable("history-unavailable", detail, retry_after)
 
     def _open(self) -> tuple[duckdb.DuckDBPyConnection, BatchStore]:
         with self._opening:

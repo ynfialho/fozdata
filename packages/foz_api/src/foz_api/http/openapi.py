@@ -20,11 +20,13 @@ from foz_api.core.query import (
     NDJSON_TYPE,
     RANGE_OPERATORS,
 )
+from foz_api.core.routing import MAX_FULL_LIMIT, is_pruned
 
 PageKind = Literal["sync", "lookup", "hub"]
 SUFFIX = {"sync": "Page", "lookup": "Lookup", "hub": "Row"}
 SCHEMAS = "#/components/schemas/"
 PROBLEM = "Problem"
+COVERAGE = "Coverage"
 BEARER = "bearerAuth"
 RATE_HEADERS = {
     "RateLimit-Limit": "Requests allowed in the current window.",
@@ -40,6 +42,12 @@ ERRORS = {
     "422": "A parameter is not valid.",
     "429": "Rate limit exceeded; see Retry-After.",
 }
+SYNC_ERRORS = {
+    "403": "The dataset needs a higher plan, or the request reaches history and "
+    "the plan does not (history-required).",
+    "503": "The server is busy, or the history is not available; see Retry-After.",
+    "504": "The history query took too long.",
+}
 SYNC_PROPERTIES: dict[str, Any] = {
     "updated_at": {"type": "string", "format": "date-time"},
     "row_id": {"type": "integer"},
@@ -50,6 +58,26 @@ SYNC_PROPERTIES: dict[str, Any] = {
 def schema_name(spec: DatasetSpec, suffix: str) -> str:
     """Return the component name of a dataset's schema, e.g. ``AwardsRecord``."""
     return "".join(part.title() for part in spec.name.split("_")) + suffix
+
+
+def coverage_note(spec: DatasetSpec) -> str:
+    """Return what a dataset's sync description says about recent and full reads."""
+    if not is_pruned(spec):
+        return ""
+    window = spec.hot_window
+    asks = "history=true"
+    if window is not None and window.column in spec.filters:
+        asks += (
+            f", or a filter on {window.column} that starts before the recent window,"
+        )
+    return (
+        "Returns the recent rows unless the request asks for the history: "
+        f"{asks} reads the full dataset on a plan with history, and gets a 403 "
+        "(history-required) on any other. The coverage object says which one was "
+        "read and whether older rows may be missing (partial). A cursor belongs to "
+        "the read that issued it. In the history, __gte and __lte on text can order "
+        "spaces, punctuation and accents differently than in the recent rows. "
+    )
 
 
 def _problem_ref() -> dict[str, Any]:
@@ -76,12 +104,15 @@ def route_responses(spec: DatasetSpec, page: PageKind) -> dict[int | str, Any]:
             f" JSON pages hold up to {MAX_JSON_LIMIT} rows. With Accept: "
             f"{NDJSON_TYPE} a page holds up to {MAX_NDJSON_LIMIT} rows, one "
             'per line, followed by a last line {"_meta": {"next_cursor", '
-            '"has_more", "records"}}.'
+            '"has_more", "records", "coverage"}}.'
         )
+        if is_pruned(spec):
+            description += f" A page of the full dataset holds up to {MAX_FULL_LIMIT}."
     responses: dict[int | str, Any] = {
         200: {"description": description, "content": content, "headers": headers}
     }
-    for status, detail in ERRORS.items():
+    errors = {**ERRORS, **SYNC_ERRORS} if page == "sync" else ERRORS
+    for status, detail in errors.items():
         if page != "hub" and status == "404":
             continue
         responses[status] = {"description": detail, "content": _problem_ref()}
@@ -141,9 +172,48 @@ def dataset_schemas(spec: DatasetSpec) -> dict[str, Any]:
                 "data": {"type": "array", "items": {"$ref": record}},
                 "next_cursor": {"type": ["string", "null"]},
                 "has_more": {"type": "boolean"},
+                "coverage": {"$ref": f"{SCHEMAS}{COVERAGE}"},
             },
-            "required": ["data", "has_more"],
+            "required": ["data", "has_more", "coverage"],
         },
+    }
+
+
+def coverage_schema() -> dict[str, Any]:
+    """Return the schema of the ``coverage`` object of a sync page."""
+    return {
+        "type": "object",
+        "description": "Which part of the dataset a sync page was read from.",
+        "properties": {
+            "scope": {
+                "type": "string",
+                "enum": ["recent", "full"],
+                "description": "recent: the recent window; full: every row.",
+            },
+            "partial": {
+                "type": "boolean",
+                "description": "Whether older rows that match may be missing. "
+                "history=true reads them, on a plan with history.",
+            },
+            "window": {
+                "type": ["object", "null"],
+                "description": "The column and first day of the recent window; "
+                "null for a dataset without one of its own.",
+                "properties": {
+                    "column": {"type": "string"},
+                    "start": {"type": "string", "format": "date"},
+                },
+                "required": ["column", "start"],
+            },
+            "through": {
+                "type": ["string", "null"],
+                "format": "date-time",
+                "description": "The last updated_at the history holds complete; "
+                "later changes arrive after the next daily update. Null when the "
+                "page was not read from the history.",
+            },
+        },
+        "required": ["scope", "partial", "window", "through"],
     }
 
 
@@ -171,6 +241,7 @@ def build_openapi(app: FastAPI, registry: DatasetRegistry) -> dict[str, Any]:
     components = document.setdefault("components", {})
     schemas = components.setdefault("schemas", {})
     schemas[PROBLEM] = problem_schema()
+    schemas[COVERAGE] = coverage_schema()
     for spec in registry:
         schemas.update(dataset_schemas(spec))
     components["securitySchemes"] = {BEARER: {"type": "http", "scheme": "bearer"}}

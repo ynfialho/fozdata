@@ -275,6 +275,17 @@ FILTERS = [
 ]
 
 
+async def test_a_page_ends_at_the_watermark_whatever_the_lag(scene: Scene) -> None:
+    await fill(scene)
+    ends = SyncWindow(ALL, 10.0**9, through=FEBRUARY)
+
+    page = await scene.reader().sync_page(scene.spec, ends, include_deleted=True)
+
+    found = {entry["row_id"]: entry["updated_at"] for entry in page.rows}
+    assert set(found.values()) == {JANUARY, FEBRUARY}
+    assert found.keys().isdisjoint({4, 9, 13})
+
+
 @pytest.mark.parametrize("conditions", FILTERS)
 async def test_a_sync_page_equals_the_hot_page(
     scene: Scene, conditions: list[Condition]

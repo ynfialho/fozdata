@@ -1,5 +1,6 @@
 """Unit tests of the query builder and the OpenAPI document; no database."""
 
+import base64
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -46,7 +47,35 @@ def test_cursor_round_trips_with_microseconds_and_is_opaque() -> None:
     assert decode_cursor(token) == Cursor(MOMENT, 42)
 
 
-@pytest.mark.parametrize("token", ["", "!!", "bm90LWEtY3Vyc29y", "MjAyNi0wMS0wMXwx"])
+def test_cursors_issued_before_the_full_feed_keep_their_format() -> None:
+    issued = "MjAyNi0xMi0wNlQxMjozMDoxNS4xMjM0NTYrMDA6MDB8NDI"
+    assert encode_cursor(Cursor(MOMENT, 42)) == issued
+    assert decode_cursor(issued) == Cursor(MOMENT, 42, full=False)
+
+
+def test_a_cursor_of_the_full_feed_keeps_its_mark() -> None:
+    position = Cursor(MOMENT, 42, full=True)
+    assert decode_cursor(encode_cursor(position)) == position
+    assert encode_cursor(position) != encode_cursor(Cursor(MOMENT, 42))
+
+
+def packed(text: str) -> str:
+    return base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        "",
+        "!!",
+        "bm90LWEtY3Vyc29y",
+        "MjAyNi0wMS0wMXwx",
+        packed("2026-01-01T00:00:00+00:00"),
+        packed("2026-01-01T00:00:00+00:00|1|other"),
+        packed("2026-01-01T00:00:00+00:00|1|"),
+        packed("2026-01-01T00:00:00+00:00|1|full|full"),
+    ],
+)
 def test_bad_cursors_are_400(token: str) -> None:
     with pytest.raises(ApiError) as caught:
         decode_cursor(token)
@@ -64,6 +93,12 @@ def test_sync_sql_pages_by_cursor_and_never_by_offset() -> None:
     assert "ORDER BY updated_at, row_id LIMIT" in query.sql
     assert query.args[-1] == PAGE
     assert "internal_note" not in query.sql
+
+
+def test_a_window_with_an_end_ignores_the_lag() -> None:
+    query = sync_query(AWARDS, SyncWindow(PAGE, 300.0, through=MOMENT))
+    assert "now()" not in query.sql
+    assert query.args == (MOMENT, PAGE)
 
 
 def test_lookup_sql_hides_tombstones_and_asks_one_extra_row() -> None:
@@ -111,6 +146,18 @@ def test_openapi_file_is_current_and_has_a_schema_per_dataset() -> None:
         name = "".join(part.title() for part in spec.name.split("_"))
         assert set(schemas[f"{name}Record"]["properties"]) >= set(spec.fields)
         assert f"/v1/datasets/{spec.name}" in document["paths"]
+        assert "coverage" in schemas[f"{name}Page"]["required"]
+        route = document["paths"][f"/v1/datasets/{spec.name}"]["get"]
+        assert {"403", "503", "504"} <= set(route["responses"])
+        assert "history" in {item["name"] for item in route["parameters"]}
+        pruned = spec.hot_window is not None or spec.pruned_with is not None
+        assert ("history-required" in route["description"]) is pruned
+    assert set(schemas["Coverage"]["required"]) == {
+        "scope",
+        "partial",
+        "window",
+        "through",
+    }
     assert "Problem" in schemas
     assert document["security"] == [{"bearerAuth": []}]
 

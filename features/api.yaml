@@ -33,6 +33,17 @@
   kind: api_route
   request: GET /v1/datasets/sanctions?limit=10
   expect: {status: 200, max_ms: 300, schema: sanctions, min_records: 1}
+# No feature publishes contracts, so Postgres holds them whole and serves the
+# full read without the lake.
+- id: api.datasets.contracts.history
+  kind: api_route
+  request: GET /v1/datasets/contracts?history=true&limit=10
+  expect:
+    status: 200
+    max_ms: 300
+    schema: contracts
+    min_records: 1
+    contains: ['"scope":"full"', '"partial":false']
 - id: api.datasets.unknown
   kind: api_route
   request: GET /v1/datasets/not_a_dataset
