@@ -129,14 +129,21 @@ def route_responses(spec: DatasetSpec, page: PageKind) -> dict[int | str, Any]:
 def filter_parameters(spec: DatasetSpec) -> list[dict[str, Any]]:
     """Return the query parameters of a dataset's filters."""
     parameters: list[dict[str, Any]] = []
+    window = spec.hot_window
     for column in spec.filters:
+        description = f"Filter on {column}."
+        if window is not None and window.null_is_hot and column == window.column:
+            description += (
+                f" Rows with no {column} (open-ended) count as recent but never "
+                "match this parameter: leave the filter out to get them too."
+            )
         parameters.extend(
             {
                 "name": f"{column}{suffix}",
                 "in": "query",
                 "required": False,
                 "schema": {"type": "string"},
-                "description": f"Filter on {column}.",
+                "description": description,
             }
             for suffix in ("", *RANGE_OPERATORS)
         )

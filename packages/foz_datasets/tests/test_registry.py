@@ -242,6 +242,11 @@ def test_shipped_time_based_datasets_declare_a_window() -> None:
     assert registry.get("procurement_items").hot_window is None
 
 
+@pytest.mark.parametrize("name", ["contracts", "sanctions"])
+def test_shipped_open_ended_datasets_filter_on_their_window_column(name: str) -> None:
+    assert "ends_at" in load_registry().get(name).filters
+
+
 @pytest.mark.parametrize(
     ("months", "today", "expected"),
     [

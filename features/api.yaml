@@ -44,6 +44,31 @@
     schema: contracts
     min_records: 1
     contains: ['"scope":"full"', '"partial":false']
+# A bound far in the future stays inside the window and one far in the past
+# stays before it, whatever day this runs.
+- id: api.datasets.contracts.ends_at.recent
+  kind: api_route
+  request: GET /v1/datasets/contracts?ends_at__gte=2999-01-01&limit=10
+  expect:
+    status: 200
+    max_ms: 300
+    contains: ['"scope":"recent"', '"partial":false']
+- id: api.datasets.contracts.ends_at.history
+  kind: api_route
+  request: GET /v1/datasets/contracts?ends_at__gte=2000-01-01&limit=10
+  expect:
+    status: 200
+    max_ms: 300
+    schema: contracts
+    min_records: 1
+    contains: ['"scope":"full"', '"partial":false']
+- id: api.datasets.sanctions.ends_at.recent
+  kind: api_route
+  request: GET /v1/datasets/sanctions?ends_at__gte=2999-01-01&limit=10
+  expect:
+    status: 200
+    max_ms: 300
+    contains: ['"scope":"recent"', '"partial":false']
 - id: api.datasets.unknown
   kind: api_route
   request: GET /v1/datasets/not_a_dataset
