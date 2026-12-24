@@ -10,7 +10,6 @@ import pytest
 from foz_api.core.errors import ApiError
 from foz_api.core.query import (
     CNPJ_PATTERN,
-    CNPJ_SEPARATORS,
     Cursor,
     Match,
     Ordering,
@@ -229,7 +228,7 @@ def macro_cases() -> list[tuple[str, str]]:
 def test_the_cnpj_filter_follows_the_cnpj_macro() -> None:
     macros = (TRANSFORM / "macros" / "parsing.sql").read_text()
     body = macros.split("macro postgres__cnpj(")[1].split("endmacro")[0]
-    assert f"'{CNPJ_SEPARATORS.pattern}'" in body
+    assert "'[^0-9A-Za-z]'" in body
     assert f"~ '{CNPJ_PATTERN.pattern}'" in body
 
 
@@ -249,5 +248,50 @@ def test_only_cnpj_columns_are_read_as_a_cnpj() -> None:
     params = [("supplier_cnpj", "12.abc.345/01de-35"), ("uf", "s.p")]
     parsed = parse_filters(AWARDS, params, {}, reserved)
     assert [condition.value for condition in parsed] == ["12ABC34501DE35", "s.p"]
-    bound = parse_filters(AWARDS, [("buyer_cnpj__lte", "12.abc")], {}, reserved)
-    assert bound[0].value == "12ABC"
+
+
+@pytest.mark.parametrize(
+    ("sent", "operator", "expected"),
+    [
+        ("12.abc.345", ">=", "12ABC345"),
+        ("12.abc.345", "<=", "12ABC345ZZZZ99"),
+        ("12.ABC.345/01DE", ">=", "12ABC34501DE"),
+        ("12.ABC.345/01DE", "<=", "12ABC34501DE99"),
+        (" 12.ABC.345/01DE-35 ", "<=", "12ABC34501DE35"),
+        ("\t11222333000181\n", "=", "11222333000181"),
+        ("11 222 333 0001 81", "=", "11222333000181"),
+    ],
+)
+def test_a_cnpj_bound_is_a_root_a_branch_or_a_cnpj(
+    sent: str, operator: str, expected: str
+) -> None:
+    assert cnpj_filter(sent, operator, "buyer_cnpj") == expected
+
+
+@pytest.mark.parametrize("operator", [">=", "<=", "="])
+@pytest.mark.parametrize(
+    "sent",
+    [
+        "",
+        "1",
+        "null",
+        "None",
+        "undefined",
+        "1122233",
+        "112223330",
+        "11222333000",
+        "1122233300018",
+        "112223330001811",
+        "112223330001AB",
+        "11222333%",
+        "11222333*",
+        "11222333,11222334",
+        "11222333_",
+        "11222333\t0001",
+        "1122233é",
+    ],
+)
+def test_any_other_cnpj_bound_is_a_422(sent: str, operator: str) -> None:
+    with pytest.raises(ApiError, match="buyer_cnpj takes a CNPJ") as caught:
+        cnpj_filter(sent, operator, "buyer_cnpj")
+    assert caught.value.problem.status == HTTP_UNPROCESSABLE

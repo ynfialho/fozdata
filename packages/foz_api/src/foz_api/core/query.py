@@ -52,9 +52,11 @@ PREFETCH = 1000
 BAD_CURSOR = "The cursor is not valid."
 CURSOR_SEPARATOR = "|"
 FULL_MARK = "full"
-CNPJ_SEPARATORS = re.compile(r"[^0-9A-Za-z]")
+CNPJ_CHARACTERS = re.compile(r"[0-9A-Za-z./ -]*")
+CNPJ_SEPARATORS = re.compile(r"[./ -]")
 CNPJ_PATTERN = re.compile(r"^[0-9A-Z]{12}[0-9]{2}$")
-CNPJ_BOUND = re.compile(r"[0-9A-Z]{1,14}")
+CNPJ_ROOT_LENGTH = 8
+CNPJ_BRANCH_LENGTH = 12
 _INTEGER_TYPES = frozenset({"smallint", "integer", "bigint"})
 _NUMERIC_TYPES = frozenset({"numeric", "real", "double precision"})
 _TIMESTAMPTZ = "timestamp with time zone"
@@ -216,23 +218,35 @@ def cnpj_filter(value: str, operator: str, name: str) -> str:
     Mirrors the ``cnpj()`` macro of ``transform/macros/parsing.sql``, which every
     CNPJ column goes through: punctuation is dropped, letters are uppercased and
     an equality needs the macro's pattern. Like the macro it checks the shape
-    only, not the check digits, so every stored value can be asked for. A bound
-    of a range may be the first characters only, such as a CNPJ root. Anything
-    else raises a 422.
+    only, not the check digits, so every stored value can be asked for. Unlike
+    the macro it refuses a character a CNPJ is not written with.
+
+    A bound of a range is a CNPJ, its root (8 characters) or its root and branch
+    (12). A short ``<=`` bound includes every CNPJ under it, so it is padded to
+    the highest one; a short ``>=`` bound already sorts before all of them.
+    Anything else raises a 422.
     """
-    text = CNPJ_SEPARATORS.sub("", value).upper()
-    if operator == "=":
-        if CNPJ_PATTERN.fullmatch(text):
-            return text
-        msg = f"Filter {name} takes a CNPJ: 14 characters, punctuation allowed."
-    else:
-        if CNPJ_BOUND.fullmatch(text):
-            return text
+    if not CNPJ_CHARACTERS.fullmatch(value.strip()):
         msg = (
-            f"Filter {name} takes a CNPJ or its first characters: 1 to 14 letters "
-            "or digits, punctuation allowed."
+            f"Filter {name} takes a CNPJ: only letters, digits, spaces and the "
+            "punctuation . / - are allowed."
         )
-    raise invalid(msg)
+        raise invalid(msg)
+    text = CNPJ_SEPARATORS.sub("", value.strip()).upper()
+    if CNPJ_PATTERN.fullmatch(text):
+        return text
+    if operator == "=":
+        msg = f"Filter {name} takes a CNPJ: 14 characters, punctuation allowed."
+        raise invalid(msg)
+    if len(text) not in (CNPJ_ROOT_LENGTH, CNPJ_BRANCH_LENGTH):
+        msg = (
+            f"Filter {name} takes a CNPJ root (8 characters), a root and branch "
+            "(12) or a full CNPJ (14), punctuation allowed."
+        )
+        raise invalid(msg)
+    if operator == "<=":
+        return text.ljust(CNPJ_BRANCH_LENGTH, "Z") + "99"
+    return text
 
 
 @dataclass(frozen=True)

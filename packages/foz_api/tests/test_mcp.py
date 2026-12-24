@@ -745,8 +745,11 @@ async def rest_and_tool(gold: Gold, filters: dict[str, str]) -> tuple[Reply, Any
         (SUPPLIER, {"supplier_cnpj": PUNCTUATED}),
         (SUPPLIER, {"supplier_cnpj": f" {PUNCTUATED} "}),
         (ALPHANUMERIC, {"supplier_cnpj": "12.abc.345/01de-35"}),
-        (SUPPLIER, {"supplier_cnpj__gte": "11.222.333", "supplier_cnpj__lte": "12"}),
-        (ALPHANUMERIC, {"supplier_cnpj__gte": "12.abc"}),
+        (
+            SUPPLIER,
+            {"supplier_cnpj__gte": "11.222.333", "supplier_cnpj__lte": "11222333"},
+        ),
+        (ALPHANUMERIC, {"supplier_cnpj__gte": "12.abc.345"}),
         (WRONG_DIGITS, {"supplier_cnpj": WRONG_DIGITS}),
     ],
 )
@@ -771,6 +774,8 @@ async def test_a_punctuated_cnpj_finds_the_rows(
         {"supplier_cnpj": "not a CNPJ"},
         {"buyer_cnpj": ""},
         {"supplier_cnpj__gte": "./-"},
+        {"supplier_cnpj__gte": "null"},
+        {"supplier_cnpj__lte": "undefined"},
         {"supplier_cnpj__lte": "112223330001811"},
     ],
 )
