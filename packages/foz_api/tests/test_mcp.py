@@ -574,6 +574,7 @@ def server_for(registry: DatasetRegistry) -> MCPServer:
         registry=registry,
         zone=ZONE,
         caller=lambda ctx: pytest.fail("not called"),
+        feeds=lambda: pytest.fail("not called"),
     )
     return build_server(deps)
 

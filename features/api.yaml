@@ -93,3 +93,16 @@
   headers: {Accept: "application/json, text/event-stream"}
   body: {jsonrpc: "2.0", id: 1, method: tools/list, params: {}}
   expect: {status: 200, max_ms: 300, contains: [search_catalog]}
+- id: api.mcp.query_dataset
+  kind: api_route
+  request: POST /mcp
+  headers: {Accept: "application/json, text/event-stream"}
+  body:
+    jsonrpc: "2.0"
+    id: 1
+    method: tools/call
+    params: {name: query_dataset, arguments: {name: awards, limit: 5}}
+  expect:
+    status: 200
+    max_ms: 300
+    contains: ['"isError":false', '"scope":"recent"']

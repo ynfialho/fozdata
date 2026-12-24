@@ -30,7 +30,7 @@ from collections.abc import (
     Iterator,
 )
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated, Any, cast
 
 from fastapi import FastAPI, Query, Request
@@ -62,6 +62,8 @@ from foz_api.core.routing import (
     Route,
     SyncFeeds,
     SyncRequest,
+    as_utc,
+    sync_document,
 )
 from foz_api.http.app import charge, principal_of, services_of
 from foz_api.http.openapi import coverage_note, filter_parameters, route_responses
@@ -231,9 +233,8 @@ async def _ndjson_lines(
 
 async def within_quota(request: Request, size: int) -> int:
     """Return ``size``, or what is left of the month's quota if that is less."""
-    usage = await services_of(request).meter.usage(principal_of(request))
-    remaining = usage.remaining
-    return size if remaining is None else max(1, min(size, remaining))
+    meter = services_of(request).meter
+    return await meter.within_quota(principal_of(request), size)
 
 
 def dataset_handler(spec: DatasetSpec) -> Handler:
@@ -250,8 +251,7 @@ def dataset_handler(spec: DatasetSpec) -> Handler:
         require_plan(spec, principal.plan.tier)
         access, feeds = access_of(request), feeds_of(request)
         ndjson = wants_ndjson(request.headers.get("accept"))
-        if updated_since is not None and updated_since.tzinfo is None:
-            updated_since = updated_since.replace(tzinfo=UTC)
+        updated_since = as_utc(updated_since)
         position = decode_cursor(cursor) if cursor else None
         conditions = parse_filters(
             spec,
@@ -286,12 +286,7 @@ def dataset_handler(spec: DatasetSpec) -> Handler:
             return ClosingStream(lines, place)
         found = await feeds.page(route, size, principal.account_id)
         await charge(request, len(found.rows))
-        document = {
-            "data": found.rows,
-            "next_cursor": encode_cursor(found.position) if found.position else None,
-            "has_more": len(found.rows) >= size,
-            "coverage": route.coverage.document(),
-        }
+        document = sync_document(route, found, size)
         return Response(encode_json(document), media_type=JSON_TYPE)
 
     return handler

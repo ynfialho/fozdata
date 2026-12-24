@@ -12,11 +12,21 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from foz_datasets.registry import DatasetRegistry
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.tools import Tool
+from mcp.server.mcpserver.utilities.func_metadata import (
+    ArgModelBase,
+    FuncMetadata,
+)
 from mcp.types import ToolAnnotations
 
 from foz_api.core.metering import utc_now
-from foz_api.mcp.tools import describe_dataset, get_company, search_catalog
+from foz_api.core.routing import SyncFeeds
+from foz_api.mcp.tools import (
+    describe_dataset,
+    get_company,
+    query_dataset,
+    search_catalog,
+)
 from foz_api.mcp.tools.describe_dataset import ColumnTypesReader
 from foz_api.mcp.tools.get_company import CallerReader
 from foz_api.mcp.tools.search_catalog import CatalogReader
@@ -31,6 +41,7 @@ class ToolDeps:
     registry: DatasetRegistry
     zone: ZoneInfo
     caller: CallerReader
+    feeds: Callable[[], SyncFeeds]
     now: Callable[[], datetime] = utc_now
 
 
@@ -39,6 +50,8 @@ class ToolSpec:
     """A tool: its name, title, description, how to build it and its datasets.
 
     A tool with ``requires`` is registered only when the registry has them all.
+    The input schema comes from the parameters of the built function, unless
+    ``arguments`` gives the model that validates them.
     """
 
     name: str
@@ -47,6 +60,7 @@ class ToolSpec:
     build: Callable[[ToolDeps], Callable[..., Any]]
     read_only: bool = True
     requires: tuple[str, ...] = ()
+    arguments: type[ArgModelBase] | None = None
 
 
 TOOLS: tuple[ToolSpec, ...] = (
@@ -75,6 +89,15 @@ TOOLS: tuple[ToolSpec, ...] = (
         lambda deps: get_company.get_company_tool(deps.caller, deps.registry),
         requires=get_company.REQUIRES,
     ),
+    ToolSpec(
+        query_dataset.NAME,
+        query_dataset.TITLE,
+        query_dataset.DESCRIPTION,
+        lambda deps: query_dataset.query_dataset_tool(
+            deps.caller, deps.feeds, deps.registry
+        ),
+        arguments=query_dataset.Arguments,
+    ),
 )
 
 
@@ -84,15 +107,26 @@ def registered_tools(registry: DatasetRegistry) -> tuple[ToolSpec, ...]:
     return tuple(spec for spec in TOOLS if names.issuperset(spec.requires))
 
 
-def register_tools(server: MCPServer, deps: ToolDeps) -> None:
-    """Add every tool of :data:`TOOLS` whose datasets the registry has to ``server``."""
-    for spec in registered_tools(deps.registry):
-        server.add_tool(
-            spec.build(deps),
-            name=spec.name,
-            title=spec.title,
-            description=spec.description,
-            annotations=ToolAnnotations(
-                read_only_hint=spec.read_only, open_world_hint=False
-            ),
-        )
+def build_tool(spec: ToolSpec, deps: ToolDeps) -> Tool:
+    """Return the SDK tool of ``spec``, with its own argument model if it has one."""
+    tool = Tool.from_function(
+        spec.build(deps),
+        name=spec.name,
+        title=spec.title,
+        description=spec.description,
+        annotations=ToolAnnotations(
+            read_only_hint=spec.read_only, open_world_hint=False
+        ),
+    )
+    if spec.arguments is None:
+        return tool
+    metadata = FuncMetadata(
+        arg_model=spec.arguments, output_model=tool.fn_metadata.output_model
+    )
+    parameters = spec.arguments.model_json_schema()
+    return tool.model_copy(update={"fn_metadata": metadata, "parameters": parameters})
+
+
+def build_tools(deps: ToolDeps) -> list[Tool]:
+    """Return every tool of :data:`TOOLS` whose datasets the registry has."""
+    return [build_tool(spec, deps) for spec in registered_tools(deps.registry)]

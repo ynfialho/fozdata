@@ -165,6 +165,12 @@ def quote(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def is_text(data_type: str) -> bool:
+    """Return whether :func:`coerce` keeps a value of this column type as text."""
+    typed = _INTEGER_TYPES | _NUMERIC_TYPES | _TIMESTAMP_TYPES | {"date", "boolean"}
+    return data_type not in typed
+
+
 def coerce(value: str, data_type: str, name: str) -> Any:
     """Return ``value`` as the Python type asyncpg needs for a column type."""
     try:

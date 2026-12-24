@@ -145,6 +145,11 @@ class Meter:
         records = await self.month_records(principal.account_id)
         return Usage(f"{self.today():%Y-%m}", records, principal.plan.records_per_month)
 
+    async def within_quota(self, principal: Principal, size: int) -> int:
+        """Return ``size``, or what is left of the month's quota if that is less."""
+        remaining = (await self.usage(principal)).remaining
+        return size if remaining is None else max(1, min(size, remaining))
+
     async def enforce_quota(
         self, principal: Principal, headers: tuple[tuple[str, str], ...] = ()
     ) -> None:

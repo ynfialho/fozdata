@@ -55,6 +55,7 @@ from foz_api.core.query import (
     Cursor,
     DatasetAccess,
     SyncWindow,
+    encode_cursor,
     invalid,
     position_of,
     record_dict,
@@ -108,6 +109,13 @@ class Coverage:
         }
 
 
+def as_utc(moment: datetime | None) -> datetime | None:
+    """Return ``updated_since`` as asked, reading a time without a zone as UTC."""
+    if moment is None or moment.tzinfo is not None:
+        return moment
+    return moment.replace(tzinfo=UTC)
+
+
 @dataclass(frozen=True)
 class SyncRequest:
     """What a client asked of a dataset's sync feed, before its page size."""
@@ -143,6 +151,17 @@ class SyncPage:
 
     rows: list[dict[str, Any]]
     position: Cursor | None
+
+
+def sync_document(route: Route, found: SyncPage, size: int) -> dict[str, Any]:
+    """Return the JSON document of a page of ``size`` rows asked of ``route``."""
+    position = found.position
+    return {
+        "data": found.rows,
+        "next_cursor": encode_cursor(position) if position else None,
+        "has_more": len(found.rows) >= size,
+        "coverage": route.coverage.document(),
+    }
 
 
 @dataclass
