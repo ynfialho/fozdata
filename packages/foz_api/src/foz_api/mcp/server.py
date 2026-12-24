@@ -35,7 +35,7 @@ from foz_api.http.routes.catalog import routes_of
 from foz_api.mcp.tools import (
     ToolDeps,
     ToolSpec,
-    register_tools,
+    build_tools,
     registered_tools,
     search_catalog,
 )
@@ -116,8 +116,8 @@ def build_server(deps: ToolDeps) -> MCPServer:
         name=SERVER_NAME,
         title=SERVER_TITLE,
         instructions=build_instructions(registered_tools(deps.registry)),
+        tools=build_tools(deps),
     )
-    register_tools(server, deps)
     return server
 
 

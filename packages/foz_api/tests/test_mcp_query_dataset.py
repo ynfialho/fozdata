@@ -1,6 +1,7 @@
 """``query_dataset`` against ``GET /v1/datasets/{name}`` over the same app."""
 
 from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from http import HTTPStatus
@@ -10,7 +11,7 @@ from urllib.parse import urlencode
 import httpx2
 import pytest
 from api_testing import Reply, call
-from api_testing.gold import SUPPLIER, TODAY, Gold, make_gold, no_lake
+from api_testing.gold import TODAY, Batch, Gold, make_gold, no_lake
 from api_testing.stack import RECORDS_ROUTE, Stack
 from fastapi import FastAPI
 from foz_api.core.cold import ColdPage, ColdReader
@@ -25,7 +26,7 @@ from foz_api.mcp.tools.query_dataset import (
     NAME,
 )
 from foz_common.clock import zone_of
-from foz_datasets.registry import DatasetSpec
+from foz_datasets.registry import DatasetRegistry, DatasetSpec, load_registry
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import TextContent
@@ -40,6 +41,8 @@ ROWS = 5
 PAGE = 2
 QUOTA = 10
 QUOTA_LEFT = 3
+ZEROS = "00000000000191"
+PUNCTUATED = "11.222.333/0001-81"
 
 
 @dataclass
@@ -77,8 +80,12 @@ async def record_watermark(stack: Stack) -> None:
     )
 
 
-async def serve(stack: Stack, cold: ColdReader | None = None) -> Gold:
-    made = await make_gold(stack, cold=cold)
+async def serve(
+    stack: Stack,
+    cold: ColdReader | None = None,
+    registry: DatasetRegistry | None = None,
+) -> Gold:
+    made = await make_gold(stack, cold=cold, registry=registry)
     install_mcp(
         stack.app,
         app_catalog(stack.app, made.registry),
@@ -108,7 +115,8 @@ async def roomy_key(gold: Gold) -> str:
     return (await gold.stack.key(plan)).key
 
 
-async def ask(app: FastAPI, key: str, **arguments: Any) -> Any:
+@asynccontextmanager
+async def connect(app: FastAPI, key: str) -> AsyncGenerator[Client]:
     http = httpx2.AsyncClient(
         transport=httpx2.ASGITransport(app=app),
         base_url=BASE,
@@ -118,6 +126,11 @@ async def ask(app: FastAPI, key: str, **arguments: Any) -> Any:
         http,
         Client(streamable_http_client(BASE + MCP_PATH, http_client=http)) as client,
     ):
+        yield client
+
+
+async def ask(app: FastAPI, key: str, **arguments: Any) -> Any:
+    async with connect(app, key) as client:
         return await client.call_tool(NAME, {"name": "awards", **arguments})
 
 
@@ -182,16 +195,105 @@ async def test_parameters_mean_what_they_mean_in_rest(
     assert found == (await rest(gold.stack.app, key, **query)).json()
 
 
-async def test_a_number_filter_is_read_like_its_text(gold: Gold) -> None:
+@pytest.mark.parametrize("value", [191, 1.5, True])
+@pytest.mark.parametrize("name", ["supplier_cnpj", "uf__gte"])
+async def test_a_text_column_takes_only_a_string(
+    gold: Gold, name: str, value: float
+) -> None:
     await gold.insert_awards(ROWS, RECENT)
+    issued = await gold.stack.key()
+
+    text = refusal(await ask(gold.stack.app, issued.key, filters={name: value}))
+
+    assert f"Filter {name} is text: send its value as a string" in text
+    assert "14 digits" in text
+    assert await gold.stack.meter.month_records(issued.account_id) == 0
+
+
+async def test_a_cnpj_string_keeps_its_leading_zeros(gold: Gold) -> None:
+    await gold.insert_awards(ROWS, RECENT, Batch(supplier=ZEROS))
     key = await roomy_key(gold)
 
-    found = answer(
-        await ask(gold.stack.app, key, filters={"supplier_cnpj": int(SUPPLIER)})
-    )
+    found = answer(await ask(gold.stack.app, key, filters={"supplier_cnpj": ZEROS}))
 
-    assert found == (await rest(gold.stack.app, key, supplier_cnpj=SUPPLIER)).json()
+    assert found == (await rest(gold.stack.app, key, supplier_cnpj=ZEROS)).json()
     assert len(found["data"]) == ROWS
+
+
+async def test_a_punctuated_cnpj_matches_like_rest(gold: Gold) -> None:
+    await gold.insert_awards(ROWS, RECENT)
+    key = await roomy_key(gold)
+    filters = {"supplier_cnpj": PUNCTUATED}
+
+    found = answer(await ask(gold.stack.app, key, filters=filters))
+
+    assert found == (await rest(gold.stack.app, key, **filters)).json()
+    assert found["data"] == []
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "text", "setup"),
+    [
+        ("item_no", 1, "1", "UPDATE gold.awards SET item_no = 1"),
+        ("total_value", 10.5, "10.5", "UPDATE gold.awards SET total_value = 10.5"),
+        (
+            "active",
+            True,
+            "true",
+            "ALTER TABLE gold.awards ALTER active TYPE boolean USING true",
+        ),
+    ],
+)
+async def test_a_typed_column_takes_its_json_value(
+    stack: Stack, column: str, value: float, text: str, setup: str
+) -> None:
+    registry = load_registry()
+    awards = registry.get("awards")
+    fields = tuple(dict.fromkeys((*awards.fields, column)))
+    filters = (*awards.filters, column)
+    spec = awards.model_copy(update={"fields": fields, "filters": filters})
+    others = [item for item in registry if item.name != spec.name]
+    made = await serve(stack, registry=DatasetRegistry([*others, spec]))
+    await made.insert_awards(ROWS, RECENT)
+    await stack.pool.execute(setup)
+    key = await roomy_key(made)
+
+    async with stack.app.router.lifespan_context(stack.app):
+        found = answer(await ask(stack.app, key, filters={column: value}))
+
+    assert found == (await rest(stack.app, key, **{column: text})).json()
+    assert len(found["data"]) == ROWS
+
+
+@pytest.mark.parametrize("name", ["uf", "updated_Since", "ctx"])
+async def test_an_unknown_argument_is_refused_and_free(gold: Gold, name: str) -> None:
+    await gold.insert_awards(ROWS, RECENT)
+    issued = await gold.stack.key()
+
+    text = refusal(await ask(gold.stack.app, issued.key, **{name: "SP"}))
+
+    assert f"Unknown argument '{name}'" in text
+    assert "inside `filters`" in text
+    assert await gold.stack.meter.month_records(issued.account_id) == 0
+
+
+async def test_the_input_schema_takes_no_other_arguments(gold: Gold) -> None:
+    issued = await gold.stack.key()
+    async with connect(gold.stack.app, issued.key) as client:
+        listed = await client.list_tools()
+
+    schema = next(tool for tool in listed.tools if tool.name == NAME).input_schema
+
+    assert schema["additionalProperties"] is False
+    assert schema["required"] == ["name"]
+    assert set(schema["properties"]) == {
+        "name",
+        "filters",
+        "limit",
+        "cursor",
+        "updated_since",
+        "history",
+    }
 
 
 async def test_a_full_read_equals_the_rest_answer(gold: Gold) -> None:
