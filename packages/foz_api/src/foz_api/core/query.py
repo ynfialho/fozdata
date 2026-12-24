@@ -21,6 +21,7 @@ import asyncio
 import base64
 import binascii
 import json
+import re
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -51,6 +52,9 @@ PREFETCH = 1000
 BAD_CURSOR = "The cursor is not valid."
 CURSOR_SEPARATOR = "|"
 FULL_MARK = "full"
+CNPJ_SEPARATORS = re.compile(r"[^0-9A-Za-z]")
+CNPJ_PATTERN = re.compile(r"^[0-9A-Z]{12}[0-9]{2}$")
+CNPJ_BOUND = re.compile(r"[0-9A-Z]{1,14}")
 _INTEGER_TYPES = frozenset({"smallint", "integer", "bigint"})
 _NUMERIC_TYPES = frozenset({"numeric", "real", "double precision"})
 _TIMESTAMPTZ = "timestamp with time zone"
@@ -206,6 +210,31 @@ def _boolean(value: str) -> bool:
     raise ValueError(value)
 
 
+def cnpj_filter(value: str, operator: str, name: str) -> str:
+    """Return the value of a filter on a CNPJ column as the column holds it.
+
+    Mirrors the ``cnpj()`` macro of ``transform/macros/parsing.sql``, which every
+    CNPJ column goes through: punctuation is dropped, letters are uppercased and
+    an equality needs the macro's pattern. Like the macro it checks the shape
+    only, not the check digits, so every stored value can be asked for. A bound
+    of a range may be the first characters only, such as a CNPJ root. Anything
+    else raises a 422.
+    """
+    text = CNPJ_SEPARATORS.sub("", value).upper()
+    if operator == "=":
+        if CNPJ_PATTERN.fullmatch(text):
+            return text
+        msg = f"Filter {name} takes a CNPJ: 14 characters, punctuation allowed."
+    else:
+        if CNPJ_BOUND.fullmatch(text):
+            return text
+        msg = (
+            f"Filter {name} takes a CNPJ or its first characters: 1 to 14 letters "
+            "or digits, punctuation allowed."
+        )
+    raise invalid(msg)
+
+
 @dataclass(frozen=True)
 class Condition:
     """One ``column <operator> value`` test taken from a query parameter."""
@@ -226,13 +255,15 @@ def parse_filters(
     A filter ``f`` listed in the registry is ``f=value``; ``f__gte`` and
     ``f__lte`` bound it from below and above. ``reserved`` names are not
     filters (``cursor``, ``limit``, ...). Every other parameter is rejected, so
-    a column outside ``filters`` can never be probed.
+    a column outside ``filters`` can never be probed. A value of a CNPJ column
+    is read by :func:`cnpj_filter`.
     """
     allowed: dict[str, tuple[str, str]] = {}
     for column in spec.filters:
         allowed[column] = (column, "=")
         for suffix, operator in RANGE_OPERATORS.items():
             allowed[f"{column}{suffix}"] = (column, operator)
+    cnpjs = {key.column for key in spec.entity_keys if key.type == "cnpj"}
     conditions: list[Condition] = []
     seen: set[str] = set()
     for name, value in params:
@@ -247,7 +278,11 @@ def parse_filters(
         seen.add(name)
         column, operator = allowed[name]
         data_type = types.get(column, "text")
-        conditions.append(Condition(column, operator, coerce(value, data_type, name)))
+        if column in cnpjs:
+            typed = cnpj_filter(value, operator, name)
+        else:
+            typed = coerce(value, data_type, name)
+        conditions.append(Condition(column, operator, typed))
     return conditions
 
 

@@ -46,6 +46,7 @@ from foz_api.core.query import (
     record_dict,
     require_plan,
 )
+from foz_api.mcp.tools.arguments import ToolArguments
 
 NAME = "get_company"
 TITLE = "Get a company and its procurement summary"
@@ -81,6 +82,12 @@ class Caller:
 
 
 CallerReader = Callable[[Context[Any, Any]], Caller]
+
+
+class Arguments(ToolArguments):
+    """The company to read."""
+
+    cnpj: str
 
 
 class AwardsSummary(BaseModel):

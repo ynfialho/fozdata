@@ -9,6 +9,7 @@ describe the same datasets, fields and routes.
 from collections.abc import Awaitable, Callable
 
 from foz_api.core.catalog import Catalog, CatalogDataset
+from foz_api.mcp.tools.arguments import ToolArguments
 
 CatalogReader = Callable[[], Awaitable[Catalog]]
 NAME = "search_catalog"
@@ -19,6 +20,12 @@ DESCRIPTION = (
     "typed fields, minimum plan, licence and REST routes. An empty query lists "
     "every dataset. Returns no rows."
 )
+
+
+class Arguments(ToolArguments):
+    """The words to find; none lists every dataset."""
+
+    query: str = ""
 
 
 def searchable_text(dataset: CatalogDataset) -> str:

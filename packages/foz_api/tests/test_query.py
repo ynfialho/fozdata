@@ -1,6 +1,7 @@
 """Unit tests of the query builder and the OpenAPI document; no database."""
 
 import base64
+import csv
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -8,11 +9,14 @@ from pathlib import Path
 import pytest
 from foz_api.core.errors import ApiError
 from foz_api.core.query import (
+    CNPJ_PATTERN,
+    CNPJ_SEPARATORS,
     Cursor,
     Match,
     Ordering,
     SyncWindow,
     aggregate_query,
+    cnpj_filter,
     coerce,
     decode_cursor,
     encode_cursor,
@@ -38,6 +42,8 @@ NDJSON_MAX = 50_000
 JSON_MAX = 1000
 DEFAULT = 100
 PAGE = 10
+TRANSFORM = Path(__file__).resolve().parents[3] / "transform"
+NULL = "\\N"
 
 
 def test_cursor_round_trips_with_microseconds_and_is_opaque() -> None:
@@ -210,3 +216,38 @@ def test_queries_reject_columns_outside_the_dataset_fields() -> None:
         lookup_query(AWARDS, match, limit=1, ordering=[Ordering("row_id")])
     with pytest.raises(ValueError, match="deleted_at"):
         lookup_query(AWARDS, Match(["supplier_cnpj"], "x", ["deleted_at"]), limit=1)
+
+
+def macro_cases() -> list[tuple[str, str]]:
+    with (TRANSFORM / "tests" / "fixtures" / "parsing_cases.csv").open() as file:
+        rows = list(csv.DictReader(file))
+    return [
+        (row["raw_value"], row["expected"]) for row in rows if row["macro"] == "cnpj"
+    ]
+
+
+def test_the_cnpj_filter_follows_the_cnpj_macro() -> None:
+    macros = (TRANSFORM / "macros" / "parsing.sql").read_text()
+    body = macros.split("macro postgres__cnpj(")[1].split("endmacro")[0]
+    assert f"'{CNPJ_SEPARATORS.pattern}'" in body
+    assert f"~ '{CNPJ_PATTERN.pattern}'" in body
+
+
+@pytest.mark.parametrize(("sent", "expected"), macro_cases())
+def test_the_cnpj_filter_reads_text_as_the_macro_does(sent: str, expected: str) -> None:
+    value = "" if sent == NULL else sent
+    if expected == NULL:
+        with pytest.raises(ApiError, match="14 characters") as caught:
+            cnpj_filter(value, "=", "buyer_cnpj")
+        assert caught.value.problem.status == HTTP_UNPROCESSABLE
+    else:
+        assert cnpj_filter(value, "=", "buyer_cnpj") == expected
+
+
+def test_only_cnpj_columns_are_read_as_a_cnpj() -> None:
+    reserved: frozenset[str] = frozenset()
+    params = [("supplier_cnpj", "12.abc.345/01de-35"), ("uf", "s.p")]
+    parsed = parse_filters(AWARDS, params, {}, reserved)
+    assert [condition.value for condition in parsed] == ["12ABC34501DE35", "s.p"]
+    bound = parse_filters(AWARDS, [("buyer_cnpj__lte", "12.abc")], {}, reserved)
+    assert bound[0].value == "12ABC"
