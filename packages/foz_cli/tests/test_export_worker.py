@@ -21,6 +21,7 @@ from api_testing.exports import (
 from api_testing.parquet import read_parquet
 from api_testing.stack import Stack
 from click.testing import CliRunner
+from foz_api.core.auth import PostgresKeyStore, hash_key
 from foz_api.core.exports import (
     ABANDONED,
     MAX_ATTEMPTS,
@@ -493,3 +494,47 @@ async def test_a_complete_export_without_a_lake_is_503(
     reply = await call(stack.app, f"/v1/exports/{export_id}", key=issued.key)
     assert reply.status == HTTPStatus.SERVICE_UNAVAILABLE
     assert reply.json()["type"].endswith("exports-unavailable")
+
+
+async def queued_before_validation(
+    stack: Stack, api: FileApi, value: str
+) -> tuple[str, str]:
+    issued = await stack.key("scale")
+    principal = await PostgresKeyStore(stack.pool).resolve(hash_key(issued.key))
+    assert principal is not None
+    spec = api.gold.registry.get("awards")
+    wanted = ExportRequest(spec, "ndjson", (("supplier_cnpj", value),))
+    job = await create_export(stack.pool, principal, wanted, api.exports)
+    await api.exports.queue.push(job.id)
+    return job.id, issued.key
+
+
+async def test_a_queued_punctuated_cnpj_exports_its_rows(
+    stack: Stack, exports_lake: LakeClient
+) -> None:
+    api = await seeded(stack, exports_lake)
+    export_id, _ = await queued_before_validation(stack, api, "11.222.333/0001-81")
+    records = await work(worker_of(api, exports_lake), once=True)
+    assert records == [
+        {"export": export_id, "status": "complete", "rows": ROWS - 1, "files": 1}
+    ]
+
+
+async def test_a_queued_malformed_cnpj_fails_with_its_reason(
+    stack: Stack, exports_lake: LakeClient
+) -> None:
+    api = await seeded(stack, exports_lake)
+    export_id, key = await queued_before_validation(stack, api, "191")
+    records = await work(worker_of(api, exports_lake), once=True)
+    assert records[0]["status"] == "failed"
+    shown = await call(stack.app, f"/v1/exports/{export_id}", key=key)
+    assert shown.json()["error"] == (
+        "Filter supplier_cnpj takes a CNPJ: 14 characters, punctuation allowed."
+    )
+    refused = await post_json(
+        stack.app,
+        "/v1/exports",
+        key,
+        {"dataset": "awards", "filters": {"supplier_cnpj": "191"}},
+    )
+    assert refused.status == HTTPStatus.UNPROCESSABLE_ENTITY

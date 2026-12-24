@@ -206,7 +206,7 @@ async def test_a_text_column_takes_only_a_string(
     text = refusal(await ask(gold.stack.app, issued.key, filters={name: value}))
 
     assert f"Filter {name} is text: send its value as a string" in text
-    assert "14 digits" in text
+    assert "14 characters" in text
     assert await gold.stack.meter.month_records(issued.account_id) == 0
 
 
@@ -220,7 +220,7 @@ async def test_a_cnpj_string_keeps_its_leading_zeros(gold: Gold) -> None:
     assert len(found["data"]) == ROWS
 
 
-async def test_a_punctuated_cnpj_matches_like_rest(gold: Gold) -> None:
+async def test_a_punctuated_cnpj_finds_the_rows_like_rest(gold: Gold) -> None:
     await gold.insert_awards(ROWS, RECENT)
     key = await roomy_key(gold)
     filters = {"supplier_cnpj": PUNCTUATED}
@@ -228,7 +228,7 @@ async def test_a_punctuated_cnpj_matches_like_rest(gold: Gold) -> None:
     found = answer(await ask(gold.stack.app, key, filters=filters))
 
     assert found == (await rest(gold.stack.app, key, **filters)).json()
-    assert found["data"] == []
+    assert len(found["data"]) == ROWS
 
 
 @pytest.mark.parametrize(

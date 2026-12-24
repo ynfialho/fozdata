@@ -5,13 +5,15 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
 from http import HTTPStatus
+from inspect import Parameter, signature
 from typing import Any
+from urllib.parse import urlencode
 
 import anyio
 import httpx2
 import pytest
-from api_testing import call, post_json
-from api_testing.gold import BUYER, OTHER, SUPPLIER, Gold, make_gold
+from api_testing import Reply, call, post_json
+from api_testing.gold import BUYER, OTHER, SUPPLIER, Batch, Gold, make_gold
 from api_testing.stack import RECORDS_ROUTE, Stack
 from fastapi import FastAPI
 from foz_api.core.catalog import Catalog, CatalogDataset
@@ -34,7 +36,9 @@ from foz_api.mcp.tools import (
     ToolSpec,
     describe_dataset,
     get_company,
+    query_dataset,
 )
+from foz_api.mcp.tools.arguments import ToolArguments
 from foz_api.mcp.tools.describe_dataset import (
     describe_dataset_tool,
     example_path,
@@ -375,6 +379,9 @@ RECENT = 10
 COUNTERPARTIES = 2
 UNDATED_LIVE = 3
 PUNCTUATED = "11.222.333/0001-81"
+ALPHANUMERIC = "12ABC34501DE35"
+WRONG_DIGITS = "11222333000182"
+CNPJ_ROWS = 2
 BAD_DIGITS = "11222333000182"
 OVERSHOOT = 6
 SMALL_QUOTA = 4
@@ -636,6 +643,7 @@ def test_a_new_tool_reaches_the_instructions_without_editing_them(
         "An extra tool",
         "Does something extra. Returns no rows.",
         lambda deps: lambda: None,
+        ToolArguments,
     )
     monkeypatch.setattr(tools, "TOOLS", (*TOOLS, extra))
     instructions = server_for(load_registry()).instructions
@@ -644,8 +652,10 @@ def test_a_new_tool_reaches_the_instructions_without_editing_them(
 
 
 def test_the_summary_is_the_first_sentence() -> None:
-    spec = ToolSpec("a", "A", "First one. Second one.", lambda deps: lambda: None)
-    one = ToolSpec("b", "B", "Only one.", lambda deps: lambda: None)
+    spec = ToolSpec(
+        "a", "A", "First one. Second one.", lambda deps: lambda: None, ToolArguments
+    )
+    one = ToolSpec("b", "B", "Only one.", lambda deps: lambda: None, ToolArguments)
     assert summary_of(spec) == "First one."
     assert summary_of(one) == "Only one."
 
@@ -666,3 +676,118 @@ async def test_a_failing_aggregate_is_an_error_and_meters_nothing(
     assert reply.is_error is True
     assert "get_company" in tool_text(reply)
     assert await gold.stack.meter.month_records(issued.account_id) == 0
+
+
+def server_deps(registry: DatasetRegistry) -> ToolDeps:
+    async def readers() -> Mapping[str, Mapping[str, str]]:
+        return {}
+
+    return ToolDeps(
+        catalog=lambda: pytest.fail("not read"),
+        column_types=readers,
+        registry=registry,
+        zone=ZONE,
+        caller=lambda ctx: pytest.fail("not called"),
+        feeds=lambda: pytest.fail("not called"),
+    )
+
+
+@pytest.mark.parametrize("spec", TOOLS, ids=lambda spec: spec.name)
+async def test_every_tool_refuses_an_unknown_argument(
+    gold: Gold, spec: ToolSpec
+) -> None:
+    issued = await gold.stack.key()
+
+    async with connect(gold.stack.app, issued.key) as client:
+        listed = await client.list_tools()
+        reply = await client.call_tool(spec.name, {"no_such_argument": "1"})
+
+    schema = next(t for t in listed.tools if t.name == spec.name).input_schema
+    assert schema["additionalProperties"] is False
+    assert reply.is_error is True
+    text = tool_text(reply)
+    assert "Unknown argument 'no_such_argument'" in text
+    if spec.name != query_dataset.NAME:
+        assert "filters" not in text
+        for name in spec.arguments.model_fields:
+            assert f"`{name}`" in text
+    assert await gold.stack.meter.month_records(issued.account_id) == 0
+
+
+@pytest.mark.parametrize("spec", TOOLS, ids=lambda spec: spec.name)
+def test_a_tool_takes_the_fields_of_its_argument_model(spec: ToolSpec) -> None:
+    built = signature(spec.build(server_deps(load_registry()))).parameters
+    if any(item.kind is Parameter.VAR_KEYWORD for item in built.values()):
+        return
+    declared = {
+        name: Parameter.empty if field.is_required() else field.default
+        for name, field in spec.arguments.model_fields.items()
+    }
+
+    assert {n: p.default for n, p in built.items() if n != "ctx"} == declared
+
+
+async def rest_and_tool(gold: Gold, filters: dict[str, str]) -> tuple[Reply, Any, int]:
+    roomy = await gold.stack.plan(requests_per_second=100, burst=100)
+    issued = await gold.stack.key(roomy)
+    path = f"/v1/datasets/awards?{urlencode(filters)}"
+    rest = await call(gold.stack.app, path, key=issued.key)
+    async with connect(gold.stack.app, issued.key) as client:
+        reply = await client.call_tool(
+            query_dataset.NAME, {"name": "awards", "filters": filters}
+        )
+    return rest, reply, await gold.stack.meter.month_records(issued.account_id)
+
+
+@pytest.mark.parametrize(
+    ("stored", "filters"),
+    [
+        (SUPPLIER, {"supplier_cnpj": PUNCTUATED}),
+        (SUPPLIER, {"supplier_cnpj": f" {PUNCTUATED} "}),
+        (ALPHANUMERIC, {"supplier_cnpj": "12.abc.345/01de-35"}),
+        (
+            SUPPLIER,
+            {"supplier_cnpj__gte": "11.222.333", "supplier_cnpj__lte": "11222333"},
+        ),
+        (ALPHANUMERIC, {"supplier_cnpj__gte": "12.abc.345"}),
+        (WRONG_DIGITS, {"supplier_cnpj": WRONG_DIGITS}),
+    ],
+)
+async def test_a_punctuated_cnpj_finds_the_rows(
+    gold: Gold, stored: str, filters: dict[str, str]
+) -> None:
+    await gold.insert_awards(CNPJ_ROWS, datetime.now(UTC), Batch(supplier=stored))
+
+    rest, reply, _ = await rest_and_tool(gold, filters)
+
+    assert rest.status == HTTPStatus.OK
+    assert [row["supplier_cnpj"] for row in rest.json()["data"]] == [stored] * CNPJ_ROWS
+    assert reply.structured_content == rest.json()
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"supplier_cnpj": "191"},
+        {"supplier_cnpj": "11222333"},
+        {"supplier_cnpj": "112223330001AB"},
+        {"supplier_cnpj": "not a CNPJ"},
+        {"buyer_cnpj": ""},
+        {"supplier_cnpj__gte": "./-"},
+        {"supplier_cnpj__gte": "null"},
+        {"supplier_cnpj__lte": "undefined"},
+        {"supplier_cnpj__lte": "112223330001811"},
+    ],
+)
+async def test_a_malformed_cnpj_is_a_422(gold: Gold, filters: dict[str, str]) -> None:
+    await gold.insert_awards(CNPJ_ROWS, datetime.now(UTC))
+
+    rest, reply, charged = await rest_and_tool(gold, filters)
+
+    assert rest.status == HTTPStatus.UNPROCESSABLE_ENTITY
+    detail = rest.json()["detail"]
+    assert "punctuation allowed" in detail
+    assert "check digit" not in detail
+    assert reply.is_error is True
+    assert detail in tool_text(reply)
+    assert charged == 0

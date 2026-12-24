@@ -13,10 +13,7 @@ from zoneinfo import ZoneInfo
 
 from foz_datasets.registry import DatasetRegistry
 from mcp.server.mcpserver.tools import Tool
-from mcp.server.mcpserver.utilities.func_metadata import (
-    ArgModelBase,
-    FuncMetadata,
-)
+from mcp.server.mcpserver.utilities.func_metadata import FuncMetadata
 from mcp.types import ToolAnnotations
 
 from foz_api.core.metering import utc_now
@@ -27,6 +24,7 @@ from foz_api.mcp.tools import (
     query_dataset,
     search_catalog,
 )
+from foz_api.mcp.tools.arguments import ToolArguments
 from foz_api.mcp.tools.describe_dataset import ColumnTypesReader
 from foz_api.mcp.tools.get_company import CallerReader
 from foz_api.mcp.tools.search_catalog import CatalogReader
@@ -50,17 +48,17 @@ class ToolSpec:
     """A tool: its name, title, description, how to build it and its datasets.
 
     A tool with ``requires`` is registered only when the registry has them all.
-    The input schema comes from the parameters of the built function, unless
-    ``arguments`` gives the model that validates them.
+    ``arguments`` validates a call and makes the input schema; the built function
+    takes its fields as keywords.
     """
 
     name: str
     title: str
     description: str
     build: Callable[[ToolDeps], Callable[..., Any]]
+    arguments: type[ToolArguments]
     read_only: bool = True
     requires: tuple[str, ...] = ()
-    arguments: type[ArgModelBase] | None = None
 
 
 TOOLS: tuple[ToolSpec, ...] = (
@@ -69,6 +67,7 @@ TOOLS: tuple[ToolSpec, ...] = (
         search_catalog.TITLE,
         search_catalog.DESCRIPTION,
         lambda deps: search_catalog.search_catalog_tool(deps.catalog),
+        search_catalog.Arguments,
     ),
     ToolSpec(
         describe_dataset.NAME,
@@ -81,12 +80,14 @@ TOOLS: tuple[ToolSpec, ...] = (
             deps.now,
             deps.zone,
         ),
+        describe_dataset.Arguments,
     ),
     ToolSpec(
         get_company.NAME,
         get_company.TITLE,
         get_company.DESCRIPTION,
         lambda deps: get_company.get_company_tool(deps.caller, deps.registry),
+        get_company.Arguments,
         requires=get_company.REQUIRES,
     ),
     ToolSpec(
@@ -96,7 +97,7 @@ TOOLS: tuple[ToolSpec, ...] = (
         lambda deps: query_dataset.query_dataset_tool(
             deps.caller, deps.feeds, deps.registry
         ),
-        arguments=query_dataset.Arguments,
+        query_dataset.Arguments,
     ),
 )
 
@@ -108,7 +109,7 @@ def registered_tools(registry: DatasetRegistry) -> tuple[ToolSpec, ...]:
 
 
 def build_tool(spec: ToolSpec, deps: ToolDeps) -> Tool:
-    """Return the SDK tool of ``spec``, with its own argument model if it has one."""
+    """Return the SDK tool of ``spec``, validating with its argument model."""
     tool = Tool.from_function(
         spec.build(deps),
         name=spec.name,
@@ -118,8 +119,6 @@ def build_tool(spec: ToolSpec, deps: ToolDeps) -> Tool:
             read_only_hint=spec.read_only, open_world_hint=False
         ),
     )
-    if spec.arguments is None:
-        return tool
     metadata = FuncMetadata(
         arg_model=spec.arguments, output_model=tool.fn_metadata.output_model
     )

@@ -21,6 +21,7 @@ from pydantic import BaseModel
 
 from foz_api.core.catalog import Catalog, CatalogDataset
 from foz_api.core.query import DEFAULT_LIMIT
+from foz_api.mcp.tools.arguments import ToolArguments
 from foz_api.mcp.tools.search_catalog import CatalogReader
 
 NAME = "describe_dataset"
@@ -45,6 +46,13 @@ SAMPLE_INTEGER = "1"
 SAMPLE_DECIMAL = "1.5"
 SAMPLE_BOOLEAN = "true"
 SAMPLE_TEXT = "example"
+SAMPLE_CNPJ = "11222333000181"
+
+
+class Arguments(ToolArguments):
+    """The dataset to describe."""
+
+    name: str
 
 
 @dataclass(frozen=True)
@@ -92,6 +100,7 @@ def example_path(
     spec: DatasetSpec, types: Mapping[str, str], at: datetime, zone: tzinfo
 ) -> str:
     """Return the REST path of an example over the first usable filter."""
+    cnpjs = {key.column for key in spec.entity_keys if key.type == "cnpj"}
     params: dict[str, str] = {}
     for column in spec.filters:
         sql_type = types.get(column)
@@ -102,7 +111,7 @@ def example_path(
             break
         value = sample_value(sql_type)
         if value is not None:
-            params[column] = value
+            params[column] = SAMPLE_CNPJ if column in cnpjs else value
             break
     params["limit"] = str(DEFAULT_LIMIT)
     return f"{DATASET_PATH.format(name=spec.name)}?{urlencode(params)}"

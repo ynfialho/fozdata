@@ -23,8 +23,7 @@ from typing import Any
 from foz_datasets.registry import DatasetRegistry, DatasetSpec
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.server.mcpserver.utilities.func_metadata import ArgModelBase
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, Field
 
 from foz_api.core.errors import ApiError
 from foz_api.core.query import (
@@ -36,6 +35,7 @@ from foz_api.core.query import (
     require_plan,
 )
 from foz_api.core.routing import SyncFeeds, SyncRequest, as_utc, sync_document
+from foz_api.mcp.tools.arguments import ToolArguments
 from foz_api.mcp.tools.get_company import Caller, CallerReader
 
 NAME = "query_dataset"
@@ -46,9 +46,11 @@ DESCRIPTION = (
     "Read rows of one dataset, with filters and a cursor, like "
     "GET /v1/datasets/{name}. `filters` is an object with the REST filter names: "
     "`column`, `column__gte` and `column__lte`; describe_dataset lists the "
-    "columns that filter. Codes such as CNPJ are strings: send a CNPJ as all 14 "
-    "digits, leading zeros included and without punctuation. Returns `data`, "
-    "`next_cursor`, `has_more` and "
+    "columns that filter. Codes such as CNPJ are strings: send a CNPJ as a "
+    "string with all its 14 characters, leading zeros included; punctuation is "
+    "allowed. `column__gte` and `column__lte` of a CNPJ column also take its "
+    "root (8 characters) or root and branch (12), and `__lte` then includes "
+    "every CNPJ under it. Returns `data`, `next_cursor`, `has_more` and "
     f"`coverage`. A call returns at most {MAX_LIMIT} rows (`limit`, default "
     f"{DEFAULT_LIMIT}). While `has_more` is true, continue by sending "
     "`next_cursor` as `cursor` with the other arguments unchanged. Rows come in "
@@ -74,13 +76,8 @@ class QueryResult(BaseModel):
     coverage: dict[str, Any]
 
 
-class Arguments(ArgModelBase):
-    """What a call asks for, under the REST parameter names.
-
-    The input schema of the tool is made of these fields, and no others.
-    """
-
-    model_config = ConfigDict(extra="forbid")
+class Arguments(ToolArguments):
+    """What a call asks for, under the REST parameter names."""
 
     name: str
     filters: dict[str, FilterValue] | None = Field(
@@ -95,16 +92,10 @@ class Arguments(ArgModelBase):
     updated_since: datetime | None = None
     history: bool = False
 
-    @model_validator(mode="before")
     @classmethod
-    def only_known(cls, data: Any) -> Any:
-        """Refuse an argument the tool does not have, instead of dropping it."""
-        unknown = [name for name in data if name not in cls.model_fields]
-        if unknown:
-            named = ", ".join(repr(name) for name in unknown)
-            msg = f"Unknown argument {named}. Filters go inside `filters`."
-            raise ValueError(msg)
-        return data
+    def hint(cls) -> str:
+        """Say where a filter sent as an argument goes."""
+        return "Filters go inside `filters`."
 
 
 def check_text(
@@ -121,8 +112,8 @@ def check_text(
             continue
         if is_text(types.get(column, "text")):
             msg = (
-                f"Filter {name} is text: send its value as a string. A CNPJ is "
-                "all 14 digits, leading zeros included."
+                f"Filter {name} is text: send its value as a string. A CNPJ has "
+                "14 characters, leading zeros included."
             )
             raise ToolError(msg)
 
