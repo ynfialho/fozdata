@@ -2193,6 +2193,33 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "Filter on ends_at. Rows with no ends_at (open-ended) count as recent but never match this parameter: leave the filter out to get them too.",
+            "in": "query",
+            "name": "ends_at",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ends_at. Rows with no ends_at (open-ended) count as recent but never match this parameter: leave the filter out to get them too.",
+            "in": "query",
+            "name": "ends_at__gte",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ends_at. Rows with no ends_at (open-ended) count as recent but never match this parameter: leave the filter out to get them too.",
+            "in": "query",
+            "name": "ends_at__lte",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2834,6 +2861,33 @@
             "description": "Filter on starts_at.",
             "in": "query",
             "name": "starts_at__lte",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ends_at. Rows with no ends_at (open-ended) count as recent but never match this parameter: leave the filter out to get them too.",
+            "in": "query",
+            "name": "ends_at",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ends_at. Rows with no ends_at (open-ended) count as recent but never match this parameter: leave the filter out to get them too.",
+            "in": "query",
+            "name": "ends_at__gte",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ends_at. Rows with no ends_at (open-ended) count as recent but never match this parameter: leave the filter out to get them too.",
+            "in": "query",
+            "name": "ends_at__lte",
             "required": false,
             "schema": {
               "type": "string"
@@ -3653,7 +3707,7 @@
     },
     "/v1/datasets/contracts": {
       "get": {
-        "description": "Rows of contracts in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. Returns the recent rows unless the request asks for the history: history=true reads the full dataset on a plan with history, and gets a 403 (history-required) on any other. The coverage object says which one was read and whether older rows may be missing (partial). A cursor belongs to the read that issued it. When the recent window moves past the filter of a recent cursor, a plan with history keeps syncing; on any other plan, move the filter to the new window start and keep the cursor. In the history, __gte and __lte on text can order spaces, punctuation and accents differently than in the recent rows. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "Rows of contracts in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. Returns the recent rows unless the request asks for the history: history=true, or a filter on ends_at that starts before the recent window, reads the full dataset on a plan with history, and gets a 403 (history-required) on any other. The coverage object says which one was read and whether older rows may be missing (partial). A cursor belongs to the read that issued it. When the recent window moves past the filter of a recent cursor, a plan with history keeps syncing; on any other plan, move the filter to the new window start and keep the cursor. In the history, __gte and __lte on text can order spaces, punctuation and accents differently than in the recent rows. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "sync_contracts",
         "parameters": [
           {
@@ -3820,6 +3874,33 @@
             "description": "Filter on signed_at.",
             "in": "query",
             "name": "signed_at__lte",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ends_at. Rows with no ends_at (open-ended) count as recent but never match this parameter: leave the filter out to get them too.",
+            "in": "query",
+            "name": "ends_at",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ends_at. Rows with no ends_at (open-ended) count as recent but never match this parameter: leave the filter out to get them too.",
+            "in": "query",
+            "name": "ends_at__gte",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ends_at. Rows with no ends_at (open-ended) count as recent but never match this parameter: leave the filter out to get them too.",
+            "in": "query",
+            "name": "ends_at__lte",
             "required": false,
             "schema": {
               "type": "string"
@@ -4736,7 +4817,7 @@
     },
     "/v1/datasets/sanctions": {
       "get": {
-        "description": "Rows of sanctions in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. Returns the recent rows unless the request asks for the history: history=true reads the full dataset on a plan with history, and gets a 403 (history-required) on any other. The coverage object says which one was read and whether older rows may be missing (partial). A cursor belongs to the read that issued it. When the recent window moves past the filter of a recent cursor, a plan with history keeps syncing; on any other plan, move the filter to the new window start and keep the cursor. In the history, __gte and __lte on text can order spaces, punctuation and accents differently than in the recent rows. License: UNVERIFIED. Portal da Transparência (CGU) terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal da Transparência do Governo Federal (CGU), CEIS e CNEP.",
+        "description": "Rows of sanctions in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. Returns the recent rows unless the request asks for the history: history=true, or a filter on ends_at that starts before the recent window, reads the full dataset on a plan with history, and gets a 403 (history-required) on any other. The coverage object says which one was read and whether older rows may be missing (partial). A cursor belongs to the read that issued it. When the recent window moves past the filter of a recent cursor, a plan with history keeps syncing; on any other plan, move the filter to the new window start and keep the cursor. In the history, __gte and __lte on text can order spaces, punctuation and accents differently than in the recent rows. License: UNVERIFIED. Portal da Transparência (CGU) terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal da Transparência do Governo Federal (CGU), CEIS e CNEP.",
         "operationId": "sync_sanctions",
         "parameters": [
           {
@@ -4876,6 +4957,33 @@
             "description": "Filter on starts_at.",
             "in": "query",
             "name": "starts_at__lte",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ends_at. Rows with no ends_at (open-ended) count as recent but never match this parameter: leave the filter out to get them too.",
+            "in": "query",
+            "name": "ends_at",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ends_at. Rows with no ends_at (open-ended) count as recent but never match this parameter: leave the filter out to get them too.",
+            "in": "query",
+            "name": "ends_at__gte",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Filter on ends_at. Rows with no ends_at (open-ended) count as recent but never match this parameter: leave the filter out to get them too.",
+            "in": "query",
+            "name": "ends_at__lte",
             "required": false,
             "schema": {
               "type": "string"

@@ -145,7 +145,7 @@
   entity_keys:
     - {type: cnpj, column: buyer_cnpj}
     - {type: cnpj, column: supplier_cnpj}
-  filters: [buyer_cnpj, supplier_cnpj, uf, signed_at]
+  filters: [buyer_cnpj, supplier_cnpj, uf, signed_at, ends_at]
   fields:
     - contract_id
     - procurement_id
@@ -183,7 +183,7 @@
   primary_key: [sanction_id]
   entity_keys:
     - {type: cnpj, column: supplier_cnpj}
-  filters: [supplier_cnpj, sanction_list, starts_at]
+  filters: [supplier_cnpj, sanction_list, starts_at, ends_at]
   fields:
     - sanction_id
     - supplier_cnpj

@@ -2,16 +2,24 @@
 
 import asyncio
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from http import HTTPStatus
 from typing import Any
 
 import asyncpg
 import pytest
 from api_testing import Reply, call, streamed
-from api_testing.gold import BUYER, SUPPLIER, Batch, Gold, make_gold
+from api_testing.gold import (
+    BUYER,
+    SUPPLIER,
+    WINDOW_START,
+    Batch,
+    Gold,
+    make_gold,
+)
 from api_testing.stack import Stack
 from foz_api.core.query import NDJSON_TYPE
+from foz_api.http.openapi import filter_parameters
 from foz_datasets.registry import DatasetRegistry, load_registry
 
 pytestmark = pytest.mark.anyio
@@ -33,6 +41,15 @@ QUOTA_LEFT = 5
 FIVE = 5
 FOUND_AWARDS = 3
 FOUND_VALUE = 1234.5
+OPEN_ENDED = {"contracts": "contract_id", "sanctions": "sanction_id"}
+INSERT_OPEN_ENDED = {
+    "contracts": "INSERT INTO gold.contracts (contract_id, ends_at, source_name, "
+    "source_record_id, run_id) VALUES ($1, $2, 'pncp', $1, 'r')",
+    "sanctions": "INSERT INTO gold.sanctions (sanction_id, ends_at, source_name, "
+    "source_record_id, run_id) VALUES ($1, $2, 'cgu_sanctions', $1, 'r')",
+}
+INSIDE = "2026-03-01"
+BEFORE = "2024-03-01"
 
 
 @pytest.fixture
@@ -534,3 +551,102 @@ async def test_the_company_hub_takes_no_parameters(stack: Stack) -> None:
     issued = await stack.key()
     reply = await call(stack.app, f"/v1/companies/{SUPPLIER}?uf=SP", key=issued.key)
     assert reply.status == HTTPStatus.UNPROCESSABLE_ENTITY
+
+
+async def ends_at_rows(stack: Stack, dataset: str) -> None:
+    await make_gold(stack)
+    await stack.pool.execute("DROP TABLE IF EXISTS gold._foz_history_state")
+    await stack.pool.execute("DROP TABLE IF EXISTS gold._foz_publish_batches")
+    await stack.pool.execute(
+        f"ALTER TABLE gold.{dataset} ALTER COLUMN ends_at TYPE date"
+    )
+    await stack.pool.executemany(
+        INSERT_OPEN_ENDED[dataset],
+        [("inside", date(2026, 6, 30)), ("before", date(2024, 6, 30)), ("open", None)],
+    )
+
+
+async def ask_dataset(stack: Stack, dataset: str, key: str, query: str) -> Reply:
+    return await call(stack.app, f"/v1/datasets/{dataset}?{query}", key=key)
+
+
+def found(reply: Reply, dataset: str) -> set[str]:
+    assert reply.status == HTTPStatus.OK, reply.body
+    return {row[OPEN_ENDED[dataset]] for row in reply.json()["data"]}
+
+
+@pytest.mark.parametrize("plan", ["free", "pro"])
+@pytest.mark.parametrize("dataset", sorted(OPEN_ENDED))
+async def test_an_ends_at_bound_inside_the_window_reads_the_recent_rows(
+    stack: Stack, dataset: str, plan: str
+) -> None:
+    await ends_at_rows(stack, dataset)
+    issued = await stack.key(plan)
+
+    for query, partial in [
+        (f"ends_at__gte={INSIDE}", False),
+        (f"ends_at__gte={WINDOW_START}", False),
+        (f"ends_at__gte={INSIDE}&ends_at__lte=2027-01-01", False),
+        ("ends_at=2026-06-30", False),
+        ("ends_at__lte=2027-01-01", True),
+    ]:
+        reply = await ask_dataset(stack, dataset, issued.key, query)
+        rows = found(reply, dataset)
+        coverage = reply.json()["coverage"]
+        assert (coverage["scope"], coverage["partial"]) == ("recent", partial), query
+        assert "inside" in rows, query
+        assert "open" not in rows, query
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        (f"ends_at__gte={BEFORE}", {"inside", "before"}),
+        ("ends_at__lte=2025-11-30", {"before"}),
+        ("ends_at=2024-06-30", {"before"}),
+    ],
+)
+@pytest.mark.parametrize("dataset", sorted(OPEN_ENDED))
+async def test_an_ends_at_bound_before_the_window_needs_history(
+    stack: Stack, dataset: str, query: str, expected: set[str]
+) -> None:
+    await ends_at_rows(stack, dataset)
+    free, pro = await stack.key("free"), await stack.key("pro")
+
+    refused = await ask_dataset(stack, dataset, free.key, query)
+    paid = await ask_dataset(stack, dataset, pro.key, query)
+
+    assert refused.status == HTTPStatus.FORBIDDEN
+    assert refused.json()["type"].endswith("history-required")
+    assert refused.json()["window_column"] == "ends_at"
+    assert refused.json()["window_start"] == WINDOW_START
+    assert found(paid, dataset) == expected
+    coverage = paid.json()["coverage"]
+    assert (coverage["scope"], coverage["partial"]) == ("full", False)
+
+
+@pytest.mark.parametrize("plan", ["free", "pro"])
+@pytest.mark.parametrize("dataset", sorted(OPEN_ENDED))
+async def test_a_row_without_ends_at_is_served_until_a_date_filter_is_sent(
+    stack: Stack, dataset: str, plan: str
+) -> None:
+    await ends_at_rows(stack, dataset)
+    issued = await stack.key(plan)
+
+    reply = await ask_dataset(stack, dataset, issued.key, "")
+
+    assert "open" in found(reply, dataset)
+
+
+def test_only_an_open_ended_window_filter_warns_about_rows_without_a_date() -> None:
+    warned = {
+        (spec.name, parameter["name"])
+        for spec in load_registry()
+        for parameter in filter_parameters(spec)
+        if "open-ended" in parameter["description"]
+    }
+    assert warned == {
+        (name, f"ends_at{suffix}")
+        for name in OPEN_ENDED
+        for suffix in ("", "__gte", "__lte")
+    }
