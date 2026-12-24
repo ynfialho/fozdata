@@ -697,7 +697,7 @@ async def test_an_account_holds_two_history_pages_and_leaves_room_for_others(
 async def test_a_client_that_stops_reading_is_cut_and_frees_its_place(
     stack: Stack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(datasets, "HELD_CHUNK_BYTES", 1)
+    monkeypatch.setattr(datasets, "CHUNK_BYTES", 1)
     gold = await make_gold(stack, cold=FakeCold(no_lake(), rows=cold_rows(5)))
     gold.feeds.held = HeldPages(1, idle_seconds=0.05)
     issued = await stack.key("pro")
@@ -726,7 +726,7 @@ async def test_a_client_that_stops_reading_is_cut_and_frees_its_place(
 async def test_a_slow_client_that_keeps_reading_is_not_cut(
     stack: Stack, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(datasets, "HELD_CHUNK_BYTES", 1)
+    monkeypatch.setattr(datasets, "CHUNK_BYTES", 1)
     count = 15
     gold = await make_gold(stack, cold=FakeCold(no_lake(), rows=cold_rows(count)))
     idle = 0.5

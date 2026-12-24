@@ -107,14 +107,12 @@ def route_responses(spec: DatasetSpec, page: PageKind) -> dict[int | str, Any]:
             f" JSON pages hold up to {MAX_JSON_LIMIT} rows. With Accept: "
             f"{NDJSON_TYPE} a page holds up to {MAX_NDJSON_LIMIT} rows, one "
             'per line, followed by a last line {"_meta": {"next_cursor", '
-            '"has_more", "records", "coverage"}}.'
+            '"has_more", "records", "coverage"}}. A response is cut when the '
+            "client stops reading: one without the _meta line is incomplete, so "
+            "repeat the request."
         )
         if is_pruned(spec):
             description += f" A page of the full dataset holds up to {MAX_FULL_LIMIT}."
-            description += (
-                " It is cut when the client stops reading: a response without the "
-                "_meta line is incomplete, so repeat the request."
-            )
     responses: dict[int | str, Any] = {
         200: {"description": description, "content": content, "headers": headers}
     }
