@@ -17,7 +17,7 @@ the connections close and a failing shutdown raises its own error.
 """
 
 import contextlib
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -29,6 +29,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 
 from foz_api.core.catalog import Catalog, build_catalog
 from foz_api.core.query import DatasetAccess
+from foz_api.core.routing import SyncFeeds
 from foz_api.http.app import MCP_PATH, principal_of, services_of
 from foz_api.http.routes.catalog import routes_of
 from foz_api.mcp.tools import (
@@ -99,6 +100,16 @@ def app_caller(app: FastAPI) -> CallerReader:
     return read
 
 
+def app_feeds(app: FastAPI) -> Callable[[], SyncFeeds]:
+    """Return a reader of the sync feeds the dataset routes of ``app`` use."""
+
+    def read() -> SyncFeeds:
+        feeds: SyncFeeds = app.state.feeds
+        return feeds
+
+    return read
+
+
 def build_server(deps: ToolDeps) -> MCPServer:
     """Return the MCP server with every tool registered."""
     server: MCPServer = MCPServer(
@@ -125,6 +136,7 @@ def install_mcp(
             registry=registry,
             zone=zone,
             caller=app_caller(app),
+            feeds=app_feeds(app),
         )
     )
     sdk_app = server.streamable_http_app(
