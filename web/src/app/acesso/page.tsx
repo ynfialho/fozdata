@@ -165,6 +165,9 @@ export default function AccessPage() {
           <li>
             Com <code>Accept: application/x-ndjson</code> a página vem como uma linha JSON por registro, até 50.000
             registros, e a última linha é <code>{`{"_meta": {"next_cursor": ..., "has_more": ..., "records": ..., "coverage": ...}}`}</code>.
+            Uma resposta sem a linha <code>_meta</code> está incompleta (ela é cortada quando o cliente passa 60 segundos
+            sem ler, e as linhas já enviadas contam na cota): repita a chamada e, se o corte se repetir, peça um{" "}
+            <code>limit</code> menor ou leia a página inteira antes de processá-la.
           </li>
           <li>
             As alterações dos últimos minutos (5 minutos na configuração padrão) só entram na sincronização depois desse

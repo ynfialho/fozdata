@@ -20,8 +20,8 @@ from api_testing.gold import (
 from api_testing.stack import Stack
 from fastapi import FastAPI
 from foz_api.core.query import NDJSON_TYPE
-from foz_api.core.routing import HeldPages
-from foz_api.http.openapi import filter_parameters
+from foz_api.core.routing import HELD_IDLE_SECONDS, HeldPages
+from foz_api.http.openapi import filter_parameters, route_responses
 from foz_api.http.routes import datasets
 from foz_api.http.routes.companies import install_company_routes
 from foz_datasets.registry import DatasetRegistry, load_registry
@@ -774,3 +774,9 @@ async def test_recent_rows_are_sent_in_chunks_of_about_64_kib(stack: Stack) -> N
 
     assert reply.chunks >= len(reply.body) // CHUNK_BYTES
     assert json.loads(reply.body.splitlines()[-1])["_meta"]["records"] == BIG
+
+
+def test_the_sync_description_says_when_a_response_is_cut() -> None:
+    for spec in load_registry():
+        description = route_responses(spec, "sync")[200]["description"]
+        assert f"reads nothing for {HELD_IDLE_SECONDS:g} seconds" in description

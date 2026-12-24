@@ -3181,7 +3181,7 @@
                 }
               }
             },
-            "description": "A page of awards. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A response is cut when the client stops reading: one without the _meta line is incomplete, so repeat the request. A page of the full dataset holds up to 10000.",
+            "description": "A page of awards. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A response is cut when the client reads nothing for 60 seconds: one without the _meta line is incomplete, and the rows already sent still count. Repeat the request; if it is cut again, ask for a smaller limit, or read the whole page before processing it. A page of the full dataset holds up to 10000.",
             "headers": {
               "RateLimit-Limit": {
                 "description": "Requests allowed in the current window.",
@@ -3524,7 +3524,7 @@
                 }
               }
             },
-            "description": "A page of company. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A response is cut when the client stops reading: one without the _meta line is incomplete, so repeat the request.",
+            "description": "A page of company. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A response is cut when the client reads nothing for 60 seconds: one without the _meta line is incomplete, and the rows already sent still count. Repeat the request; if it is cut again, ask for a smaller limit, or read the whole page before processing it.",
             "headers": {
               "RateLimit-Limit": {
                 "description": "Requests allowed in the current window.",
@@ -3921,7 +3921,7 @@
                 }
               }
             },
-            "description": "A page of contracts. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A response is cut when the client stops reading: one without the _meta line is incomplete, so repeat the request. A page of the full dataset holds up to 10000.",
+            "description": "A page of contracts. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A response is cut when the client reads nothing for 60 seconds: one without the _meta line is incomplete, and the rows already sent still count. Repeat the request; if it is cut again, ask for a smaller limit, or read the whole page before processing it. A page of the full dataset holds up to 10000.",
             "headers": {
               "RateLimit-Limit": {
                 "description": "Requests allowed in the current window.",
@@ -4264,7 +4264,7 @@
                 }
               }
             },
-            "description": "A page of procurement_items. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A response is cut when the client stops reading: one without the _meta line is incomplete, so repeat the request. A page of the full dataset holds up to 10000.",
+            "description": "A page of procurement_items. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A response is cut when the client reads nothing for 60 seconds: one without the _meta line is incomplete, and the rows already sent still count. Repeat the request; if it is cut again, ask for a smaller limit, or read the whole page before processing it. A page of the full dataset holds up to 10000.",
             "headers": {
               "RateLimit-Limit": {
                 "description": "Requests allowed in the current window.",
@@ -4634,7 +4634,7 @@
                 }
               }
             },
-            "description": "A page of procurements. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A response is cut when the client stops reading: one without the _meta line is incomplete, so repeat the request. A page of the full dataset holds up to 10000.",
+            "description": "A page of procurements. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A response is cut when the client reads nothing for 60 seconds: one without the _meta line is incomplete, and the rows already sent still count. Repeat the request; if it is cut again, ask for a smaller limit, or read the whole page before processing it. A page of the full dataset holds up to 10000.",
             "headers": {
               "RateLimit-Limit": {
                 "description": "Requests allowed in the current window.",
@@ -5004,7 +5004,7 @@
                 }
               }
             },
-            "description": "A page of sanctions. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A response is cut when the client stops reading: one without the _meta line is incomplete, so repeat the request. A page of the full dataset holds up to 10000.",
+            "description": "A page of sanctions. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A response is cut when the client reads nothing for 60 seconds: one without the _meta line is incomplete, and the rows already sent still count. Repeat the request; if it is cut again, ask for a smaller limit, or read the whole page before processing it. A page of the full dataset holds up to 10000.",
             "headers": {
               "RateLimit-Limit": {
                 "description": "Requests allowed in the current window.",
