@@ -75,8 +75,11 @@ def coverage_note(spec: DatasetSpec) -> str:
         f"{asks} reads the full dataset on a plan with history, and gets a 403 "
         "(history-required) on any other. The coverage object says which one was "
         "read and whether older rows may be missing (partial). A cursor belongs to "
-        "the read that issued it. In the history, __gte and __lte on text can order "
-        "spaces, punctuation and accents differently than in the recent rows. "
+        "the read that issued it. When the recent window moves past the filter of a "
+        "recent cursor, a plan with history keeps syncing; on any other plan, move "
+        "the filter to the new window start and keep the cursor. In the "
+        "history, __gte and __lte on text can order spaces, punctuation and accents "
+        "differently than in the recent rows. "
     )
 
 
@@ -209,8 +212,9 @@ def coverage_schema() -> dict[str, Any]:
                 "type": ["string", "null"],
                 "format": "date-time",
                 "description": "The last updated_at the history holds complete; "
-                "later changes arrive after the next daily update. Null when the "
-                "page was not read from the history.",
+                "rows are as they were at that moment, and later changes arrive "
+                "after the next daily update. Null when the page was not read "
+                "from the history.",
             },
         },
         "required": ["scope", "partial", "window", "through"],

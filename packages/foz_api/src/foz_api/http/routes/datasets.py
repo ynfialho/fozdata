@@ -10,7 +10,8 @@ line, then a last line ``{"_meta": {"next_cursor": ..., "has_more": ...,
 history store for the full one. ``coverage`` says which one answered and whether
 older rows may be missing. A page of the full feed holds up to 10,000 rows in
 NDJSON and is read before the response starts, so a failure of the history store
-is an error status that meters nothing, in both formats.
+is an error status that meters nothing, in both formats. Such a page takes a place
+in ``SyncFeeds.held`` before it is read and gives it back when the response ends.
 """
 
 import asyncio
@@ -23,7 +24,7 @@ from typing import Annotated, Any, cast
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import Response, StreamingResponse
 from foz_datasets.registry import DatasetRegistry, DatasetSpec
-from starlette.types import Send
+from starlette.types import Receive, Scope, Send
 
 from foz_api.core.query import (
     MAX_NDJSON_LIMIT,
@@ -74,8 +75,24 @@ class ClosingStream(StreamingResponse):
 
     A client that disconnects makes ``send`` fail or the task be cancelled; the
     body generator would then wait for the garbage collector to release its
-    connection and stream slot.
+    connection and stream slot. ``release`` runs when the response ends, even if
+    its body never started.
     """
+
+    def __init__(
+        self, body: AsyncIterator[bytes], release: Callable[[], None] | None = None
+    ) -> None:
+        """Stream ``body`` as NDJSON."""
+        super().__init__(body, media_type=NDJSON_TYPE)
+        self._release = release
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Send the response, then release what it held."""
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            if self._release is not None:
+                self._release()
 
     async def stream_response(self, send: Send) -> None:
         """Send the body, then close its generator, even if sending failed."""
@@ -185,12 +202,18 @@ def dataset_handler(spec: DatasetSpec) -> Handler:
             query = sync_query(spec, feeds.window(route, size), conditions)
             batches = _hot_batches(access, spec, query)
             lines = _ndjson_lines(request, Page(route, size, position), batches)
-            return ClosingStream(lines, media_type=NDJSON_TYPE)
-        found = await feeds.page(route, size, principal.account_id)
+            return ClosingStream(lines)
         if ndjson:
+            release = feeds.held.take(access.retry_after_seconds)
+            try:
+                found = await feeds.page(route, size, principal.account_id)
+            except BaseException:
+                release()
+                raise
             page = Page(route, size, position, found.position)
             lines = _ndjson_lines(request, page, _held_batches(found.rows))
-            return ClosingStream(lines, media_type=NDJSON_TYPE)
+            return ClosingStream(lines, release)
+        found = await feeds.page(route, size, principal.account_id)
         await charge(request, len(found.rows))
         document = {
             "data": found.rows,

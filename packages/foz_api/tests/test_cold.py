@@ -7,7 +7,7 @@ import threading
 import time
 import uuid
 from collections.abc import AsyncGenerator, Iterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, timezone
 from decimal import Decimal
 from http import HTTPStatus
@@ -206,6 +206,11 @@ async def scene(
 
 async def fill(scene: Scene) -> None:
     """Three batches: 12 rows, then changes, nulls, a deletion and a return."""
+    await fill_two_months(scene)
+    await fill_march(scene)
+
+
+async def fill_two_months(scene: Scene) -> None:
     first = [row(n, JANUARY) for n in range(1, 13)]
     await scene.batch("2026-01", first)
     await scene.batch(
@@ -220,6 +225,9 @@ async def fill(scene: Scene) -> None:
             row(8, FEBRUARY, supplier_cnpj=None, label=""),
         ],
     )
+
+
+async def fill_march(scene: Scene) -> None:
     await scene.batch(
         "2026-03",
         [
@@ -275,15 +283,28 @@ FILTERS = [
 ]
 
 
-async def test_a_page_ends_at_the_watermark_whatever_the_lag(scene: Scene) -> None:
-    await fill(scene)
-    ends = SyncWindow(ALL, 10.0**9, through=FEBRUARY)
+@pytest.mark.parametrize("conditions", FILTERS)
+async def test_a_page_through_a_moment_equals_the_hot_page_of_that_moment(
+    scene: Scene, conditions: list[Condition]
+) -> None:
+    await fill_two_months(scene)
+    starts = [
+        window(),
+        window(cursor=Cursor(JANUARY, 9)),
+        window(since=FEBRUARY),
+        window(cursor=Cursor(FEBRUARY, 3)),
+    ]
+    then = [await scene.hot_sync(start, conditions) for start in starts]
+    await fill_march(scene)
+    reader = scene.reader()
 
-    page = await scene.reader().sync_page(scene.spec, ends, include_deleted=True)
-
-    found = {entry["row_id"]: entry["updated_at"] for entry in page.rows}
-    assert set(found.values()) == {JANUARY, FEBRUARY}
-    assert found.keys().isdisjoint({4, 9, 13})
+    for start, (rows, position) in zip(starts, then, strict=True):
+        ends = replace(start, lag_seconds=10.0**9, through=FEBRUARY)
+        page = await reader.sync_page(
+            scene.spec, ends, conditions, include_deleted=True
+        )
+        assert page.rows == rows
+        assert page.position == position
 
 
 @pytest.mark.parametrize("conditions", FILTERS)

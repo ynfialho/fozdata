@@ -14,20 +14,27 @@ feed, or with a filter on the window column whose lower bound (or a lone upper
 bound) is before the window start. A plan without history gets a 403 for all
 three. Every other request is served by the recent feed and told, in
 ``coverage.partial``, whether older rows may be missing. A cursor belongs to one
-feed: a recent cursor stays on the recent feed even when the window start moves
-past its filter, so a running sync does not break at the turn of the month.
+feed. When the window start moves past the filter of a recent cursor, at the turn
+of a month, the cursor stays on the recent feed for a plan with history, so its
+running sync does not break. Without history the same request gets the 403 above:
+the client moves its lower bound to the new window start and keeps its cursor.
 
 The watermark is ``complete_through`` of ``_foz_history_state``, written by
 ``foz history --backfill``: a key whose newest version is at or below it has that
-version in history. It is read before the history files are listed, and versions
-above it wait for it to advance, so a cursor never passes a row that is still to
-come. A page that reaches the end moves the cursor past every row of the
+version in history. It is read before the history files are listed, and the page
+holds the newest version of each key at or below it. A newer version, exported or
+not, comes once the watermark has passed it, so a cursor never passes a row that
+is still to come. A page that reaches the end moves the cursor past every row of the
 watermark, and until the watermark advances the next request is answered without
 opening the lake.
 
 Without a watermark Postgres is still whole when no publish has run for the
 dataset, and serves the full feed itself. After a publish it may lack rows that
 were already outside the window, so the request gets a 503.
+
+An NDJSON page of the history store is held in memory until the client has read
+it. :class:`HeldPages` caps how many are held in each process, apart from the
+Postgres stream slots, so slow history clients do not block recent streams.
 """
 
 from collections.abc import Callable, Sequence
@@ -55,6 +62,7 @@ from foz_api.core.query import (
 HISTORY_STATE = "gold._foz_history_state"
 BATCH_LOG = "gold._foz_publish_batches"
 MAX_FULL_LIMIT = 10_000
+MAX_HELD_PAGES = 4
 MAX_ROW_ID = 2**63 - 1
 NOT_READY_RETRY_SECONDS = 3600
 _EXISTS = "SELECT to_regclass($1) IS NOT NULL"
@@ -133,6 +141,26 @@ class SyncPage:
     position: Cursor | None
 
 
+@dataclass
+class HeldPages:
+    """Counts the history pages in memory while they are read and sent."""
+
+    maximum: int = MAX_HELD_PAGES
+    _held: set[object] = field(default_factory=set[object], init=False)
+
+    def take(self, retry_after: int) -> Callable[[], None]:
+        """Take a place and return what gives it back, safe to call again.
+
+        Raises a 503 ``streams-busy`` when every place is taken.
+        """
+        if len(self._held) >= self.maximum:
+            detail = "Too many history pages are being sent; retry shortly."
+            raise unavailable("streams-busy", detail, retry_after)
+        place = object()
+        self._held.add(place)
+        return lambda: self._held.discard(place)
+
+
 def is_pruned(spec: DatasetSpec) -> bool:
     """Return whether old rows of a dataset leave Postgres."""
     return spec.hot_window is not None or spec.pruned_with is not None
@@ -176,6 +204,7 @@ class SyncFeeds:
     zone: tzinfo
     upgrade_url: str = "/pricing"
     clock: Callable[[], datetime] = utc_now
+    held: HeldPages = field(default_factory=HeldPages)
     _reading: set[int] = field(default_factory=set[int], init=False)
 
     def route(self, request: SyncRequest, *, history: bool) -> Route:
@@ -194,7 +223,7 @@ class SyncFeeds:
         cursor = request.cursor
         resumed = cursor is not None and cursor.full
         if not history and (request.history or resumed or bound == "before"):
-            raise self._history_required(spec, column, start)
+            raise self._history_required(request, column, start)
         if request.history and cursor is not None and not cursor.full:
             detail = (
                 "The cursor was issued without history=true and may have passed "
@@ -208,8 +237,9 @@ class SyncFeeds:
         return Route(request, full=False, coverage=coverage)
 
     def _history_required(
-        self, spec: DatasetSpec, column: str | None, start: date | None
+        self, request: SyncRequest, column: str | None, start: date | None
     ) -> ApiError:
+        spec = request.spec
         if column is None or start is None:
             detail = (
                 f"Your plan reads only the recent rows of {spec.name}. Send the "
@@ -222,6 +252,8 @@ class SyncFeeds:
                 f"({column}). Ask only for rows from that date or later, without "
                 "history=true and without a cursor of the full sync, or upgrade."
             )
+        if request.cursor is not None and not request.cursor.full:
+            detail += " Your cursor is still valid: send it with the changed request."
         extensions = {
             "dataset": spec.name,
             "window_column": column,

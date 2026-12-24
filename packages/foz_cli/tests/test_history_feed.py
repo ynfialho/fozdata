@@ -291,6 +291,40 @@ async def test_the_full_feed_stays_below_a_batch_not_exported(world: World) -> N
     assert sorted(row["item_id"] for row in arrived) == ["hot0", "late"]
 
 
+async def test_a_version_above_the_watermark_does_not_hide_the_one_below(
+    world: World,
+) -> None:
+    first_day(world)
+    before, query = await world.drain("history=true", 3)
+    half = await world.page("history=true&limit=3")
+    world.change("old1", old0=("v2", date(2026, 12, 1)), hot0=("v2", today()))
+    world.publish()
+    world.export()
+
+    fresh, _ = await world.drain("history=true", 3)
+    resumed, resumed_query = await world.drain(f"cursor={half['next_cursor']}", 3)
+    filtered, _ = await world.drain("event_at__lte=2020-01-01")
+    waiting, query = await world.drain(query)
+    assert fresh == before
+    assert [*half["data"], *resumed] == before
+    assert [row["item_id"] for row in filtered] == ["old0", "old1", "old2", "old3"]
+    assert waiting == []
+
+    world.backfill()
+    for start in (query, resumed_query):
+        arrived, end = await world.drain(start, 1)
+        found = {
+            row["item_id"]: (row["label"], row["deleted_at"] is None) for row in arrived
+        }
+        assert len(arrived) == len(found)
+        assert found == {
+            "hot0": ("v2", True),
+            "old0": ("v2", True),
+            "old1": ("v1", False),
+        }
+        assert (await world.drain(end))[0] == []
+
+
 async def test_a_filter_before_the_window_reads_history(world: World) -> None:
     first_day(world)
 

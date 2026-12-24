@@ -44,9 +44,11 @@ History holds what ``foz publish`` changed. Rows that reached Postgres another
 way are missing here until ``foz history --backfill`` has run for the dataset,
 and a backfilled row keeps its old ``updated_at``, which a cursor may have
 passed. A sync over this reader is complete only up to the watermark that run
-records, which :mod:`foz_api.core.routing` passes as ``SyncWindow.through``:
-versions above it are left for later pages, and the sync lag does not apply,
-because the newest version of a key at or below it is already in history.
+records, which :mod:`foz_api.core.routing` passes as ``SyncWindow.through``. The
+page then reads history as it was at that moment: versions above it are ignored
+before the latest version of a key is picked, so a key with a newer version is
+returned at its version before, and the newer one comes once the watermark has
+passed it. The sync lag does not apply to such a page.
 
 A published batch is not visible here until ``foz history`` has exported it.
 Until then this reader answers with the version before, so a changed row looks
@@ -230,14 +232,14 @@ def cold_sync_query(
 ) -> ColdQuery:
     """Return the query of one sync page of ``columns`` over the latest versions.
 
-    ``types`` are the DuckDB types of the history columns.
+    ``types`` are the DuckDB types of the history columns. The lag applies only
+    without ``window.through``; with it, ``latest`` holds no later version.
     """
     build = _Builder(types)
+    where = ["TRUE"]
     if window.through is None:
         lag = build.add(float(window.lag_seconds))
         where = [f"updated_at <= now() - to_seconds({lag}::DOUBLE)"]
-    else:
-        where = [f"updated_at <= {build.add(window.through)}"]
     if window.updated_since is not None:
         since = build.client("updated_since", window.updated_since, STAMP_TYPE)
         where.append(f"updated_at >= {since}")
@@ -373,6 +375,7 @@ class _Read:
     spec: DatasetSpec
     build: _Build
     select: _Select
+    through: datetime | None = None
 
 
 @dataclass
@@ -423,7 +426,9 @@ class ColdReader:
                 include_deleted=include_deleted,
             )
 
-        read = _Read(spec, build, lambda keys: reachable_keys(keys, window))
+        read = _Read(
+            spec, build, lambda keys: reachable_keys(keys, window), window.through
+        )
         names = (*spec.fields, *SYNC_COLUMNS)
         rows = [dict(zip(names, row, strict=True)) for row in await self._run(read)]
         if not rows:
@@ -566,6 +571,7 @@ class ColdReader:
             [f"{self.root}{key}" for key in keys],
             read.spec.primary_key,
             lambda key: lake_url(self.settings, key),
+            read.through,
         )
         if latest is None:
             return []

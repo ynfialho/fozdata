@@ -27,11 +27,13 @@ from foz_api.core.query import (
     decode_cursor,
     encode_cursor,
 )
-from foz_api.core.routing import MAX_FULL_LIMIT, MAX_ROW_ID, window_bound
+from foz_api.core.routing import MAX_FULL_LIMIT, MAX_ROW_ID, HeldPages, window_bound
+from foz_api.http.routes.datasets import ClosingStream
 from foz_api.http.server import create_app_from_settings
 from foz_common.settings import Settings
 from foz_datasets.registry import DatasetSpec, load_registry
 from redis.asyncio import from_url
+from starlette.requests import ClientDisconnect
 
 pytestmark = pytest.mark.anyio
 
@@ -495,6 +497,7 @@ async def test_a_sync_survives_the_turn_of_the_month(stack: Stack) -> None:
     refused = await ask(gold, free.key, f"{query}&cursor={tokens[free.key]}")
     assert refused.status == HTTPStatus.FORBIDDEN
     assert refused.json()["window_start"] == "2026-01-01"
+    assert "Your cursor is still valid" in refused.json()["detail"]
     moved = "limit=1&awarded_at__gte=2026-01-01"
     resumed = await ask(gold, free.key, f"{moved}&cursor={tokens[free.key]}")
     assert resumed.json()["data"][0]["procurement_id"] == keys[1]
@@ -559,6 +562,87 @@ async def test_an_account_runs_one_history_query_at_a_time(stack: Stack) -> None
     assert second.headers["retry-after"] == "7"
     assert (await running).status == (await apart).status == HTTPStatus.OK
     assert (await ask(gold, first.key, "history=true")).status == HTTPStatus.OK
+
+
+async def test_slow_history_clients_are_capped_apart_from_recent_streams(
+    stack: Stack,
+) -> None:
+    cold = FakeCold(no_lake(), rows=cold_rows(ROWS))
+    gold = await make_gold(stack, cold=cold, streams=1)
+    gold.feeds.held = HeldPages(1)
+    slow, other = await stack.key("pro"), await stack.key("pro")
+    await gold.insert_awards(ROWS, RECENT)
+    await record_watermark(stack, THROUGH)
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def hold() -> None:
+        started.set()
+        await release.wait()
+
+    path = "/v1/datasets/awards?history=true"
+    first = asyncio.create_task(streamed(stack.app, path, slow.key, NDJSON, hold))
+    await started.wait()
+    busy = await ask(gold, other.key, "history=true", headers=NDJSON)
+
+    assert (busy.status, slug(busy)) == (
+        HTTPStatus.SERVICE_UNAVAILABLE,
+        "streams-busy",
+    )
+    assert busy.headers["retry-after"] == "1"
+    assert await stack.meter.month_records(other.account_id) == 0
+    assert len(cold.windows) == 1
+    assert (await ask(gold, other.key, headers=NDJSON)).status == HTTPStatus.OK
+    assert (await ask(gold, other.key, "history=true")).status == HTTPStatus.OK
+    release.set()
+    assert (await first).status == HTTPStatus.OK
+    again = await ask(gold, other.key, "history=true", headers=NDJSON)
+    assert again.status == HTTPStatus.OK
+
+
+async def test_a_held_page_is_released_when_the_read_or_the_client_fails(
+    stack: Stack,
+) -> None:
+    cold = FakeCold(no_lake(), rows=cold_rows(ROWS))
+    gold = await make_gold(stack, cold=cold)
+    gold.feeds.held = HeldPages(1)
+    issued = await stack.key("pro")
+    await record_watermark(stack, THROUGH)
+
+    async def drop() -> None:
+        raise ConnectionResetError
+
+    path = "/v1/datasets/awards?history=true"
+    await streamed(stack.app, path, issued.key, NDJSON, drop)
+    status = HTTPStatus.GATEWAY_TIMEOUT
+    cold.error = ApiError(Problem(status, "history-timeout", "no"))
+    failed = await ask(gold, issued.key, "history=true", headers=NDJSON)
+    assert failed.status == status
+    cold.error = None
+
+    served = await ask(gold, issued.key, "history=true", headers=NDJSON)
+    assert served.status == HTTPStatus.OK
+
+
+async def test_a_held_page_is_released_when_the_body_never_starts() -> None:
+    held = HeldPages(1)
+
+    async def body() -> AsyncIterator[bytes]:
+        yield b""
+
+    async def receive() -> dict[str, Any]:
+        await asyncio.Event().wait()
+        return {}
+
+    async def send(_: object) -> None:
+        raise ConnectionResetError
+
+    response = ClosingStream(body(), held.take(1))
+    with pytest.raises(ApiError, match="Too many history pages"):
+        held.take(1)
+    scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
+    with pytest.raises(ClientDisconnect):
+        await response(scope, receive, send)
+    held.take(1)()
 
 
 async def test_a_dropped_client_is_charged_for_the_history_it_received(
