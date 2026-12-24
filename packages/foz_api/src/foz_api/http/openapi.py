@@ -20,7 +20,7 @@ from foz_api.core.query import (
     NDJSON_TYPE,
     RANGE_OPERATORS,
 )
-from foz_api.core.routing import MAX_FULL_LIMIT, is_pruned
+from foz_api.core.routing import HELD_IDLE_SECONDS, MAX_FULL_LIMIT, is_pruned
 
 PageKind = Literal["sync", "lookup", "hub"]
 SUFFIX = {"sync": "Page", "lookup": "Lookup", "hub": "Row"}
@@ -107,14 +107,14 @@ def route_responses(spec: DatasetSpec, page: PageKind) -> dict[int | str, Any]:
             f" JSON pages hold up to {MAX_JSON_LIMIT} rows. With Accept: "
             f"{NDJSON_TYPE} a page holds up to {MAX_NDJSON_LIMIT} rows, one "
             'per line, followed by a last line {"_meta": {"next_cursor", '
-            '"has_more", "records", "coverage"}}.'
+            '"has_more", "records", "coverage"}}. A response is cut when the '
+            f"client reads nothing for {HELD_IDLE_SECONDS:g} seconds: one without "
+            "the _meta line is incomplete, and the rows already sent still count. "
+            "Repeat the request; if it is cut again, ask for a smaller limit, or "
+            "read the whole page before processing it."
         )
         if is_pruned(spec):
             description += f" A page of the full dataset holds up to {MAX_FULL_LIMIT}."
-            description += (
-                " It is cut when the client stops reading: a response without the "
-                "_meta line is incomplete, so repeat the request."
-            )
     responses: dict[int | str, Any] = {
         200: {"description": description, "content": content, "headers": headers}
     }

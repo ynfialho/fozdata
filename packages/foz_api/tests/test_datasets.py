@@ -20,7 +20,9 @@ from api_testing.gold import (
 from api_testing.stack import Stack
 from fastapi import FastAPI
 from foz_api.core.query import NDJSON_TYPE
-from foz_api.http.openapi import filter_parameters
+from foz_api.core.routing import HELD_IDLE_SECONDS, HeldPages
+from foz_api.http.openapi import filter_parameters, route_responses
+from foz_api.http.routes import datasets
 from foz_api.http.routes.companies import install_company_routes
 from foz_datasets.registry import DatasetRegistry, load_registry
 
@@ -52,6 +54,10 @@ INSERT_OPEN_ENDED = {
 }
 INSIDE = "2026-03-01"
 BEFORE = "2024-03-01"
+STALL_LIMIT = 0.5
+STREAMS = 2
+CHUNK_BYTES = 64 * 1024
+THIRD = 3
 
 
 @pytest.fixture
@@ -671,3 +677,106 @@ def test_a_company_lookup_of_a_pruned_dataset_says_it_reads_recent_rows_only() -
         "contracts",
         "sanctions",
     }
+
+
+async def test_stalled_clients_lose_their_stream_slots(stack: Stack) -> None:
+    gold = await make_gold(stack, streams=STREAMS)
+    gold.feeds.held = HeldPages(idle_seconds=STALL_LIMIT)
+    issued = await stack.key()
+    await gold.insert_awards(FIVE, LONG_AGO)
+    stalled: list[asyncio.Task[Reply]] = []
+    for _ in range(STREAMS):
+        started = asyncio.Event()
+
+        async def never_read(started: asyncio.Event = started) -> None:
+            started.set()
+            await asyncio.Event().wait()
+
+        reading = streamed(
+            stack.app, "/v1/datasets/awards", issued.key, NDJSON, never_read
+        )
+        stalled.append(asyncio.create_task(reading))
+        await started.wait()
+
+    busy = await call(stack.app, "/v1/datasets/awards", key=issued.key, headers=NDJSON)
+    assert busy.status == HTTPStatus.SERVICE_UNAVAILABLE
+    assert busy.json()["type"].endswith("streams-busy")
+
+    await asyncio.wait_for(asyncio.gather(*stalled), STALL_LIMIT * 10)
+    again = await call(stack.app, "/v1/datasets/awards", key=issued.key, headers=NDJSON)
+    assert again.status == HTTPStatus.OK
+
+
+async def test_a_cut_recent_stream_releases_everything_and_charges_what_was_handed(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(datasets, "CHUNK_BYTES", 1)
+    gold = await make_gold(stack, streams=1)
+    gold.feeds.held = HeldPages(idle_seconds=STALL_LIMIT)
+    issued = await stack.key()
+    await gold.insert_awards(FIVE, LONG_AGO)
+    bodies = 0
+
+    async def stall_on_the_third() -> None:
+        nonlocal bodies
+        bodies += 1
+        if bodies == THIRD:
+            await asyncio.Event().wait()
+
+    reply = await asyncio.wait_for(
+        streamed(
+            stack.app, "/v1/datasets/awards", issued.key, NDJSON, stall_on_the_third
+        ),
+        STALL_LIMIT * 10,
+    )
+
+    lines = [json.loads(line) for line in reply.body.splitlines()]
+    assert len(lines) == THIRD - 1
+    assert all("_meta" not in line for line in lines)
+    assert await stack.meter.month_records(issued.account_id) == THIRD
+    assert stack.pool.get_size() == stack.pool.get_idle_size()
+    open_transactions = await stack.pool.fetchval(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() "
+        "AND state LIKE 'idle in transaction%'"
+    )
+    assert open_transactions == 0
+    again = await call(stack.app, "/v1/datasets/awards", key=issued.key, headers=NDJSON)
+    assert "_meta" in json.loads(again.body.splitlines()[-1])
+
+
+async def test_a_slow_recent_client_that_keeps_reading_is_not_cut(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(datasets, "CHUNK_BYTES", 1)
+    gold = await make_gold(stack)
+    gold.feeds.held = HeldPages(idle_seconds=STALL_LIMIT)
+    issued = await stack.key()
+    await gold.insert_awards(SMALL, LONG_AGO)
+
+    async def slowly() -> None:
+        await asyncio.sleep(STALL_LIMIT / 10)
+
+    began = asyncio.get_running_loop().time()
+    reply = await streamed(stack.app, "/v1/datasets/awards", issued.key, NDJSON, slowly)
+
+    assert asyncio.get_running_loop().time() - began > STALL_LIMIT
+    assert json.loads(reply.body.splitlines()[-1])["_meta"]["records"] == SMALL
+
+
+async def test_recent_rows_are_sent_in_chunks_of_about_64_kib(stack: Stack) -> None:
+    gold = await make_gold(stack)
+    issued = await stack.key("scale")
+    await gold.insert_awards(BIG, LONG_AGO)
+
+    reply = await call(
+        stack.app, f"/v1/datasets/awards?limit={BIG}", key=issued.key, headers=NDJSON
+    )
+
+    assert reply.chunks >= len(reply.body) // CHUNK_BYTES
+    assert json.loads(reply.body.splitlines()[-1])["_meta"]["records"] == BIG
+
+
+def test_the_sync_description_says_when_a_response_is_cut() -> None:
+    for spec in load_registry():
+        description = route_responses(spec, "sync")[200]["description"]
+        assert f"reads nothing for {HELD_IDLE_SECONDS:g} seconds" in description
