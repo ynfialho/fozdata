@@ -33,8 +33,10 @@ dataset, and serves the full feed itself. After a publish it may lack rows that
 were already outside the window, so the request gets a 503.
 
 An NDJSON page of the history store is held in memory until the client has read
-it. :class:`HeldPages` caps how many are held in each process, apart from the
-Postgres stream slots, so slow history clients do not block recent streams.
+it. :class:`HeldPages` caps how many are held in each process, and by each
+account, apart from the Postgres stream slots, so slow history clients do not
+block recent streams. A page answered without the lake is empty and takes no
+place.
 """
 
 from collections.abc import Callable, Sequence
@@ -63,6 +65,8 @@ HISTORY_STATE = "gold._foz_history_state"
 BATCH_LOG = "gold._foz_publish_batches"
 MAX_FULL_LIMIT = 10_000
 MAX_HELD_PAGES = 4
+MAX_HELD_PER_ACCOUNT = 2
+HELD_IDLE_SECONDS = 60.0
 MAX_ROW_ID = 2**63 - 1
 NOT_READY_RETRY_SECONDS = 3600
 _EXISTS = "SELECT to_regclass($1) IS NOT NULL"
@@ -143,22 +147,42 @@ class SyncPage:
 
 @dataclass
 class HeldPages:
-    """Counts the history pages in memory while they are read and sent."""
+    """Counts the history pages in memory while they are read and sent.
+
+    ``idle_seconds`` is how long a page may wait for its client to read a chunk.
+    """
 
     maximum: int = MAX_HELD_PAGES
-    _held: set[object] = field(default_factory=set[object], init=False)
+    per_account: int = MAX_HELD_PER_ACCOUNT
+    idle_seconds: float = HELD_IDLE_SECONDS
+    _held: dict[object, int] = field(default_factory=dict[object, int], init=False)
 
-    def take(self, retry_after: int) -> Callable[[], None]:
-        """Take a place and return what gives it back, safe to call again.
+    def take(self, account_id: int, retry_after: int) -> "HeldPlace":
+        """Take a place for a page of an account.
 
-        Raises a 503 ``streams-busy`` when every place is taken.
+        Raises a 503 ``streams-busy`` when the account has all of its places or
+        every place is taken.
         """
+        if list(self._held.values()).count(account_id) >= self.per_account:
+            detail = (
+                f"This account is already downloading {self.per_account} history "
+                "pages, its limit; finish one, then retry."
+            )
+            raise unavailable("streams-busy", detail, retry_after)
         if len(self._held) >= self.maximum:
             detail = "Too many history pages are being sent; retry shortly."
             raise unavailable("streams-busy", detail, retry_after)
         place = object()
-        self._held.add(place)
-        return lambda: self._held.discard(place)
+        self._held[place] = account_id
+        return HeldPlace(self.idle_seconds, lambda: self._held.pop(place, None))
+
+
+@dataclass(frozen=True)
+class HeldPlace:
+    """One place of :class:`HeldPages`; ``release`` is safe to call again."""
+
+    idle_seconds: float
+    release: Callable[[], object]
 
 
 def is_pruned(spec: DatasetSpec) -> bool:
@@ -312,17 +336,28 @@ class SyncFeeds:
         last = replace(position_of(found[-1]), full=route.full) if found else None
         return SyncPage(rows, last or window.cursor)
 
+    def reads_lake(self, route: Route) -> bool:
+        """Return whether a page of a resolved route opens the history store.
+
+        It does not when Postgres serves the route, or when the request starts
+        past the watermark, where the page is empty.
+        """
+        through = route.coverage.through
+        if through is None:
+            return False
+        cursor, since = route.request.cursor, route.request.updated_since
+        if cursor is not None and (cursor.updated_at, cursor.row_id) >= (
+            through,
+            MAX_ROW_ID,
+        ):
+            return False
+        return since is None or since <= through
+
     async def _cold_page(
         self, route: Route, window: SyncWindow, through: datetime, account_id: int
     ) -> SyncPage:
-        end = Cursor(through, MAX_ROW_ID, full=True)
-        cursor, since = window.cursor, window.updated_since
-        passed = cursor is not None and (cursor.updated_at, cursor.row_id) >= (
-            end.updated_at,
-            end.row_id,
-        )
-        if passed or (since is not None and since > through):
-            return SyncPage([], cursor)
+        if not self.reads_lake(route):
+            return SyncPage([], window.cursor)
         if account_id in self._reading:
             detail = "This account already has a history query running; retry shortly."
             retry_after = self.cold.limits.retry_after_seconds
@@ -338,5 +373,5 @@ class SyncFeeds:
         finally:
             self._reading.discard(account_id)
         if len(page.rows) < window.limit or page.position is None:
-            return SyncPage(page.rows, end)
+            return SyncPage(page.rows, Cursor(through, MAX_ROW_ID, full=True))
         return SyncPage(page.rows, replace(page.position, full=True))

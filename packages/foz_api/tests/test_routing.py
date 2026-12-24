@@ -27,7 +27,14 @@ from foz_api.core.query import (
     decode_cursor,
     encode_cursor,
 )
-from foz_api.core.routing import MAX_FULL_LIMIT, MAX_ROW_ID, HeldPages, window_bound
+from foz_api.core.routing import (
+    MAX_FULL_LIMIT,
+    MAX_HELD_PER_ACCOUNT,
+    MAX_ROW_ID,
+    HeldPages,
+    window_bound,
+)
+from foz_api.http.routes import datasets
 from foz_api.http.routes.datasets import ClosingStream
 from foz_api.http.server import create_app_from_settings
 from foz_common.settings import Settings
@@ -636,13 +643,134 @@ async def test_a_held_page_is_released_when_the_body_never_starts() -> None:
     async def send(_: object) -> None:
         raise ConnectionResetError
 
-    response = ClosingStream(body(), held.take(1))
+    response = ClosingStream(body(), held.take(1, 1))
     with pytest.raises(ApiError, match="Too many history pages"):
-        held.take(1)
+        held.take(2, 1)
     scope = {"type": "http", "asgi": {"spec_version": "2.4"}}
     with pytest.raises(ClientDisconnect):
         await response(scope, receive, send)
-    held.take(1)()
+    held.take(1, 1).release()
+
+
+async def test_an_account_holds_two_history_pages_and_leaves_room_for_others(
+    stack: Stack,
+) -> None:
+    cold = FakeCold(no_lake(), rows=cold_rows(ROWS))
+    gold = await make_gold(stack, cold=cold)
+    slow, other = await stack.key("pro"), await stack.key("pro")
+    await record_watermark(stack, THROUGH)
+    release = asyncio.Event()
+    started: list[asyncio.Event] = []
+    running: list[asyncio.Task[Reply]] = []
+    path = "/v1/datasets/awards?history=true"
+    for _ in range(MAX_HELD_PER_ACCOUNT):
+        begun = asyncio.Event()
+
+        async def hold(begun: asyncio.Event = begun) -> None:
+            begun.set()
+            await release.wait()
+
+        running.append(
+            asyncio.create_task(streamed(stack.app, path, slow.key, NDJSON, hold))
+        )
+        started.append(begun)
+        await begun.wait()
+
+    third = await ask(gold, slow.key, "history=true", headers=NDJSON)
+    assert (third.status, slug(third)) == (
+        HTTPStatus.SERVICE_UNAVAILABLE,
+        "streams-busy",
+    )
+    assert "This account is already downloading 2" in third.json()["detail"]
+    assert third.headers["retry-after"] == "1"
+    assert len(cold.windows) == MAX_HELD_PER_ACCOUNT
+    served = await ask(gold, other.key, "history=true", headers=NDJSON)
+    assert served.status == HTTPStatus.OK
+    release.set()
+    for reply in await asyncio.gather(*running):
+        assert reply.status == HTTPStatus.OK
+    assert await stack.meter.month_records(slow.account_id) == ROWS * len(running)
+    again = await ask(gold, slow.key, "history=true", headers=NDJSON)
+    assert again.status == HTTPStatus.OK
+
+
+async def test_a_client_that_stops_reading_is_cut_and_frees_its_place(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(datasets, "HELD_CHUNK_BYTES", 1)
+    gold = await make_gold(stack, cold=FakeCold(no_lake(), rows=cold_rows(5)))
+    gold.feeds.held = HeldPages(1, idle_seconds=0.05)
+    issued = await stack.key("pro")
+    await record_watermark(stack, THROUGH)
+    bodies = 0
+
+    async def stall_on_the_third() -> None:
+        nonlocal bodies
+        bodies += 1
+        if bodies == len([1, 2, 3]):
+            await asyncio.Event().wait()
+
+    path = "/v1/datasets/awards?history=true"
+    reply = await asyncio.wait_for(
+        streamed(stack.app, path, issued.key, NDJSON, stall_on_the_third), 10
+    )
+
+    lines = [json.loads(line) for line in reply.body.splitlines()]
+    assert [line["row_id"] for line in lines] == [1, 2]
+    assert reply.chunks == len(lines)
+    assert await stack.meter.month_records(issued.account_id) == len([1, 2, 3])
+    again = await ask(gold, issued.key, "history=true", headers=NDJSON)
+    assert "_meta" in json.loads(again.body.splitlines()[-1])
+
+
+async def test_a_slow_client_that_keeps_reading_is_not_cut(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(datasets, "HELD_CHUNK_BYTES", 1)
+    count = 15
+    gold = await make_gold(stack, cold=FakeCold(no_lake(), rows=cold_rows(count)))
+    idle = 0.5
+    gold.feeds.held = HeldPages(1, idle_seconds=idle)
+    issued = await stack.key("pro")
+    await record_watermark(stack, THROUGH)
+
+    async def slowly() -> None:
+        await asyncio.sleep(idle / 10)
+
+    path = "/v1/datasets/awards?history=true"
+    began = asyncio.get_running_loop().time()
+    reply = await streamed(stack.app, path, issued.key, NDJSON, slowly)
+
+    assert asyncio.get_running_loop().time() - began > idle
+    assert json.loads(reply.body.splitlines()[-1])["_meta"]["records"] == count
+
+
+async def test_a_page_that_reads_no_history_needs_no_place(stack: Stack) -> None:
+    cold = FakeCold(no_lake(), rows=cold_rows(ROWS))
+    gold = await make_gold(stack, cold=cold)
+    gold.feeds.held = HeldPages(0)
+    issued = await stack.key("pro")
+    await record_watermark(stack, THROUGH)
+    end = encode_cursor(Cursor(THROUGH, MAX_ROW_ID, full=True))
+    after = quote((THROUGH + timedelta(seconds=1)).isoformat())
+
+    for query, position in [
+        (f"cursor={end}", end),
+        (f"history=true&updated_since={after}", None),
+    ]:
+        reply = await ask(gold, issued.key, query, headers=NDJSON)
+        assert reply.status == HTTPStatus.OK
+        (line,) = reply.body.splitlines()
+        meta = json.loads(line)["_meta"]
+        assert (meta["records"], meta["next_cursor"]) == (0, position)
+    assert cold.windows == []
+    for query in [
+        "history=true",
+        f"history=true&updated_since={quote(THROUGH.isoformat())}",
+        f"cursor={encode_cursor(Cursor(THROUGH, 1, full=True))}",
+    ]:
+        reply = await ask(gold, issued.key, query, headers=NDJSON)
+        assert slug(reply) == "streams-busy"
 
 
 async def test_a_dropped_client_is_charged_for_the_history_it_received(

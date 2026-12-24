@@ -12,6 +12,9 @@ older rows may be missing. A page of the full feed holds up to 10,000 rows in
 NDJSON and is read before the response starts, so a failure of the history store
 is an error status that meters nothing, in both formats. Such a page takes a place
 in ``SyncFeeds.held`` before it is read and gives it back when the response ends.
+It is sent in chunks of about 64 KiB, and a client that reads none of them for the
+idle limit has its response ended, without the ``_meta`` line. A client that keeps
+reading, however slowly, is not cut unless it needs longer than that for a chunk.
 """
 
 import asyncio
@@ -23,13 +26,13 @@ from typing import Annotated, Any, cast
 
 from fastapi import FastAPI, Query, Request
 from fastapi.responses import Response, StreamingResponse
+from foz_common.logging import get_logger
 from foz_datasets.registry import DatasetRegistry, DatasetSpec
-from starlette.types import Receive, Scope, Send
+from starlette.types import Message, Receive, Scope, Send
 
 from foz_api.core.query import (
     MAX_NDJSON_LIMIT,
     NDJSON_TYPE,
-    PREFETCH,
     Cursor,
     DatasetAccess,
     RowStream,
@@ -44,18 +47,42 @@ from foz_api.core.query import (
     wants_ndjson,
 )
 from foz_api.core.query import Query as SqlQuery
-from foz_api.core.routing import MAX_FULL_LIMIT, Route, SyncFeeds, SyncRequest
+from foz_api.core.routing import (
+    MAX_FULL_LIMIT,
+    HeldPlace,
+    Route,
+    SyncFeeds,
+    SyncRequest,
+)
 from foz_api.http.app import charge, principal_of, services_of
 from foz_api.http.openapi import coverage_note, filter_parameters, route_responses
 
 SYNC_RESERVED = frozenset({"updated_since", "cursor", "limit", "history"})
 JSON_TYPE = "application/json"
 Handler = Callable[..., Awaitable[Response]]
-Batches = AsyncGenerator[list[dict[str, Any]]]
+HELD_CHUNK_BYTES = 64 * 1024
 HISTORY_DESCRIPTION = (
     "Read the full dataset, history included, instead of only the recent rows. "
     "Needs a plan with history. Start without a cursor; later pages keep it."
 )
+
+logger = get_logger(__name__)
+
+
+@dataclass(frozen=True)
+class Chunk:
+    """Rows encoded as NDJSON: how many, and the position of the last one."""
+
+    rows: int
+    last: Cursor
+    data: bytes
+
+
+Chunks = AsyncGenerator[Chunk]
+
+
+class _StalledError(Exception):
+    """Raised when the client read nothing for the idle limit."""
 
 
 def access_of(request: Request) -> DatasetAccess:
@@ -75,29 +102,48 @@ class ClosingStream(StreamingResponse):
 
     A client that disconnects makes ``send`` fail or the task be cancelled; the
     body generator would then wait for the garbage collector to release its
-    connection and stream slot. ``release`` runs when the response ends, even if
-    its body never started.
+    connection and stream slot. ``place`` is released when the response ends, even
+    if its body never started. With a place, a message that waits longer than its
+    ``idle_seconds`` to be sent ends the response there: the server then closes the
+    connection without the end of the body, so the client sees it is incomplete.
     """
 
     def __init__(
-        self, body: AsyncIterator[bytes], release: Callable[[], None] | None = None
+        self, body: AsyncIterator[bytes], place: HeldPlace | None = None
     ) -> None:
         """Stream ``body`` as NDJSON."""
         super().__init__(body, media_type=NDJSON_TYPE)
-        self._release = release
+        self._place = place
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Send the response, then release what it held."""
         try:
             await super().__call__(scope, receive, send)
         finally:
-            if self._release is not None:
-                self._release()
+            if self._place is not None:
+                self._place.release()
 
     async def stream_response(self, send: Send) -> None:
         """Send the body, then close its generator, even if sending failed."""
+        place = self._place
+
+        async def send_in_time(message: Message) -> None:
+            if place is None:
+                await send(message)
+                return
+            limit = asyncio.timeout(place.idle_seconds)
+            try:
+                async with limit:
+                    await send(message)
+            except TimeoutError:
+                if limit.expired():
+                    raise _StalledError from None
+                raise
+
         try:
-            await super().stream_response(send)
+            await super().stream_response(send_in_time)
+        except _StalledError:
+            logger.warning("ended a history page whose client stopped reading")
         finally:
             body = cast("AsyncGenerator[bytes]", self.body_iterator)
             await asyncio.shield(body.aclose())
@@ -116,39 +162,49 @@ class Page:
     end: Cursor | None = None
 
 
-async def _hot_batches(
-    access: DatasetAccess, spec: DatasetSpec, query: SqlQuery
-) -> Batches:
+def _chunk(lines: list[bytes], final: dict[str, Any], *, full: bool) -> Chunk:
+    last = Cursor(final["updated_at"], int(final["row_id"]), full=full)
+    return Chunk(len(lines), last, b"".join(lines))
+
+
+async def _hot_chunks(access: DatasetAccess, route: Route, query: SqlQuery) -> Chunks:
+    spec = route.request.spec
     async with access.stream_slot():
         stream = await RowStream.open(
             access.pool, query, access.acquire_timeout_seconds
         )
         try:
             while batch := await stream.next_batch():
-                yield [record_dict(spec, record, sync=True) for record in batch]
+                rows = [record_dict(spec, record, sync=True) for record in batch]
+                lines = [encode_json(row) + b"\n" for row in rows]
+                yield _chunk(lines, rows[-1], full=route.full)
         finally:
             await asyncio.shield(stream.close())
 
 
-async def _held_batches(rows: list[dict[str, Any]]) -> Batches:
-    for start in range(0, len(rows), PREFETCH):
-        yield rows[start : start + PREFETCH]
+async def _held_chunks(rows: list[dict[str, Any]]) -> Chunks:
+    lines: list[bytes] = []
+    size = 0
+    for row in rows:
+        line = encode_json(row) + b"\n"
+        lines.append(line)
+        size += len(line)
+        if size >= HELD_CHUNK_BYTES or row is rows[-1]:
+            yield _chunk(lines, row, full=True)
+            lines, size = [], 0
 
 
 async def _ndjson_lines(
-    request: Request, page: Page, batches: Batches
+    request: Request, page: Page, chunks: Chunks
 ) -> AsyncIterator[bytes]:
     sent = 0
     last = page.start
     try:
-        async with contextlib.aclosing(batches):
-            async for batch in batches:
-                final = batch[-1]
-                last = Cursor(
-                    final["updated_at"], int(final["row_id"]), full=page.route.full
-                )
-                sent += len(batch)
-                yield b"".join(encode_json(row) + b"\n" for row in batch)
+        async with contextlib.aclosing(chunks):
+            async for chunk in chunks:
+                last = chunk.last
+                sent += chunk.rows
+                yield chunk.data
         position = page.end or last
         meta = {
             "next_cursor": encode_cursor(position) if position else None,
@@ -200,19 +256,22 @@ def dataset_handler(spec: DatasetSpec) -> Handler:
         if ndjson and not route.cold:
             access.check_stream_capacity()
             query = sync_query(spec, feeds.window(route, size), conditions)
-            batches = _hot_batches(access, spec, query)
-            lines = _ndjson_lines(request, Page(route, size, position), batches)
+            chunks = _hot_chunks(access, route, query)
+            lines = _ndjson_lines(request, Page(route, size, position), chunks)
             return ClosingStream(lines)
         if ndjson:
-            release = feeds.held.take(access.retry_after_seconds)
+            account_id, place = principal.account_id, None
+            if feeds.reads_lake(route):
+                place = feeds.held.take(account_id, access.retry_after_seconds)
             try:
-                found = await feeds.page(route, size, principal.account_id)
+                found = await feeds.page(route, size, account_id)
             except BaseException:
-                release()
+                if place is not None:
+                    place.release()
                 raise
             page = Page(route, size, position, found.position)
-            lines = _ndjson_lines(request, page, _held_batches(found.rows))
-            return ClosingStream(lines, release)
+            lines = _ndjson_lines(request, page, _held_chunks(found.rows))
+            return ClosingStream(lines, place)
         found = await feeds.page(route, size, principal.account_id)
         await charge(request, len(found.rows))
         document = {
