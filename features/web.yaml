@@ -65,7 +65,7 @@
   url: /acesso
   expect:
     status: 200
-    contains: ["Obter uma chave", "administrador", "Authorization", "Bearer", "next_cursor", "Planos e limites", "quota-exceeded", "rate-limited", "OpenAPI"]
+    contains: ["Obter uma chave", "administrador", "Authorization", "Bearer", "next_cursor", "Planos e limites", "quota-exceeded", "rate-limited", "OpenAPI", "Conectar via MCP", "/mcp", "Claude Code", "claude.ai", "Cursor", "search_catalog", "describe_dataset", "get_company", "query_dataset"]
     title_contains: ["Acesso à API"]
     screenshot: true
 - id: web.icon_public
