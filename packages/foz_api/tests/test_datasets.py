@@ -18,8 +18,10 @@ from api_testing.gold import (
     make_gold,
 )
 from api_testing.stack import Stack
+from fastapi import FastAPI
 from foz_api.core.query import NDJSON_TYPE
 from foz_api.http.openapi import filter_parameters
+from foz_api.http.routes.companies import install_company_routes
 from foz_datasets.registry import DatasetRegistry, load_registry
 
 pytestmark = pytest.mark.anyio
@@ -649,4 +651,23 @@ def test_only_an_open_ended_window_filter_warns_about_rows_without_a_date() -> N
         (name, f"ends_at{suffix}")
         for name in OPEN_ENDED
         for suffix in ("", "__gte", "__lte")
+    }
+
+
+def test_a_company_lookup_of_a_pruned_dataset_says_it_reads_recent_rows_only() -> None:
+    app = FastAPI()
+    install_company_routes(app, load_registry())
+
+    warned = {
+        path.rsplit("/", 1)[-1]
+        for path, operations in app.openapi()["paths"].items()
+        if "history=true" in operations["get"].get("description", "")
+    }
+
+    assert warned == {
+        "procurements",
+        "procurement_items",
+        "awards",
+        "contracts",
+        "sanctions",
     }

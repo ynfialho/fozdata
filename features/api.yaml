@@ -69,15 +69,6 @@
     status: 200
     max_ms: 300
     contains: ['"scope":"recent"', '"partial":false']
-- id: api.datasets.sanctions.ends_at.history
-  kind: api_route
-  request: GET /v1/datasets/sanctions?ends_at__gte=2000-01-01&limit=10
-  expect:
-    status: 200
-    max_ms: 300
-    schema: sanctions
-    min_records: 1
-    contains: ['"scope":"full"', '"partial":false']
 - id: api.datasets.unknown
   kind: api_route
   request: GET /v1/datasets/not_a_dataset

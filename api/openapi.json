@@ -1829,7 +1829,7 @@
     },
     "/v1/companies/{cnpj}/awards": {
       "get": {
-        "description": "License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "Reads only the recent rows: a filter on older dates can return an empty list although older rows exist. /v1/datasets/awards with history=true reads them, on a plan with history. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "company_awards",
         "parameters": [
           {
@@ -2062,7 +2062,7 @@
     },
     "/v1/companies/{cnpj}/contracts": {
       "get": {
-        "description": "License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "Reads only the recent rows: a filter on older dates can return an empty list although older rows exist. /v1/datasets/contracts with history=true reads them, on a plan with history. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "company_contracts",
         "parameters": [
           {
@@ -2322,7 +2322,7 @@
     },
     "/v1/companies/{cnpj}/procurement_items": {
       "get": {
-        "description": "License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "Reads only the recent rows: a filter on older dates can return an empty list although older rows exist. /v1/datasets/procurement_items with history=true reads them, on a plan with history. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "company_procurement_items",
         "parameters": [
           {
@@ -2528,7 +2528,7 @@
     },
     "/v1/companies/{cnpj}/procurements": {
       "get": {
-        "description": "License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "Reads only the recent rows: a filter on older dates can return an empty list although older rows exist. /v1/datasets/procurements with history=true reads them, on a plan with history. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "company_procurements",
         "parameters": [
           {
@@ -2761,7 +2761,7 @@
     },
     "/v1/companies/{cnpj}/sanctions": {
       "get": {
-        "description": "License: UNVERIFIED. Portal da Transparência (CGU) terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal da Transparência do Governo Federal (CGU), CEIS e CNEP.",
+        "description": "Reads only the recent rows: a filter on older dates can return an empty list although older rows exist. /v1/datasets/sanctions with history=true reads them, on a plan with history. License: UNVERIFIED. Portal da Transparência (CGU) terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal da Transparência do Governo Federal (CGU), CEIS e CNEP.",
         "operationId": "company_sanctions",
         "parameters": [
           {

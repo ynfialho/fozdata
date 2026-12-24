@@ -32,6 +32,7 @@ from foz_api.core.query import (
     record_dict,
     require_plan,
 )
+from foz_api.core.routing import is_pruned
 from foz_api.http.app import charge, principal_of
 from foz_api.http.openapi import filter_parameters, route_responses
 from foz_api.http.routes.datasets import JSON_TYPE, access_of, within_quota
@@ -153,6 +154,18 @@ def totals_handler(spec: DatasetSpec) -> Handler:
     return handler
 
 
+def lookup_description(spec: DatasetSpec) -> str:
+    """Return the OpenAPI description of a dataset's company lookup."""
+    terms = f"License: {spec.license} Attribution: {spec.attribution}"
+    if not is_pruned(spec):
+        return terms
+    return (
+        "Reads only the recent rows: a filter on older dates can return an empty "
+        f"list although older rows exist. /v1/datasets/{spec.name} with "
+        f"history=true reads them, on a plan with history. {terms}"
+    )
+
+
 def install_company_routes(app: FastAPI, registry: DatasetRegistry) -> None:
     """Add the company hub and one lookup route per CNPJ-linked dataset."""
     names = registry.names()
@@ -193,7 +206,7 @@ def install_company_routes(app: FastAPI, registry: DatasetRegistry) -> None:
             operation_id=f"company_{spec.name}",
             tags=["companies"],
             summary=f"{spec.name} of a company",
-            description=f"License: {spec.license} Attribution: {spec.attribution}",
+            description=lookup_description(spec),
             response_model=None,
             responses=route_responses(spec, page="lookup"),
             openapi_extra={"parameters": filter_parameters(spec)},
