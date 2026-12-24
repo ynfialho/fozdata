@@ -20,7 +20,9 @@ from typing import Any
 
 from fastapi import FastAPI
 from foz_api.core.auth import create_key
+from foz_api.core.cold import ColdReader
 from foz_api.core.query import DatasetAccess
+from foz_api.core.routing import SyncFeeds
 from foz_api.http.app import (
     Connections,
     build_services,
@@ -30,6 +32,7 @@ from foz_api.http.app import (
 )
 from foz_api.http.server import install_routes
 from foz_api.settings import ApiSettings
+from foz_common.clock import zone_of
 from foz_common.settings import Settings
 from foz_datasets.registry import load_registry
 
@@ -56,6 +59,7 @@ class LocalApi:
     loop: asyncio.AbstractEventLoop
     lifespan: asyncio.Task[None] | None = None
     stop: asyncio.Event | None = None
+    cold: ColdReader | None = None
 
     def request(
         self,
@@ -122,7 +126,11 @@ class LocalApi:
         try:
             await self._stop_lifespan()
         finally:
-            await self._release()
+            try:
+                if self.cold is not None:
+                    await self.cold.close()
+            finally:
+                await self._release()
 
     async def _stop_lifespan(self) -> None:
         if self.lifespan is not None and self.stop is not None:
@@ -182,7 +190,10 @@ async def open_local_api(loop: asyncio.AbstractEventLoop) -> LocalApi:
         app = create_app(services, problem_base=api.problem_base)
         registry = load_registry()
         install_routes(app, registry)
-        app.state.datasets = DatasetAccess(connections.pool, registry, 0)
+        access = DatasetAccess(connections.pool, registry, 0)
+        cold = ColdReader(settings)
+        app.state.datasets = access
+        app.state.feeds = SyncFeeds(access, cold, zone_of(settings.timezone))
         ready: asyncio.Future[None] = loop.create_future()
         stop = asyncio.Event()
         lifespan = asyncio.create_task(hold_lifespan(app, ready, stop))
@@ -197,7 +208,7 @@ async def open_local_api(loop: asyncio.AbstractEventLoop) -> LocalApi:
             await close_connections(connections, services.meter)
         raise
     return LocalApi(
-        app, connections, issued.key, issued.key_id, prefix, loop, lifespan, stop
+        app, connections, issued.key, issued.key_id, prefix, loop, lifespan, stop, cold
     )
 
 

@@ -19,8 +19,10 @@ from foz_common.settings import Settings
 from foz_datasets.registry import DatasetRegistry, load_registry
 from foz_lake import LakeClient
 
+from foz_api.core.cold import ColdReader
 from foz_api.core.exports import ExportQueue, Exports, Lease, SnapshotStore
 from foz_api.core.query import DatasetAccess
+from foz_api.core.routing import SyncFeeds
 from foz_api.http.app import (
     build_services,
     close_connections,
@@ -80,13 +82,18 @@ def create_app_from_settings() -> FastAPI:
         services = build_services(connections, settings, api)
         app.state.services = services
         app.state.connections = connections
-        app.state.datasets = DatasetAccess(
+        access = DatasetAccess(
             connections.pool,
             registry,
             api.sync_lag_seconds,
             api.max_streams,
             api.acquire_timeout_seconds,
             api.stream_retry_after_seconds,
+        )
+        cold = ColdReader(settings)
+        app.state.datasets = access
+        app.state.feeds = SyncFeeds(
+            access, cold, zone_of(settings.timezone), api.upgrade_url
         )
         app.state.exports = Exports(
             connections.pool,
@@ -109,7 +116,10 @@ def create_app_from_settings() -> FastAPI:
             try:
                 await flusher
             finally:
-                await close_connections(connections, services.meter)
+                try:
+                    await cold.close()
+                finally:
+                    await close_connections(connections, services.meter)
 
     app = create_app(lifespan=lifespan, problem_base=api.problem_base)
     install_routes(app, registry)

@@ -1,6 +1,7 @@
 """Tests for gold change batches: keys, batch records and the history reader."""
 
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 
 import duckdb
@@ -181,6 +182,24 @@ def test_history_latest_picks_the_newest_version_per_key(tmp_path: Path) -> None
         ("a", "a2", B2),
         ("b", "b-tie", B2),
     ]
+    before = history_latest(
+        con,
+        [older, newer],
+        ["item_id"],
+        lambda key: str(tmp_path / key),
+        datetime(2026, 12, 3, tzinfo=UTC),
+    )
+    assert before is not None
+    assert [row[2] for row in before.order("item_id").fetchall()] == ["a2", "b-tie"]
+    earlier = history_latest(
+        con,
+        [older, newer],
+        ["item_id"],
+        lambda key: str(tmp_path / key),
+        datetime(2026, 11, 15, tzinfo=UTC),
+    )
+    assert earlier is not None
+    assert [row[2] for row in earlier.order("item_id").fetchall()] == ["a1", "b-tie"]
     assert history_latest(con, [], ["item_id"], str) is None
     with pytest.raises(ValueError, match="primary_key"):
         history_latest(con, [older], [], str)

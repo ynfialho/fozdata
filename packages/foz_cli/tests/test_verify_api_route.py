@@ -407,7 +407,8 @@ class OpenWorld:
         monkeypatch.setattr(target + "build_services", build_services)
         monkeypatch.setattr(target + "install_routes", nothing)
         monkeypatch.setattr(target + "DatasetAccess", nothing)
-        monkeypatch.setattr(target + "Settings", SimpleNamespace(load=SimpleNamespace))
+        settings = SimpleNamespace(load=lambda: SimpleNamespace(timezone="UTC"))
+        monkeypatch.setattr(target + "Settings", settings)
         monkeypatch.setattr(
             target + "ApiSettings",
             SimpleNamespace(

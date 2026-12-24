@@ -193,6 +193,7 @@ async def test_ndjson_streams_in_batches_with_a_meta_line(stack: Stack) -> None:
     meta = lines.pop()["_meta"]
     assert len(lines) == BIG_PAGE
     assert meta["records"] == BIG_PAGE
+    assert meta["coverage"]["scope"] == "recent"
     assert meta["has_more"] is True
     assert reply.chunks >= MIN_CHUNKS
     rest = await call(

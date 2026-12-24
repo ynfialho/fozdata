@@ -22,6 +22,7 @@ import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from string import Template
 from typing import Literal, Protocol
 
@@ -58,6 +59,7 @@ _HISTORY_LATEST = Template(
             filename = true,
             hive_partitioning = false
         )
+        $bound
     )
     qualify row_number() over (
         partition by $partition
@@ -277,8 +279,12 @@ def history_latest(
     keys: Sequence[str],
     primary_key: Sequence[str],
     url: Callable[[str], str],
+    through: datetime | None = None,
 ) -> duckdb.DuckDBPyRelation | None:
     """Return the latest version of every key in the batch files ``keys``.
+
+    With ``through``, an aware datetime, versions with a later ``updated_at`` are
+    ignored: the result is the latest version of each key at that moment.
 
     ``keys`` are history or staging files of one dataset; ``url`` turns a key
     into the URL DuckDB reads. The latest version of a key has the highest
@@ -294,9 +300,14 @@ def history_latest(
     files = ", ".join(
         "'" + url(key).replace("'", "''") + "'" for key in sorted(set(keys))
     )
+    bound = ""
+    if through is not None:
+        stamp = through.astimezone(UTC).isoformat()
+        bound = f"where updated_at <= timestamptz '{stamp}'"
     partition = ", ".join(_quoted(column) for column in primary_key)
     query = _HISTORY_LATEST.substitute(
         files=files,
+        bound=bound,
         partition=partition,
         pattern=f"([0-9A-HJKMNP-TV-Z]{{{ULID_LENGTH}}})\\{PARQUET_SUFFIX}$",
     )

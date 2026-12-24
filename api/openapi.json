@@ -21,6 +21,9 @@
       },
       "AwardsPage": {
         "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/Coverage"
+          },
           "data": {
             "items": {
               "$ref": "#/components/schemas/AwardsRecord"
@@ -39,7 +42,8 @@
         },
         "required": [
           "data",
-          "has_more"
+          "has_more",
+          "coverage"
         ],
         "type": "object"
       },
@@ -351,6 +355,9 @@
       },
       "CompanyPage": {
         "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/Coverage"
+          },
           "data": {
             "items": {
               "$ref": "#/components/schemas/CompanyRecord"
@@ -369,7 +376,8 @@
         },
         "required": [
           "data",
-          "has_more"
+          "has_more",
+          "coverage"
         ],
         "type": "object"
       },
@@ -498,6 +506,9 @@
       },
       "ContractsPage": {
         "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/Coverage"
+          },
           "data": {
             "items": {
               "$ref": "#/components/schemas/ContractsRecord"
@@ -516,7 +527,8 @@
         },
         "required": [
           "data",
-          "has_more"
+          "has_more",
+          "coverage"
         ],
         "type": "object"
       },
@@ -652,6 +664,58 @@
         "type": "object",
         "x-attribution": "Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "x-license": "UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence."
+      },
+      "Coverage": {
+        "description": "Which part of the dataset a sync page was read from.",
+        "properties": {
+          "partial": {
+            "description": "Whether older rows that match may be missing. history=true reads them, on a plan with history.",
+            "type": "boolean"
+          },
+          "scope": {
+            "description": "recent: the recent window; full: every row.",
+            "enum": [
+              "recent",
+              "full"
+            ],
+            "type": "string"
+          },
+          "through": {
+            "description": "The last updated_at the history holds complete; rows are as they were at that moment, and later changes arrive after the next daily update. Null when the page was not read from the history.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "window": {
+            "description": "The column and first day of the recent window; null for a dataset without one of its own.",
+            "properties": {
+              "column": {
+                "type": "string"
+              },
+              "start": {
+                "format": "date",
+                "type": "string"
+              }
+            },
+            "required": [
+              "column",
+              "start"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "scope",
+          "partial",
+          "window",
+          "through"
+        ],
+        "type": "object"
       },
       "ExportBody": {
         "additionalProperties": false,
@@ -913,6 +977,9 @@
       },
       "ProcurementItemsPage": {
         "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/Coverage"
+          },
           "data": {
             "items": {
               "$ref": "#/components/schemas/ProcurementItemsRecord"
@@ -931,7 +998,8 @@
         },
         "required": [
           "data",
-          "has_more"
+          "has_more",
+          "coverage"
         ],
         "type": "object"
       },
@@ -1072,6 +1140,9 @@
       },
       "ProcurementsPage": {
         "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/Coverage"
+          },
           "data": {
             "items": {
               "$ref": "#/components/schemas/ProcurementsRecord"
@@ -1090,7 +1161,8 @@
         },
         "required": [
           "data",
-          "has_more"
+          "has_more",
+          "coverage"
         ],
         "type": "object"
       },
@@ -1263,6 +1335,9 @@
       },
       "SanctionsPage": {
         "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/Coverage"
+          },
           "data": {
             "items": {
               "$ref": "#/components/schemas/SanctionsRecord"
@@ -1281,7 +1356,8 @@
         },
         "required": [
           "data",
-          "has_more"
+          "has_more",
+          "coverage"
         ],
         "type": "object"
       },
@@ -2864,7 +2940,7 @@
     },
     "/v1/datasets/awards": {
       "get": {
-        "description": "Rows of awards in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "Rows of awards in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. Returns the recent rows unless the request asks for the history: history=true, or a filter on awarded_at that starts before the recent window, reads the full dataset on a plan with history, and gets a 403 (history-required) on any other. The coverage object says which one was read and whether older rows may be missing (partial). A cursor belongs to the read that issued it. When the recent window moves past the filter of a recent cursor, a plan with history keeps syncing; on any other plan, move the filter to the new window start and keep the cursor. In the history, __gte and __lte on text can order spaces, punctuation and accents differently than in the recent rows. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "sync_awards",
         "parameters": [
           {
@@ -2914,6 +2990,18 @@
                 }
               ],
               "title": "Limit"
+            }
+          },
+          {
+            "description": "Read the full dataset, history included, instead of only the recent rows. Needs a plan with history. Start without a cursor; later pages keep it.",
+            "in": "query",
+            "name": "history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Read the full dataset, history included, instead of only the recent rows. Needs a plan with history. Start without a cursor; later pages keep it.",
+              "title": "History",
+              "type": "boolean"
             }
           },
           {
@@ -3039,7 +3127,7 @@
                 }
               }
             },
-            "description": "A page of awards. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\"}}.",
+            "description": "A page of awards. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A page of the full dataset holds up to 10000. It is cut when the client stops reading: a response without the _meta line is incomplete, so repeat the request.",
             "headers": {
               "RateLimit-Limit": {
                 "description": "Requests allowed in the current window.",
@@ -3099,7 +3187,7 @@
                 }
               }
             },
-            "description": "The dataset needs a higher plan."
+            "description": "The dataset needs a higher plan, or the request reaches history and the plan does not (history-required)."
           },
           "422": {
             "content": {
@@ -3120,6 +3208,26 @@
               }
             },
             "description": "Rate limit exceeded; see Retry-After."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server is busy, or the history is not available; see Retry-After."
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The history query took too long."
           }
         },
         "summary": "Sync awards",
@@ -3255,6 +3363,18 @@
             }
           },
           {
+            "description": "Read the full dataset, history included, instead of only the recent rows. Needs a plan with history. Start without a cursor; later pages keep it.",
+            "in": "query",
+            "name": "history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Read the full dataset, history included, instead of only the recent rows. Needs a plan with history. Start without a cursor; later pages keep it.",
+              "title": "History",
+              "type": "boolean"
+            }
+          },
+          {
             "description": "Filter on uf.",
             "in": "query",
             "name": "uf",
@@ -3350,7 +3470,7 @@
                 }
               }
             },
-            "description": "A page of company. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\"}}.",
+            "description": "A page of company. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}.",
             "headers": {
               "RateLimit-Limit": {
                 "description": "Requests allowed in the current window.",
@@ -3410,7 +3530,7 @@
                 }
               }
             },
-            "description": "The dataset needs a higher plan."
+            "description": "The dataset needs a higher plan, or the request reaches history and the plan does not (history-required)."
           },
           "422": {
             "content": {
@@ -3431,6 +3551,26 @@
               }
             },
             "description": "Rate limit exceeded; see Retry-After."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server is busy, or the history is not available; see Retry-After."
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The history query took too long."
           }
         },
         "summary": "Sync company",
@@ -3513,7 +3653,7 @@
     },
     "/v1/datasets/contracts": {
       "get": {
-        "description": "Rows of contracts in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "Rows of contracts in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. Returns the recent rows unless the request asks for the history: history=true reads the full dataset on a plan with history, and gets a 403 (history-required) on any other. The coverage object says which one was read and whether older rows may be missing (partial). A cursor belongs to the read that issued it. When the recent window moves past the filter of a recent cursor, a plan with history keeps syncing; on any other plan, move the filter to the new window start and keep the cursor. In the history, __gte and __lte on text can order spaces, punctuation and accents differently than in the recent rows. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "sync_contracts",
         "parameters": [
           {
@@ -3563,6 +3703,18 @@
                 }
               ],
               "title": "Limit"
+            }
+          },
+          {
+            "description": "Read the full dataset, history included, instead of only the recent rows. Needs a plan with history. Start without a cursor; later pages keep it.",
+            "in": "query",
+            "name": "history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Read the full dataset, history included, instead of only the recent rows. Needs a plan with history. Start without a cursor; later pages keep it.",
+              "title": "History",
+              "type": "boolean"
             }
           },
           {
@@ -3688,7 +3840,7 @@
                 }
               }
             },
-            "description": "A page of contracts. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\"}}.",
+            "description": "A page of contracts. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A page of the full dataset holds up to 10000. It is cut when the client stops reading: a response without the _meta line is incomplete, so repeat the request.",
             "headers": {
               "RateLimit-Limit": {
                 "description": "Requests allowed in the current window.",
@@ -3748,7 +3900,7 @@
                 }
               }
             },
-            "description": "The dataset needs a higher plan."
+            "description": "The dataset needs a higher plan, or the request reaches history and the plan does not (history-required)."
           },
           "422": {
             "content": {
@@ -3769,6 +3921,26 @@
               }
             },
             "description": "Rate limit exceeded; see Retry-After."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server is busy, or the history is not available; see Retry-After."
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The history query took too long."
           }
         },
         "summary": "Sync contracts",
@@ -3851,7 +4023,7 @@
     },
     "/v1/datasets/procurement_items": {
       "get": {
-        "description": "Rows of procurement_items in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "Rows of procurement_items in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. Returns the recent rows unless the request asks for the history: history=true reads the full dataset on a plan with history, and gets a 403 (history-required) on any other. The coverage object says which one was read and whether older rows may be missing (partial). A cursor belongs to the read that issued it. When the recent window moves past the filter of a recent cursor, a plan with history keeps syncing; on any other plan, move the filter to the new window start and keep the cursor. In the history, __gte and __lte on text can order spaces, punctuation and accents differently than in the recent rows. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "sync_procurement_items",
         "parameters": [
           {
@@ -3901,6 +4073,18 @@
                 }
               ],
               "title": "Limit"
+            }
+          },
+          {
+            "description": "Read the full dataset, history included, instead of only the recent rows. Needs a plan with history. Start without a cursor; later pages keep it.",
+            "in": "query",
+            "name": "history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Read the full dataset, history included, instead of only the recent rows. Needs a plan with history. Start without a cursor; later pages keep it.",
+              "title": "History",
+              "type": "boolean"
             }
           },
           {
@@ -3999,7 +4183,7 @@
                 }
               }
             },
-            "description": "A page of procurement_items. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\"}}.",
+            "description": "A page of procurement_items. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A page of the full dataset holds up to 10000. It is cut when the client stops reading: a response without the _meta line is incomplete, so repeat the request.",
             "headers": {
               "RateLimit-Limit": {
                 "description": "Requests allowed in the current window.",
@@ -4059,7 +4243,7 @@
                 }
               }
             },
-            "description": "The dataset needs a higher plan."
+            "description": "The dataset needs a higher plan, or the request reaches history and the plan does not (history-required)."
           },
           "422": {
             "content": {
@@ -4080,6 +4264,26 @@
               }
             },
             "description": "Rate limit exceeded; see Retry-After."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server is busy, or the history is not available; see Retry-After."
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The history query took too long."
           }
         },
         "summary": "Sync procurement_items",
@@ -4162,7 +4366,7 @@
     },
     "/v1/datasets/procurements": {
       "get": {
-        "description": "Rows of procurements in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
+        "description": "Rows of procurements in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. Returns the recent rows unless the request asks for the history: history=true, or a filter on published_at that starts before the recent window, reads the full dataset on a plan with history, and gets a 403 (history-required) on any other. The coverage object says which one was read and whether older rows may be missing (partial). A cursor belongs to the read that issued it. When the recent window moves past the filter of a recent cursor, a plan with history keeps syncing; on any other plan, move the filter to the new window start and keep the cursor. In the history, __gte and __lte on text can order spaces, punctuation and accents differently than in the recent rows. License: UNVERIFIED. PNCP open data published under Lei 14.133/2021, art. 174; the portal's terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal Nacional de Contratações Públicas (PNCP), pncp.gov.br.",
         "operationId": "sync_procurements",
         "parameters": [
           {
@@ -4212,6 +4416,18 @@
                 }
               ],
               "title": "Limit"
+            }
+          },
+          {
+            "description": "Read the full dataset, history included, instead of only the recent rows. Needs a plan with history. Start without a cursor; later pages keep it.",
+            "in": "query",
+            "name": "history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Read the full dataset, history included, instead of only the recent rows. Needs a plan with history. Start without a cursor; later pages keep it.",
+              "title": "History",
+              "type": "boolean"
             }
           },
           {
@@ -4337,7 +4553,7 @@
                 }
               }
             },
-            "description": "A page of procurements. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\"}}.",
+            "description": "A page of procurements. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A page of the full dataset holds up to 10000. It is cut when the client stops reading: a response without the _meta line is incomplete, so repeat the request.",
             "headers": {
               "RateLimit-Limit": {
                 "description": "Requests allowed in the current window.",
@@ -4397,7 +4613,7 @@
                 }
               }
             },
-            "description": "The dataset needs a higher plan."
+            "description": "The dataset needs a higher plan, or the request reaches history and the plan does not (history-required)."
           },
           "422": {
             "content": {
@@ -4418,6 +4634,26 @@
               }
             },
             "description": "Rate limit exceeded; see Retry-After."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server is busy, or the history is not available; see Retry-After."
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The history query took too long."
           }
         },
         "summary": "Sync procurements",
@@ -4500,7 +4736,7 @@
     },
     "/v1/datasets/sanctions": {
       "get": {
-        "description": "Rows of sanctions in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. License: UNVERIFIED. Portal da Transparência (CGU) terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal da Transparência do Governo Federal (CGU), CEIS e CNEP.",
+        "description": "Rows of sanctions in (updated_at, row_id) order, from a cursor. Soft-deleted rows carry deleted_at. Returns the recent rows unless the request asks for the history: history=true reads the full dataset on a plan with history, and gets a 403 (history-required) on any other. The coverage object says which one was read and whether older rows may be missing (partial). A cursor belongs to the read that issued it. When the recent window moves past the filter of a recent cursor, a plan with history keeps syncing; on any other plan, move the filter to the new window start and keep the cursor. In the history, __gte and __lte on text can order spaces, punctuation and accents differently than in the recent rows. License: UNVERIFIED. Portal da Transparência (CGU) terms of use were not reachable to confirm a licence. Attribution: Fonte: Portal da Transparência do Governo Federal (CGU), CEIS e CNEP.",
         "operationId": "sync_sanctions",
         "parameters": [
           {
@@ -4550,6 +4786,18 @@
                 }
               ],
               "title": "Limit"
+            }
+          },
+          {
+            "description": "Read the full dataset, history included, instead of only the recent rows. Needs a plan with history. Start without a cursor; later pages keep it.",
+            "in": "query",
+            "name": "history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Read the full dataset, history included, instead of only the recent rows. Needs a plan with history. Start without a cursor; later pages keep it.",
+              "title": "History",
+              "type": "boolean"
             }
           },
           {
@@ -4648,7 +4896,7 @@
                 }
               }
             },
-            "description": "A page of sanctions. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\"}}.",
+            "description": "A page of sanctions. JSON pages hold up to 1000 rows. With Accept: application/x-ndjson a page holds up to 50000 rows, one per line, followed by a last line {\"_meta\": {\"next_cursor\", \"has_more\", \"records\", \"coverage\"}}. A page of the full dataset holds up to 10000. It is cut when the client stops reading: a response without the _meta line is incomplete, so repeat the request.",
             "headers": {
               "RateLimit-Limit": {
                 "description": "Requests allowed in the current window.",
@@ -4708,7 +4956,7 @@
                 }
               }
             },
-            "description": "The dataset needs a higher plan."
+            "description": "The dataset needs a higher plan, or the request reaches history and the plan does not (history-required)."
           },
           "422": {
             "content": {
@@ -4729,6 +4977,26 @@
               }
             },
             "description": "Rate limit exceeded; see Retry-After."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The server is busy, or the history is not available; see Retry-After."
+          },
+          "504": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The history query took too long."
           }
         },
         "summary": "Sync sanctions",

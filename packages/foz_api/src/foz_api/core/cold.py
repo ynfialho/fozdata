@@ -43,7 +43,12 @@ order can differ from the hot path. Equality filters and the
 History holds what ``foz publish`` changed. Rows that reached Postgres another
 way are missing here until ``foz history --backfill`` has run for the dataset,
 and a backfilled row keeps its old ``updated_at``, which a cursor may have
-passed. A sync over this reader is complete only when it starts after that run.
+passed. A sync over this reader is complete only up to the watermark that run
+records, which :mod:`foz_api.core.routing` passes as ``SyncWindow.through``. The
+page then reads history as it was at that moment: versions above it are ignored
+before the latest version of a key is picked, so a key with a newer version is
+returned at its version before, and the newer one comes once the watermark has
+passed it. The sync lag does not apply to such a page.
 
 A published batch is not visible here until ``foz history`` has exported it.
 Until then this reader answers with the version before, so a changed row looks
@@ -227,11 +232,14 @@ def cold_sync_query(
 ) -> ColdQuery:
     """Return the query of one sync page of ``columns`` over the latest versions.
 
-    ``types`` are the DuckDB types of the history columns.
+    ``types`` are the DuckDB types of the history columns. The lag applies only
+    without ``window.through``; with it, ``latest`` holds no later version.
     """
     build = _Builder(types)
-    lag = build.add(float(window.lag_seconds))
-    where = [f"updated_at <= now() - to_seconds({lag}::DOUBLE)"]
+    where = ["TRUE"]
+    if window.through is None:
+        lag = build.add(float(window.lag_seconds))
+        where = [f"updated_at <= now() - to_seconds({lag}::DOUBLE)"]
     if window.updated_since is not None:
         since = build.client("updated_since", window.updated_since, STAMP_TYPE)
         where.append(f"updated_at >= {since}")
@@ -326,7 +334,8 @@ def _batch_month(key: str) -> str:
     return key.rsplit("/", 2)[-2].partition("=")[2]
 
 
-def _unavailable(slug: str, detail: str, retry_after: int) -> ApiError:
+def unavailable(slug: str, detail: str, retry_after: int) -> ApiError:
+    """Return a 503 error with ``Retry-After`` for a history request."""
     headers = (("Retry-After", str(retry_after)),)
     status = HTTPStatus.SERVICE_UNAVAILABLE
     return ApiError(Problem(status, slug, detail, headers=headers))
@@ -366,6 +375,7 @@ class _Read:
     spec: DatasetSpec
     build: _Build
     select: _Select
+    through: datetime | None = None
 
 
 @dataclass
@@ -416,7 +426,9 @@ class ColdReader:
                 include_deleted=include_deleted,
             )
 
-        read = _Read(spec, build, lambda keys: reachable_keys(keys, window))
+        read = _Read(
+            spec, build, lambda keys: reachable_keys(keys, window), window.through
+        )
         names = (*spec.fields, *SYNC_COLUMNS)
         rows = [dict(zip(names, row, strict=True)) for row in await self._run(read)]
         if not rows:
@@ -481,7 +493,7 @@ class ColdReader:
         except TimeoutError:
             detail = "Too many history queries are running; retry shortly."
             retry_after = self.limits.retry_after_seconds
-            raise _unavailable("history-busy", detail, retry_after) from None
+            raise unavailable("history-busy", detail, retry_after) from None
 
     def _timed_out(self, spec: DatasetSpec) -> ApiError:
         seconds = self.limits.timeout_seconds
@@ -505,9 +517,9 @@ class ColdReader:
                 f"The history query of {spec.name} needs more memory than "
                 f"allowed. {CHEAPER}"
             )
-            return _unavailable("history-too-large", detail, retry_after)
+            return unavailable("history-too-large", detail, retry_after)
         detail = f"The history of {spec.name} is not available now; retry shortly."
-        return _unavailable("history-unavailable", detail, retry_after)
+        return unavailable("history-unavailable", detail, retry_after)
 
     def _open(self) -> tuple[duckdb.DuckDBPyConnection, BatchStore]:
         with self._opening:
@@ -559,6 +571,7 @@ class ColdReader:
             [f"{self.root}{key}" for key in keys],
             read.spec.primary_key,
             lambda key: lake_url(self.settings, key),
+            read.through,
         )
         if latest is None:
             return []

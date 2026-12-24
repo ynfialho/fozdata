@@ -34,6 +34,12 @@ const ERRORS = [
     type: "plan-required",
     meaning: "O dataset exige um plano acima do seu. O corpo traz dataset e min_plan.",
   },
+  {
+    status: "403",
+    type: "history-required",
+    meaning:
+      "O pedido alcança o histórico e o seu plano lê só as linhas recentes. O corpo traz dataset, window_column, window_start e upgrade_url.",
+  },
   { status: "404", type: "not-found", meaning: "Nenhuma empresa tem o CNPJ pedido em /v1/companies/{cnpj}." },
   {
     status: "422",
@@ -51,6 +57,17 @@ const ERRORS = [
     status: "503",
     type: "streams-busy",
     meaning: "Muitas respostas NDJSON abertas ao mesmo tempo. Espere os segundos de Retry-After e tente de novo.",
+  },
+  {
+    status: "503",
+    type: "history-busy, history-unavailable, history-too-large, history-not-ready",
+    meaning:
+      "O histórico não pôde ser lido agora; as linhas recentes continuam disponíveis. Espere os segundos de Retry-After. Em history-too-large, comece de um updated_since mais recente.",
+  },
+  {
+    status: "504",
+    type: "history-timeout",
+    meaning: "A consulta ao histórico demorou demais. Use updated_since ou um cursor para ler menos.",
   },
 ];
 
@@ -122,7 +139,7 @@ export default function AccessPage() {
         </p>
         <CodeBlock
           label="Formato da resposta"
-          code={`{\n  "data": [ { "...": "...", "updated_at": "2026-12-01T09:12:03+00:00", "row_id": 4182, "deleted_at": null } ],\n  "next_cursor": "MjAyNi0xMi0wMVQwOToxMjowMyswMDowMHw0MTgy",\n  "has_more": true\n}`}
+          code={`{\n  "data": [ { "...": "...", "updated_at": "2026-12-01T09:12:03+00:00", "row_id": 4182, "deleted_at": null } ],\n  "next_cursor": "MjAyNi0xMi0wMVQwOToxMjowMyswMDowMHw0MTgy",\n  "has_more": true,\n  "coverage": {\n    "scope": "recent",\n    "partial": true,\n    "window": { "column": "awarded_at", "start": "2025-12-01" },\n    "through": null\n  }\n}`}
         />
         <ol>
           <li>
@@ -147,7 +164,7 @@ export default function AccessPage() {
           </li>
           <li>
             Com <code>Accept: application/x-ndjson</code> a página vem como uma linha JSON por registro, até 50.000
-            registros, e a última linha é <code>{`{"_meta": {"next_cursor": ..., "has_more": ..., "records": ...}}`}</code>.
+            registros, e a última linha é <code>{`{"_meta": {"next_cursor": ..., "has_more": ..., "records": ..., "coverage": ...}}`}</code>.
           </li>
           <li>
             As alterações dos últimos minutos (5 minutos na configuração padrão) só entram na sincronização depois desse
@@ -156,6 +173,25 @@ export default function AccessPage() {
           <li>
             Filtros usam os campos listados em cada dataset: <code>campo=valor</code>, <code>campo__gte=valor</code> e{" "}
             <code>campo__lte=valor</code>. Veja os filtros de cada um em <Link href="/datasets">Datasets</Link>.
+          </li>
+        </ul>
+        <h3>Linhas recentes e histórico</h3>
+        <p>
+          Sem pedir o histórico, a resposta traz só as linhas recentes. O campo <code>coverage</code> diz o que foi
+          lido: <code>partial</code> verdadeiro avisa que podem existir linhas mais antigas fora da resposta.
+        </p>
+        <ul>
+          <li>
+            Com <code>history=true</code>, ou com um filtro que comece antes de <code>coverage.window.start</code>, a
+            API lê o dataset completo. É preciso um plano com histórico; nos outros, a resposta é 403.
+          </li>
+          <li>
+            Comece a leitura completa sem cursor. O cursor de uma leitura não serve para começar a outra. Em NDJSON, a
+            página completa vai até 10.000 registros.
+          </li>
+          <li>
+            <code>coverage.through</code> diz até que <code>updated_at</code> o histórico está completo. As alterações
+            seguintes entram depois da próxima atualização diária.
           </li>
         </ul>
       </section>
