@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { CodeBlock } from "@/components/code-block";
+import { MCP_PAGE_LIMIT, MCP_TOOLS, claudeCodeConfig, cursorConfig, mcpUrl } from "@/content/mcp";
 import { loadConfig } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
@@ -88,6 +89,7 @@ export default function AccessPage() {
         <li><a href="#paginacao">Paginação</a></li>
         <li><a href="#empresas">Consulta por CNPJ</a></li>
         <li><a href="#planos">Planos e limites</a></li>
+        <li><a href="#mcp">Conectar via MCP</a></li>
         <li><a href="#erros">Erros</a></li>
         <li><a href="#openapi">OpenAPI</a></li>
       </ul>
@@ -254,6 +256,84 @@ export default function AccessPage() {
         <p>
           Um dataset com plano mínimo acima do seu responde 403. O plano mínimo de cada dataset está em{" "}
           <Link href="/datasets">Datasets</Link>.
+        </p>
+      </section>
+
+      <section aria-labelledby="mcp">
+        <h2 id="mcp">Conectar via MCP</h2>
+        <p>
+          O Foz Data tem um servidor MCP (Model Context Protocol), para que um assistente de IA consulte os dados por
+          você. Ele usa o transporte Streamable HTTP e aceita só a chave da API no cabeçalho{" "}
+          <code>Authorization: Bearer</code>; não há login por OAuth.
+        </p>
+        <CodeBlock label="URL do servidor MCP" code={mcpUrl(publicApiUrl)} />
+
+        <h3>Claude Code</h3>
+        <p>
+          Salve este conteúdo em <code>.mcp.json</code>, na raiz do projeto. O arquivo guarda só o nome da variável:
+          defina <code>FOZ_API_KEY</code> no terminal antes de abrir o Claude Code, aprove o servidor quando ele
+          perguntar e confira a conexão com <code>/mcp</code>.
+        </p>
+        <CodeBlock label=".mcp.json" code={claudeCodeConfig(publicApiUrl)} />
+
+        <h3>claude.ai</h3>
+        <p>
+          O claude.ai não lê variáveis de ambiente: a chave é digitada no conector e fica guardada no Claude. Os nomes
+          abaixo aparecem em inglês e podem variar conforme a versão da tela.
+        </p>
+        <ol>
+          <li>
+            Abra <a href="https://claude.ai/customize/connectors">claude.ai/customize/connectors</a> e escolha{" "}
+            <strong>Add</strong> e <strong>Add custom connector</strong>. Nos planos Team e Enterprise, um Owner adiciona
+            o conector em <strong>Organization settings &gt; Connectors</strong>.
+          </li>
+          <li>Informe a URL do servidor MCP, acima, e um nome.</li>
+          <li>
+            Se a tela oferecer <strong>API key</strong>, escolha essa opção, cole a chave e, em <strong>Send as</strong>,
+            escolha <strong>Authorization: Bearer</strong>. Se não oferecer, escolha <strong>No sign-in</strong> e, em{" "}
+            <strong>Request headers</strong> (pode estar dentro de <strong>Advanced</strong>), adicione o cabeçalho{" "}
+            <code>authorization</code> com o valor <code>Bearer</code>, um espaço e a sua chave.
+          </li>
+          <li>
+            Clique em <strong>Add</strong> e, se aparecer, em <strong>Connect</strong>.
+          </li>
+        </ol>
+        <ul>
+          <li>Não escolha OAuth: o servidor não oferece esse tipo de login.</li>
+          <li>
+            O Claude acessa o servidor pela internet, a partir da infraestrutura da Anthropic, então a URL precisa ser
+            pública.
+          </li>
+          <li>
+            Nos planos Team e Enterprise, todos na organização usam a mesma chave e dividem os limites e a cota dela.
+          </li>
+          <li>Para trocar a chave, remova o conector e adicione de novo.</li>
+        </ul>
+
+        <h3>Cursor (agora Grok Build)</h3>
+        <p>
+          Salve este conteúdo em <code>.cursor/mcp.json</code>, no projeto, ou em <code>~/.cursor/mcp.json</code>, para
+          todos os projetos. Defina <code>FOZ_API_KEY</code> no ambiente em que o editor é aberto.
+        </p>
+        <CodeBlock label=".cursor/mcp.json" code={cursorConfig(publicApiUrl)} />
+        <p>
+          Algumas versões não leem, na janela de agentes (Agents Window), variáveis cujo nome termina em{" "}
+          <code>_KEY</code>. Se a conexão responder 401, atualize o editor ou copie a chave para uma variável com outro
+          nome, como <code>FOZ_MCP_AUTH</code>, e use esse nome no arquivo.
+        </p>
+
+        <h3>Ferramentas</h3>
+        <ul>
+          {MCP_TOOLS.map((tool) => (
+            <li key={tool.name}>
+              <code>{tool.name}</code>: {tool.summary}
+            </li>
+          ))}
+        </ul>
+        <p>
+          As chamadas usam a mesma chave, os mesmos limites de requisições e a mesma cota de registros da API: cada linha
+          devolvida conta na cota. Como <code>query_dataset</code> devolve no máximo {MCP_PAGE_LIMIT} linhas por chamada,
+          use a <a href="#paginacao">API</a> para extrações grandes.
         </p>
       </section>
 
